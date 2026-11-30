@@ -31,9 +31,9 @@ Other entry points: `python -m office.cli "your goal" --mock` · tests: `python 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
 
-## Skills library (18 bundled skills)
+## Skills library (28 bundled skills as of v1.5)
 Skills are folders with a `SKILL.md` (name, description, steps, output format, rules) that employees load on demand. The Skills tab in the UI lists them, shows who uses each one and lets you download any of them.
-`goal-decomposition`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`.
+`goal-decomposition`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`. The 10 skills added in v1.5 are listed under "v1.5 additions" below.
 Each skill states its limits (for example: no invented sources, drafts only, nothing sent without approval). New skills proposed by the Skills Lead still need your approval.
 
 ## Revising work
@@ -115,6 +115,11 @@ no console errors, XSS-safe) with screenshots reviewed.
 - Isometric Canvas 2D view instead of true WebGL 3D (chosen so it could be tested offline). Avatars walk in straight lines.
 - Quality "evals" are deterministic checks, not an LLM judge.
 - Agents do not talk to each other outside meetings; the GM is the only task creator.
+
+## Agent skills on Agensi
+Some of the skill playbooks and conventions from this project are listed for sale as agent skills on Agensi. Creator page: https://agensi.io/creators/mohamed-mostafa-metawea
+
+Status checked on 2026-11-30: 4 skills are live on the creator page (AI Office Team Skills Pack, Mock Demo Provider, Skill Md Loader Convention, Pre Demo Doctor Check). More were submitted and are pending Agensi review, so they are not live yet. No sales or usage numbers are claimed here (the creator page showed 0 uses). The Agensi skills are written from this project's code and playbooks; they are separate listings, not a hosted service.
 
 ## Add an employee / skill manually
 Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or add to `ROSTER` in `seed.py`. Skills: drop a folder
