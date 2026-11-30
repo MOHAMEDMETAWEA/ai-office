@@ -1,0 +1,149 @@
+import json, sqlite3, time, uuid
+from contextlib import contextmanager
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY, name TEXT, role TEXT, job_description TEXT,
+  tools TEXT, skills TEXT, model TEXT, status TEXT DEFAULT 'idle');
+CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, text TEXT, status TEXT, report TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, goal_id TEXT, title TEXT, description TEXT, owner_id TEXT,
+  creator_id TEXT, status TEXT, output TEXT, created_at REAL, updated_at REAL);
+CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, employee_id TEXT, task_id TEXT, goal_id TEXT, steps INTEGER,
+  input_tokens INTEGER, output_tokens INTEGER, status TEXT, error TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, employee_id TEXT,
+  tool TEXT, args TEXT, result_preview TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, kind TEXT, summary TEXT, payload TEXT, requested_by TEXT,
+  status TEXT, result TEXT, created_at REAL, resolved_at REAL);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id TEXT, role TEXT, content TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id TEXT, text TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY, name TEXT, employee_id TEXT, prompt TEXT,
+  interval_s INTEGER, next_run REAL, enabled INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY, topic TEXT, participants TEXT, transcript TEXT,
+  summary TEXT, status TEXT, goal_id TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS evals(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, score REAL, details TEXT, ts REAL);
+"""
+JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
+
+@contextmanager
+def conn():
+    c = sqlite3.connect(config.DB_PATH, timeout=30, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL")
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+def init():
+    with conn() as c: c.executescript(SCHEMA)
+
+def new_id(p): return f"{p}_{uuid.uuid4().hex[:8]}"
+
+def _row(r):
+    if r is None: return None
+    d = dict(r)
+    for k in JSONF & d.keys():
+        if isinstance(d[k], str):
+            try: d[k] = json.loads(d[k])
+            except ValueError: pass
+    return d
+
+def q(sql, args=()):
+    with conn() as c: return [_row(r) for r in c.execute(sql, args)]
+
+def q1(sql, args=()):
+    r = q(sql, args); return r[0] if r else None
+
+def x(sql, args=()):
+    with conn() as c: c.execute(sql, args)
+
+def _j(v): return json.dumps(v) if isinstance(v, (dict, list)) else v
+
+def update(table, id_, **f):
+    if not f: return
+    cols = ", ".join(f"{k}=?" for k in f)
+    x(f"UPDATE {table} SET {cols} WHERE id=?", (*[_j(v) for v in f.values()], id_))
+
+# employees
+def create_employee(name, role, jd, tools, skills=None, model=None):
+    eid = new_id("emp")
+    x("INSERT INTO employees(id,name,role,job_description,tools,skills,model) VALUES(?,?,?,?,?,?,?)",
+      (eid, name, role, jd, json.dumps(tools), json.dumps(skills or []), model))
+    return get_employee(eid)
+def get_employee(eid): return q1("SELECT * FROM employees WHERE id=?", (eid,))
+def employee_by_role(r):
+    return q1("SELECT * FROM employees WHERE lower(role)=lower(?) OR lower(name)=lower(?) ORDER BY rowid LIMIT 1", (r, r))
+def list_employees(): return q("SELECT * FROM employees ORDER BY rowid")
+
+# goals
+def create_goal(text, status="planning"):
+    gid = new_id("goal")
+    x("INSERT INTO goals VALUES(?,?,?,?,?)", (gid, text, status, None, time.time())); return gid
+def update_goal(gid, status, report=None):
+    x("UPDATE goals SET status=?, report=COALESCE(?,report) WHERE id=?", (status, report, gid))
+def get_goal(gid): return q1("SELECT * FROM goals WHERE id=?", (gid,))
+def list_goals(n=10): return q("SELECT * FROM goals ORDER BY created_at DESC LIMIT ?", (n,))
+
+# tasks
+def create_task(goal_id, title, description, owner_id, creator_id):
+    tid, now = new_id("task"), time.time()
+    x("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)",
+      (tid, goal_id, title, description, owner_id, creator_id, "backlog", None, now, now)); return get_task(tid)
+def get_task(tid): return q1("SELECT * FROM tasks WHERE id=?", (tid,))
+def update_task(tid, status, output=None):
+    x("UPDATE tasks SET status=?, output=COALESCE(?,output), updated_at=? WHERE id=?", (status, output, time.time(), tid))
+def list_tasks(goal_id=None, limit=200):
+    if goal_id: return q("SELECT * FROM tasks WHERE goal_id=? ORDER BY created_at", (goal_id,))
+    return q("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,))
+
+# runs / audit / usage
+def log_run(run_id, emp_id, task_id, goal_id, steps, i, o, status, error=None):
+    x("INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?,?,?)", (run_id, emp_id, task_id, goal_id, steps, i, o, status, error, time.time()))
+def log_tool(run_id, emp_id, tool, args, result):
+    x("INSERT INTO audit_log(run_id,employee_id,tool,args,result_preview,ts) VALUES(?,?,?,?,?,?)",
+      (run_id, emp_id, tool, json.dumps(args)[:2000], str(result)[:300], time.time()))
+def usage_summary(goal_id):
+    return q1("SELECT COUNT(*) n, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o FROM runs WHERE goal_id=?", (goal_id,))
+def usage_by_employee():
+    return q("SELECT e.id, e.name, e.role, COUNT(r.id) runs, COALESCE(SUM(r.input_tokens),0) i, COALESCE(SUM(r.output_tokens),0) o, "
+             "COALESCE(SUM(r.status!='ok'),0) failed FROM employees e LEFT JOIN runs r ON r.employee_id=e.id GROUP BY e.id ORDER BY e.rowid")
+
+# approvals
+def create_approval(kind, summary, payload, requested_by):
+    aid = new_id("apr")
+    x("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?)", (aid, kind, summary, json.dumps(payload), requested_by, "pending", None, time.time(), None))
+    return get_approval(aid)
+def get_approval(aid): return q1("SELECT * FROM approvals WHERE id=?", (aid,))
+def list_approvals(status=None):
+    if status: return q("SELECT * FROM approvals WHERE status=? ORDER BY created_at", (status,))
+    return q("SELECT * FROM approvals ORDER BY created_at DESC LIMIT 50")
+def resolve_approval(aid, status, result=None):
+    x("UPDATE approvals SET status=?, result=?, resolved_at=? WHERE id=?", (status, result, time.time(), aid))
+
+# chat history / notes
+def add_message(emp_id, role, content): x("INSERT INTO messages(employee_id,role,content,ts) VALUES(?,?,?,?)", (emp_id, role, content, time.time()))
+def history(emp_id, limit=20):
+    rows = q("SELECT role,content FROM messages WHERE employee_id=? ORDER BY id DESC LIMIT ?", (emp_id, limit))[::-1]
+    while rows and rows[0]["role"] != "user": rows.pop(0)       # history must start with a user turn
+    return rows
+def add_note(emp_id, text): x("INSERT INTO notes(employee_id,text,ts) VALUES(?,?,?)", (emp_id, text[:1000], time.time()))
+def recent_notes(emp_id, n=8): return [r["text"] for r in q("SELECT text FROM notes WHERE employee_id=? ORDER BY id DESC LIMIT ?", (emp_id, n))][::-1]
+def search_notes(emp_id, query, n=8):
+    words = [w for w in query.lower().split() if len(w) > 2]
+    rows = q("SELECT text FROM notes WHERE employee_id=? ORDER BY id DESC LIMIT 200", (emp_id,))
+    scored = sorted(((sum(w in r["text"].lower() for w in words), r["text"]) for r in rows), reverse=True)
+    return [t for s, t in scored if s > 0][:n]
+
+# schedules / meetings / evals
+def add_schedule(name, emp_id, prompt, interval_s, enabled=0):
+    sid = new_id("sch")
+    x("INSERT INTO schedules VALUES(?,?,?,?,?,?,?)", (sid, name, emp_id, prompt, interval_s, time.time() + interval_s, enabled)); return sid
+def list_schedules(): return q("SELECT * FROM schedules ORDER BY rowid")
+def due_schedules(now): return q("SELECT * FROM schedules WHERE enabled=1 AND next_run<=?", (now,))
+def create_meeting(topic, participants):
+    mid = new_id("mtg")
+    x("INSERT INTO meetings VALUES(?,?,?,?,?,?,?,?)", (mid, topic, json.dumps(participants), "[]", None, "running", None, time.time())); return mid
+def get_meeting(mid): return q1("SELECT * FROM meetings WHERE id=?", (mid,))
+def add_eval(task_id, score, details): x("INSERT INTO evals(task_id,score,details,ts) VALUES(?,?,?,?)", (task_id, score, json.dumps(details), time.time()))
+def eval_summary(): return q1("SELECT COUNT(*) n, COALESCE(AVG(score),0) avg FROM evals")

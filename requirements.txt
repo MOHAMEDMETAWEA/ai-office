@@ -1,0 +1,2 @@
+# Runtime has NO third-party dependencies (stdlib only). Dev/test UI only:
+# playwright   (only for tests/test_ui.py)

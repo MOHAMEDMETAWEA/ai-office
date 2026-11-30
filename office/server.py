@@ -1,0 +1,161 @@
+"""HTTP + SSE server (stdlib only). Run: python -m office.server"""
+import hmac, json, os, queue, re, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+from . import agents, approvals, config, db, evals, events, meetings, orchestrator, scheduler, seed
+from .llm import get_llm
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+MAX_BODY = 65536
+_sem = None
+
+def spawn(fn, *a):
+    def run():
+        with _sem:
+            try: fn(*a)
+            except Exception as e: events.emit("error", message=f"{type(e).__name__}: {e}")
+    threading.Thread(target=run, daemon=True).start()
+
+def state():
+    emps = db.list_employees()
+    return {"employees": emps, "tasks": db.list_tasks(limit=60), "goals": db.list_goals(10),
+            "approvals": db.list_approvals("pending"), "schedules": db.list_schedules(), "metrics": evals.metrics()}
+
+class Err(Exception):
+    def __init__(self, code, msg): self.code, self.msg = code, msg
+
+def need(body, key, maxlen=4000):
+    v = body.get(key)
+    if not isinstance(v, str) or not v.strip(): raise Err(400, f"'{key}' is required")
+    return v.strip()[:maxlen]
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers(); self.wfile.write(data)
+
+    def _auth(self, qs):
+        if not config.TOKEN: return True
+        tok = self.headers.get("Authorization", "").removeprefix("Bearer ").strip() or (qs.get("token") or [""])[0]
+        return hmac.compare_digest(tok.encode(), config.TOKEN.encode())
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n > 0 else b"{}"
+        if n > MAX_BODY: raise Err(413, "body too large")
+        try: b = json.loads(raw)
+        except ValueError: raise Err(400, "invalid JSON")
+        if not isinstance(b, dict): raise Err(400, "JSON object expected")
+        return b
+
+    def _route(self, method):
+        u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
+        if method == "GET" and p == "/favicon.ico":
+            ico = b'\x00\x00\x01\x00\x01\x00\x10\x10\x00\x00\x01\x00 \x00h\x04\x00\x00\x16\x00\x00\x00'
+            self.send_response(200); self.send_header("Content-Type", "image/x-icon"); self.send_header("Content-Length", str(len(ico))); self.send_header("Cache-Control", "max-age=86400"); self.end_headers(); self.wfile.write(ico)
+            return
+        if method == "GET" and p in ("/", "/index.html"):
+            return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if not p.startswith("/api/"): raise Err(404, "not found")
+        if not self._auth(qs): raise Err(401, "unauthorized")
+        if method == "GET":
+            if p == "/api/state": return self._send(200, state())
+            if p == "/api/metrics": return self._send(200, evals.metrics())
+            if p == "/api/events": return self._sse()
+            if p == "/api/chat": return self._send(200, db.history((qs.get("employee_id") or [""])[0], 40))
+            if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
+                g = db.get_goal(m[1]); 
+                if not g: raise Err(404, "goal not found")
+                return self._send(200, {**g, "tasks": db.list_tasks(m[1]), "usage": db.usage_summary(m[1])})
+            if m := re.fullmatch(r"/api/meetings/([\w-]+)", p):
+                mt = db.get_meeting(m[1])
+                if not mt: raise Err(404, "meeting not found")
+                return self._send(200, mt)
+            if p == "/api/approvals": return self._send(200, db.list_approvals())
+            raise Err(404, "not found")
+        b = self._body()
+        if p == "/api/goals":
+            text = need(b, "text", 2000); gid = db.create_goal(text)
+            spawn(orchestrator.run_goal, text, get_llm(), gid); return self._send(202, {"goal_id": gid})
+        if p == "/api/chat":
+            eid = need(b, "employee_id", 60)
+            if not db.get_employee(eid): raise Err(404, "employee not found")
+            res = agents.chat(eid, need(b, "text"), get_llm())
+            if res.goal_id and any(t["status"] == "backlog" for t in db.list_tasks(res.goal_id)): spawn(orchestrator.execute_goal, res.goal_id, get_llm())
+            return self._send(200, {"reply": res.text, "status": res.status, "goal_id": res.goal_id})
+        if p == "/api/meetings":
+            parts = b.get("participants")
+            if not isinstance(parts, list) or len(parts) < 1 or not all(isinstance(x, str) for x in parts): raise Err(400, "participants: list of employee ids")
+            if any(not db.get_employee(x) for x in parts): raise Err(404, "unknown participant")
+            topic = need(b, "topic", 300); mid = db.create_meeting(topic, parts)
+            spawn(meetings.run_meeting, topic, parts, get_llm(), 2, True, mid); return self._send(202, {"meeting_id": mid})
+        if m := re.fullmatch(r"/api/approvals/([\w-]+)/(approve|reject)", p):
+            try: a = approvals.approve(m[1]) if m[2] == "approve" else approvals.reject(m[1], str(b.get("reason", ""))[:300])
+            except ValueError as e: raise Err(409, str(e))
+            return self._send(200, a)
+        if m := re.fullmatch(r"/api/schedules/([\w-]+)/(toggle|run)", p):
+            s = next((s for s in db.list_schedules() if s["id"] == m[1]), None)
+            if not s: raise Err(404, "schedule not found")
+            if m[2] == "toggle": db.update("schedules", s["id"], enabled=0 if s["enabled"] else 1); return self._send(200, {"enabled": not s["enabled"]})
+            spawn(scheduler.run_schedule, s, get_llm()); return self._send(202, {"started": True})
+        raise Err(404, "not found")
+
+    def _sse(self):
+        q = queue.Queue(maxsize=500); push = lambda ev: q.put_nowait(ev) if not q.full() else None
+        events.subscribe(push)
+        try:
+            self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            for ev in events.recent()[-50:]: self.wfile.write(f"data: {json.dumps(ev, default=str)}\n\n".encode())
+            self.wfile.write(b'data: {"type": "replay_done"}\n\n'); self.wfile.flush()
+            while True:
+                try: self.wfile.write(f"data: {json.dumps(q.get(timeout=15), default=str)}\n\n".encode())
+                except queue.Empty: self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError): pass
+        finally: events.unsubscribe(push)
+
+    def _handle(self, method):
+        try: self._route(method)
+        except Err as e: self._send(e.code, {"error": e.msg})
+        except (BrokenPipeError, ConnectionResetError): pass
+        except Exception as e:
+            try: self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            except Exception: pass
+
+    def do_GET(self): self._handle("GET")
+    def do_POST(self): self._handle("POST")
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.end_headers()
+
+def make_server(host=None, port=None):
+    global _sem
+    _sem = threading.BoundedSemaphore(config.MAX_PARALLEL_GOALS)
+    seed.seed()
+    return ThreadingHTTPServer((host or config.HOST, config.PORT if port is None else port), Handler)
+
+def main():
+    srv = make_server()
+    if config.LLM_PROVIDER == "mock" and "MOCK_DELAY" not in os.environ: config.MOCK_DELAY = 0.6   # watchable demo pace
+    if config.LLM_PROVIDER != "mock" and not config.api_key():
+        print("WARNING: no API key set for provider '%s'. Runs will fail; use LLM_PROVIDER=mock for an offline demo." % config.LLM_PROVIDER)
+    scheduler.Scheduler(get_llm).start()
+    port = srv.server_address[1]
+    print(f"\n  🏢 AI Office running at http://{config.HOST}:{port}")
+    print(f"  Provider: {config.LLM_PROVIDER}  |  Model: {config.LLM_MODEL}  |  Auth: {'on' if config.TOKEN else 'off'}")
+    if config.LLM_PROVIDER == 'mock': print("  ℹ️  Mock mode: responses are deterministic and fast, prefixed with [mock]")
+    print()
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass
+
+if __name__ == "__main__": main()

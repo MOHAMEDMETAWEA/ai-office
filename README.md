@@ -1,0 +1,93 @@
+# AI Office — a team of persistent AI employees with a live virtual office
+
+You are the CEO. Give a goal to the **General Manager**; he plans tasks, employees work in parallel with their own
+Job Description / skills / tools, he reviews and reports back. Everything is visualised live in a virtual office
+(isometric view + floor plan) that you can open from your phone.
+
+**Zero third-party runtime dependencies** (Python 3.11+ stdlib only). Talks to the Anthropic Messages API over HTTPS.
+
+## Run
+```bash
+# offline demo (no API key, deterministic mock employees)
+LLM_PROVIDER=mock MOCK_DELAY=0.5 python -m office.server        # open http://127.0.0.1:8000
+
+# real Claude
+export ANTHROPIC_API_KEY=sk-ant-...   LLM_MODEL=<current model name from Anthropic docs>
+python -m office.server
+```
+Other entry points: `python -m office.cli "your goal" --mock` · tests: `python -m unittest discover -s tests -t .`
+(UI tests need `pip install playwright` + a Chromium install; backend/server tests need nothing).
+
+Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
+open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
+
+## No Claude API key? Use OpenRouter (free models)
+```bash
+# 1) create a key at https://openrouter.ai/keys   2) then:
+export LLM_PROVIDER=openrouter OPENROUTER_API_KEY=sk-or-...        # LLM_MODEL defaults to auto-free
+python -m office.models      # lists CURRENTLY free models that advertise tool support (no key needed)
+python -m office.doctor      # real check: reply, tool-use, full mini-goal
+python -m office.server
+```
+- **Free-tier limits (OpenRouter docs): 50 requests/day, 20/minute; failed attempts count too; 1000/day once you have bought $10 of credits.**
+  One goal costs roughly 10-15 requests and a meeting about as many, so ~3-4 goals per day. The UI shows an approximate counter.
+  The app throttles itself to 18 requests/minute for free models. **Rehearse with `LLM_PROVIDER=mock` and keep the real quota for the demo.**
+- `auto-free` picks a free tool-capable model and falls back to the next if one is unavailable. An explicit `LLM_MODEL` is never swapped silently.
+- Free models are weaker: tool calling may be unreliable on some. `doctor` tells you; if it fails, pick another id from `python -m office.models`.
+- **No live web search in this mode**: the Researcher is told to label findings as unverified model knowledge and not invent URLs.
+- Any other OpenAI-compatible endpoint: `LLM_PROVIDER=openai_compat OPENAI_BASE_URL=... OPENAI_API_KEY=... LLM_MODEL=...` (not tested against real services).
+- Anthropic's API is billed separately from a claude.ai subscription (check console.anthropic.com); it remains supported with `LLM_PROVIDER=anthropic`.
+
+## Before the demo (5 minutes)
+1. Set your provider key (see above) then **`python -m office.doctor`**. It checks, against the real API: key + model name,
+   tool-use round trip, web search, and a full mini-goal. If web search fails set `WEB_SEARCH=0`.
+2. Start `python -m office.server`, run one goal from the Goal tab, open Tasks / Stats, approve a hire, start a meeting.
+3. No internet or key on the demo machine? `LLM_PROVIDER=mock python -m office.server` replays the same flows with scripted employees (clearly labelled “[mock]”).
+   Say so when presenting: do not pass mock output off as model output.
+
+## What is implemented (all milestones of spec v2)
+| # | Feature | Where |
+|---|---|---|
+| 1 | Employees, tasks, bounded agent loop, audit log, token/step budgets, tool allow-lists | `agents.py`, `tools.py`, `db.py` |
+| 2 | Skills (`skills/<name>/SKILL.md`, loaded on demand), HR hiring flow with CEO approval, JD updates, skill proposals | `skills.py`, `approvals.py` |
+| 3 | GM planning + task tracking + review/report; interval scheduler (daily digest, morning brief; disabled until you enable) | `orchestrator.py`, `scheduler.py` |
+| 4 | Live events (SSE) -> office UI: avatars walk, work, talk; new hires walk in; bubbles; task board | `events.py`, `server.py`, `web/index.html` |
+| 5 | Direct chat with any employee (persistent history + memory notes); multi-agent meetings in the meeting room with transcript, summary, auto-created tasks | `agents.chat`, `meetings.py` |
+| 6 | Executive Assistant: calendar + email via **local JSON providers**, draft-only replies, send / calendar writes need approval | `providers.py`, `tools.py` |
+| 7 | Quality checks per task, token + cost metrics, approvals inbox, audit trail | `evals.py`, Stats tab |
+
+## Security model
+- Least privilege: an employee can only call tools in its own list; denied calls are logged.
+- Side effects (hire, JD change, new skill, send email, calendar write) are only *requested* by agents; **only your Approve click executes them**.
+- Email replies can only go to the original sender (no arbitrary recipients). Email/web content is wrapped as untrusted data and the system prompt forbids following it.
+- Hiring can only grant a fixed safe tool set; privileged tools (create_task, hiring, etc.) are not grantable.
+- Optional bearer token on every `/api` call; request size limit; all UI output HTML-escaped (tested against an injected `<img onerror>`).
+
+## Verified here vs NOT verified (read this)
+Verified by 55 automated tests (stable across repeated runs): full goal flow, hiring/skills/JD/memory, approvals (incl. double-approve and
+conflict handling), assistant tools, prompt-injection containment at the permission layer, chat history, meetings, scheduler, metrics,
+HTTP API + SSE + auth + validation, **LLM HTTP client against a local fake of the Anthropic API** (headers, tool round-trip, 429 retry,
+`pause_turn`, errors), and the UI in headless Chromium (avatars walk, new hire appears, approval badge, chat, meeting gathering, zoom/pan,
+no console errors, XSS-safe) with screenshots reviewed.
+
+**NOT verified — you must check these on your side:**
+0. **Real OpenRouter calls.** The OpenRouter provider follows its documented OpenAI-compatible format and passes 12 tests against a local fake of it,
+   but was never run against the live service (no internet in the build sandbox). Free-model availability and tool-calling quality change over time.
+1. **Real Anthropic calls** (run `python -m office.doctor` to check them in seconds). The sandbox had no internet. Confirm: model name in `LLM_MODEL`, the web-search server tool type
+   `web_search_20250305` (in `tools.py`), and that a long web-search run resumes correctly via `pause_turn`.
+2. **Whether the model obeys prompt-injection resistance.** Tests prove the *system* blocks escalation (permissions + approvals), not that the LLM never gets fooled.
+3. **Google Calendar / Gmail.** Not included: the assistant uses local JSON files (`data/`). A real adapter needs OAuth and must implement the
+   `Calendar` / `Mailbox` interface in `providers.py`.
+4. **Real mobile devices / Safari** (tested in Chromium at phone size only) and multi-user load (single-user design, SQLite).
+5. Cost numbers use *assumed* prices (`USD_PER_MTOK_*`).
+
+## Known limitations (by design for now)
+- Product Manager writes specs only (no code execution sandbox); Video Editor produces storyboards only (no rendering).
+- Memory is keyword search over notes (no embeddings / pgvector yet).
+- Isometric Canvas 2D view instead of true WebGL 3D (chosen so it could be tested offline). Avatars walk in straight lines.
+- Quality "evals" are deterministic checks, not an LLM judge.
+- Agents do not talk to each other outside meetings; the GM is the only task creator.
+
+## Add an employee / skill manually
+Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or add to `ROSTER` in `seed.py`. Skills: drop a folder
+`skills/<name>/SKILL.md` with `name:` and `description:` frontmatter, then assign it to an employee's `skills`.

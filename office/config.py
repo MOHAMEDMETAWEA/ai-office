@@ -1,0 +1,39 @@
+import os
+
+def _i(k, d): return int(os.getenv(k, d))
+def _f(k, d): return float(os.getenv(k, d))
+
+DB_PATH = os.getenv("OFFICE_DB", "office.db")
+DATA_DIR = os.getenv("OFFICE_DATA", "data")
+SKILLS_DIR = os.getenv("OFFICE_SKILLS", "skills")
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "anthropic")      # anthropic | openrouter | openai_compat | mock
+COMPAT = ("openrouter", "openai_compat")
+LLM_MODEL = os.getenv("LLM_MODEL") or ("auto-free" if LLM_PROVIDER in COMPAT else "claude-sonnet-5-5")
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+MAX_RPM = _i("LLM_MAX_RPM", -1)                              # -1 = auto (18/min for free models, unlimited otherwise)
+DAILY_REQUEST_LIMIT = _i("DAILY_REQUEST_LIMIT", -1)          # -1 = auto (50 for OpenRouter free models)
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
+MAX_OUTPUT_TOKENS = _i("MAX_OUTPUT_TOKENS", 2048)
+MAX_STEPS = _i("MAX_STEPS", 8)
+MAX_TOKENS_PER_RUN = _i("MAX_TOKENS_PER_RUN", 40000)
+MAX_TASKS_PER_GOAL = _i("MAX_TASKS_PER_GOAL", 6)
+MAX_PARALLEL_GOALS = _i("MAX_PARALLEL_GOALS", 2)
+HOST = os.getenv("OFFICE_HOST", "127.0.0.1")
+PORT = _i("OFFICE_PORT", 8000)
+TOKEN = os.getenv("OFFICE_TOKEN", "")
+USD_PER_MTOK_IN = os.getenv("USD_PER_MTOK_IN")      # unset: 3.0 for Anthropic (assumption), 0 for OpenRouter/OpenAI-compatible
+USD_PER_MTOK_OUT = os.getenv("USD_PER_MTOK_OUT")
+WEB_SEARCH = os.getenv("WEB_SEARCH", "1") not in ("0", "false", "off")   # set 0 if your API org lacks the web-search tool
+MOCK_DELAY = _f("MOCK_DELAY", 0.0)   # seconds per mock LLM call (makes demos/animations watchable)
+
+def is_compat(): return LLM_PROVIDER in COMPAT
+def is_free_model(m=None): m = m or LLM_MODEL; return m == "auto-free" or m.endswith(":free")
+def api_key(): return (OPENROUTER_API_KEY or OPENAI_API_KEY) if is_compat() else ANTHROPIC_API_KEY
+def web_available(): return WEB_SEARCH and not is_compat()      # Anthropic server-side web search only
+def rpm_limit(model=None): return MAX_RPM if MAX_RPM >= 0 else (18 if is_compat() and is_free_model(model) else 0)
+def daily_limit(): return DAILY_REQUEST_LIMIT if DAILY_REQUEST_LIMIT >= 0 else (50 if LLM_PROVIDER == "openrouter" and is_free_model() else 0)
+def price_in(): return float(USD_PER_MTOK_IN) if USD_PER_MTOK_IN else (0.0 if is_compat() else 3.0)
+def price_out(): return float(USD_PER_MTOK_OUT) if USD_PER_MTOK_OUT else (0.0 if is_compat() else 15.0)

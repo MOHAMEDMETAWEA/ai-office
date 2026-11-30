@@ -1,0 +1,19 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Databases & local state
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Local data & environment
+data/
+.env
+
+# Test outputs & screenshots
+shots/
+office_shots/
+.pytest_cache/

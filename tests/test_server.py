@@ -1,0 +1,100 @@
+import http.client, json, threading, time, unittest
+from office import config, db, events, server
+from tests.helpers import fresh
+
+class Api(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fresh(); cls.srv = server.make_server("127.0.0.1", 0); cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+    @classmethod
+    def tearDownClass(cls): cls.srv.shutdown(); cls.srv.server_close()
+
+    def call(self, method, path, body=None, headers=None, raw=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
+        data = raw if raw is not None else (json.dumps(body) if body is not None else None)
+        c.request(method, path, data, {"Content-Type": "application/json", **(headers or {})})
+        r = c.getresponse(); b = r.read(); c.close()
+        try: return r.status, json.loads(b)
+        except ValueError: return r.status, b
+
+    def wait(self, fn, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end:
+            v = fn()
+            if v: return v
+            time.sleep(0.1)
+        self.fail("timeout")
+
+    def test_01_index_and_state(self):
+        s, b = self.call("GET", "/"); self.assertEqual(s, 200); self.assertIn(b"AI Office", b)
+        s, st = self.call("GET", "/api/state"); self.assertEqual(s, 200)
+        self.assertEqual(len(st["employees"]), 9); self.assertEqual(len(st["schedules"]), 2); self.assertEqual(st["approvals"], [])
+
+    def test_02_goal_flow(self):
+        s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); self.assertEqual(s, 202)
+        g = self.wait(lambda: (lambda x: x if x["status"] == "done" else None)(self.call("GET", "/api/goals/" + r["goal_id"])[1]))
+        self.assertEqual(len(g["tasks"]), 3); self.assertIn("CEO report", g["report"]); self.assertGreater(g["usage"]["n"], 3)
+
+    def test_03_hiring_via_http(self):
+        n0 = len(db.list_employees()); _, r = self.call("POST", "/api/goals", {"text": "hire a social media manager"})
+        a = self.wait(lambda: self.call("GET", "/api/state")[1]["approvals"])[0]; self.assertEqual(len(db.list_employees()), n0)
+        s, res = self.call("POST", f"/api/approvals/{a['id']}/approve", {}); self.assertEqual((s, res["status"]), (200, "approved"))
+        self.assertEqual(len(db.list_employees()), n0 + 1)
+        self.assertEqual(self.call("POST", f"/api/approvals/{a['id']}/approve", {})[0], 409)       # no re-approval
+        self.assertEqual(self.call("POST", "/api/approvals/nope/reject", {})[0], 409)
+
+    def test_04_chat_and_history(self):
+        eid = db.employee_by_role("Copywriter")["id"]
+        s, r = self.call("POST", "/api/chat", {"employee_id": eid, "text": "hello Sara"}); self.assertEqual(s, 200); self.assertIn("Copywriter", r["reply"])
+        s, h = self.call("GET", "/api/chat?employee_id=" + eid); self.assertEqual([m["role"] for m in h], ["user", "assistant"])
+        gm = db.employee_by_role("General Manager")["id"]; s, r = self.call("POST", "/api/chat", {"employee_id": gm, "text": "hi"}); self.assertEqual(s, 200)
+
+    def test_05_meeting(self):
+        ids = [db.employee_by_role(x)["id"] for x in ("Copywriter", "Ads Reviewer")]
+        s, r = self.call("POST", "/api/meetings", {"topic": "Q1 plan", "participants": ids}); self.assertEqual(s, 202)
+        m = self.wait(lambda: (lambda x: x if x["status"] == "done" else None)(self.call("GET", "/api/meetings/" + r["meeting_id"])[1]), 20)
+        self.assertEqual(len(m["transcript"]), 6)
+
+    def test_06_validation_and_errors(self):
+        self.assertEqual(self.call("POST", "/api/goals", {})[0], 400); self.assertEqual(self.call("POST", "/api/goals", raw="{bad")[0], 400)
+        self.assertEqual(self.call("POST", "/api/goals", raw="[1]")[0], 400); self.assertEqual(self.call("POST", "/api/goals", {"text": "x" * 70000})[0], 413)
+        self.assertEqual(self.call("POST", "/api/chat", {"employee_id": "zzz", "text": "x"})[0], 404)
+        self.assertEqual(self.call("POST", "/api/meetings", {"topic": "t", "participants": ["zzz"]})[0], 404)
+        self.assertEqual(self.call("POST", "/api/meetings", {"topic": "t", "participants": "x"})[0], 400)
+        self.assertEqual(self.call("GET", "/api/nope")[0], 404); self.assertEqual(self.call("GET", "/etc/passwd")[0], 404)
+        self.assertEqual(self.call("GET", "/api/goals/zzz")[0], 404)
+
+    def test_07_schedules(self):
+        sid = db.list_schedules()[0]["id"]; s, r = self.call("POST", f"/api/schedules/{sid}/toggle", {}); self.assertTrue(r["enabled"])
+        self.call("POST", f"/api/schedules/{sid}/toggle", {}); self.assertFalse(db.list_schedules()[0]["enabled"])
+        self.assertEqual(self.call("POST", f"/api/schedules/{sid}/run", {})[0], 202)
+        self.wait(lambda: any(t["title"] == "Daily AI digest" and t["status"] == "done" for t in db.list_tasks()))
+
+    def test_08_sse_stream_and_replay(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10); c.request("GET", "/api/events"); r = c.getresponse()
+        self.assertEqual(r.getheader("Content-Type"), "text/event-stream")
+        got = []
+        def reader():
+            for line in r:
+                if line.startswith(b"data: "): got.append(json.loads(line[6:]))
+        threading.Thread(target=reader, daemon=True).start()
+        time.sleep(0.3); self.call("POST", "/api/goals", {"text": "sse check goal"})
+        self.wait(lambda: any(e["type"] == "report" for e in got)); c.close()
+        self.assertTrue({"goal_created", "task_created", "agent_state"} <= {e["type"] for e in got})
+
+    def test_09_metrics(self):
+        s, m = self.call("GET", "/api/metrics"); self.assertEqual(s, 200); self.assertGreater(m["total_cost_usd"], 0)
+
+class Auth(unittest.TestCase):
+    def test_token_required(self):
+        fresh(); config.TOKEN = "s3cret-token"; srv = server.make_server("127.0.0.1", 0); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            def get(path, h=None):
+                c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1]); c.request("GET", path, headers=h or {}); r = c.getresponse(); r.read(); return r.status
+            self.assertEqual(get("/api/state"), 401); self.assertEqual(get("/api/state", {"Authorization": "Bearer wrong"}), 401)
+            self.assertEqual(get("/api/state", {"Authorization": "Bearer s3cret-token"}), 200); self.assertEqual(get("/api/state?token=s3cret-token"), 200)
+            self.assertEqual(get("/"), 200)                                   # static page is public; API is not
+        finally: config.TOKEN = ""; srv.shutdown(); srv.server_close()
+
+if __name__ == "__main__": unittest.main()

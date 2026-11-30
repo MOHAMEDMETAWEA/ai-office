@@ -1,0 +1,91 @@
+import os, tempfile, threading, time, unittest
+from playwright.sync_api import sync_playwright
+from office import config, db, server
+from tests.helpers import fresh
+
+SHOTS = os.path.join(tempfile.gettempdir(), "office_shots")
+os.makedirs(SHOTS, exist_ok=True)
+
+class UI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fresh(); cls.srv = server.make_server("127.0.0.1", 0); threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}/"
+        cls.pw = sync_playwright().start(); cls.br = cls.pw.chromium.launch()
+        cls.ctx = cls.br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+        cls.pg = cls.ctx.new_page(); cls.errors = []
+        cls.pg.on("console", lambda m: cls.errors.append(m.text) if m.type == "error" else None); cls.pg.on("pageerror", lambda e: cls.errors.append(str(e)))
+        cls.pg.goto(cls.url); cls.pg.wait_for_function("window.__office && window.__office.live && Object.keys(window.__office.AV).length==9")
+    @classmethod
+    def tearDownClass(cls): cls.br.close(); cls.pw.stop(); cls.srv.shutdown(); cls.srv.server_close()
+
+    def test_1_scene_loaded(self):
+        pg = self.pg; time.sleep(0.5)
+        self.assertTrue(pg.evaluate("document.getElementById('conn').classList.contains('on')"))
+        self.assertEqual(pg.evaluate("Object.keys(__office.AV).length"), 9)
+        self.assertEqual(pg.locator("#tabs button").count(), 6)
+        # canvas actually has drawn pixels (not blank)
+        self.assertGreater(pg.evaluate("(()=>{const c=document.getElementById('cv'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4*50)if(d[i]>0)n++;return n})()"), 500)
+        pg.screenshot(path=f"{SHOTS}/1_office.png")
+
+    def test_2_goal_run_animates_and_fills_board(self):
+        pg = self.pg; pg.fill("#goal", "Launch a campaign for a new coffee brand"); pg.click("#run")
+        pg.wait_for_function("document.querySelectorAll('#goals .chip.done').length>=1", timeout=20000)
+        pg.click("#tabs button[data-t=tasks]"); self.assertEqual(pg.locator("#tasks .item").count(), 3)
+        self.assertEqual(pg.locator("#tasks .chip.done").count(), 3)
+        pg.click("#tabs button[data-t=goal]"); self.assertIn("CEO report", pg.text_content("#goals"))
+        pg.screenshot(path=f"{SHOTS}/2_after_goal.png")
+
+    def test_3_avatars_walk_during_goal(self):
+        pg = self.pg; pg.fill("#goal", "Another goal to watch movement"); pg.click("#run")
+        moved = pg.wait_for_function("Object.values(__office.AV).some(a=>a.walk||Math.abs(a.x-a.hx)>.2)", timeout=20000)
+        self.assertTrue(moved); pg.screenshot(path=f"{SHOTS}/3_walking.png")
+        pg.wait_for_function("Object.values(__office.AV).every(a=>!a.walk && Math.abs(a.x-a.hx)<.1)", timeout=30000)   # all return to desks
+
+    def test_4_hiring_approval_flow(self):
+        pg = self.pg; n0 = len(db.list_employees()); pg.fill("#goal", "hire a social media manager"); pg.click("#run")
+        pg.wait_for_function("document.querySelector('#tabs .badge')", timeout=20000); self.assertEqual(pg.inner_text("#tabs .badge"), "1")
+        pg.click("#tabs button[data-t=appr]"); self.assertIn("Dina", pg.inner_text("#appr")); pg.screenshot(path=f"{SHOTS}/4_approval.png")
+        pg.click("button[data-ap=approve]")
+        pg.wait_for_function(f"Object.keys(__office.AV).length=={n0 + 1}", timeout=10000)
+        self.assertEqual(len(db.list_employees()), n0 + 1); pg.wait_for_function("!document.querySelector('#tabs .badge')")
+        pg.wait_for_function("(()=>{const a=Object.values(__office.AV).find(a=>a.name==='Dina');return a&&Math.abs(a.x-a.hx)<.1&&Math.abs(a.y-a.hy)<.1})()", timeout=15000)  # walked in from the door
+        pg.screenshot(path=f"{SHOTS}/5_new_hire.png")
+
+    def test_5_chat_with_employee_and_avatar_click(self):
+        pg = self.pg; pg.click("#tabs button[data-t=chat]")
+        pg.select_option("#who", label="Sara — Copywriter"); pg.fill("#msg", "hello Sara"); pg.click("#send")
+        pg.wait_for_function("document.querySelectorAll('#log .msg.a').length>=1 && !document.querySelector('#log .msg.a').textContent.includes('…')", timeout=10000)
+        self.assertIn("Copywriter", pg.inner_text("#log")); pg.screenshot(path=f"{SHOTS}/6_chat.png")
+        # clicking an avatar on the canvas opens that employee's chat
+        pg.click("#tabs button[data-t=goal]")
+        pos = pg.evaluate("(()=>{const a=Object.values(__office.AV).find(a=>a.name==='Ziad');const r=document.getElementById('cv').getBoundingClientRect();return[a.hit[0]/2+a.hit[2]/2+r.left,(a.hit[1]+a.hit[3])/2+r.top]})()")
+        pg.mouse.click(*pos); self.assertEqual(pg.evaluate("document.getElementById('who').selectedOptions[0].textContent"), "Ziad — Video Editor")
+
+    def test_6_meeting_gathers_avatars(self):
+        config.MOCK_DELAY = 0.6; pg = self.pg; pg.click("#tabs button[data-t=meet]")
+        for n in ("Sara", "Mona"): pg.locator("#plist label", has_text=n).locator("input").check()
+        pg.fill("#topic", "Q1 priorities"); pg.click("#mstart")
+        pg.wait_for_function("Object.values(__office.AV).filter(a=>a.meet && a.x>14).length>=3", timeout=20000); pg.screenshot(path=f"{SHOTS}/7_meeting.png")
+        pg.wait_for_function("document.getElementById('mlog').textContent.includes('Summary:')", timeout=40000); self.assertEqual(pg.locator("#mlog .msg").count(), 8)
+        pg.wait_for_function("Object.values(__office.AV).every(a=>!a.meet)"); config.MOCK_DELAY = 0.0
+
+    def test_7_floor_plan_stats_and_schedules(self):
+        pg = self.pg; pg.click("#view"); time.sleep(0.4); pg.screenshot(path=f"{SHOTS}/8_floorplan.png"); self.assertEqual(pg.inner_text("#view"), "Office view"); pg.click("#view")
+        pg.click("#tabs button[data-t=stats]"); self.assertIn("Total", pg.inner_text("#stats")); self.assertEqual(pg.locator("#sched .item").count(), 2)
+        pg.locator("button[data-sc=toggle]").first.click(); pg.wait_for_function("document.querySelector('button[data-sc=toggle]').textContent==='Disable'")
+        pg.screenshot(path=f"{SHOTS}/9_stats.png")
+
+    def test_7b_zoom_and_pan(self):
+        pg = self.pg; k0 = pg.evaluate("1"); z0 = pg.evaluate("Z")
+        pg.click("#zoom button[data-z='+']"); self.assertGreater(pg.evaluate("Z"), z0)
+        pg.evaluate("scrollTo(0,0)"); pg.mouse.move(150, 200); pg.mouse.down(); pg.mouse.move(210, 240, steps=5); pg.mouse.up(); self.assertNotEqual(pg.evaluate("panX"), 0)
+        pg.click("#zoom button[data-z='r']"); self.assertEqual(pg.evaluate("[panX,panY]"), [0, 0]); pg.screenshot(path=f"{SHOTS}/10_zoom.png")
+
+    def test_8_no_console_errors_and_xss_safe(self):
+        pg = self.pg; pg.click("#tabs button[data-t=chat]"); pg.fill("#msg", "<img src=x onerror=window.__xss=1>"); pg.click("#send")
+        pg.wait_for_function("!document.querySelector('#log .msg.a:last-child').textContent.includes('…')", timeout=10000)
+        self.assertFalse(pg.evaluate("!!window.__xss")); self.assertEqual(pg.locator("#log img").count(), 0)
+        self.assertEqual(self.errors, [])
+
+if __name__ == "__main__": unittest.main()
