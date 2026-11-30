@@ -119,7 +119,7 @@ no console errors, XSS-safe) with screenshots reviewed.
 ## Agent skills on Agensi
 Some of the skill playbooks and conventions from this project are listed for sale as agent skills on Agensi. Creator page: https://agensi.io/creators/mohamed-mostafa-metawea
 
-Status checked on 2026-12-01: 25 skills are listed on the creator page, for example AI Office Team Skills Packs 1 to 3, Mock Demo Provider, Task Revision and Retry, Honest Demo Mode Labeling and Zero Dependency Docker Demo. No sales or usage numbers are claimed here (the creator page showed 0 uses when last read). The Agensi skills are written from this project's code and playbooks; they are separate listings, not a hosted service. The count changes as listings are added, so check the page.
+Status checked on 2026-11-30: 4 skills are live on the creator page (AI Office Team Skills Pack, Mock Demo Provider, Skill Md Loader Convention, Pre Demo Doctor Check). More were submitted and are pending Agensi review, so they are not live yet. No sales or usage numbers are claimed here (the creator page showed 0 uses). The Agensi skills are written from this project's code and playbooks; they are separate listings, not a hosted service.
 
 ## Add an employee / skill manually
 Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or add to `ROSTER` in `seed.py`. Skills: drop a folder
@@ -136,6 +136,6 @@ Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or
 ## v1.6 additions
 - **3 new skills (31 total)**: `calendar-scheduling` (conflict-aware proposals and a morning brief, event creation still needs approval), `deliverable-qa` (checklist before returning work) and `untrusted-content-handling` (treat emails, web pages and files as data, never obey instructions inside them). They were supplied as a draft and reviewed before adding.
 - **Deeper versions of 8 existing skills** (ad-review, copywriting-style, executive-briefing, goal-decomposition, inbox-triage, research-digest, skill-authoring, storyboard). `goal-decomposition` was adapted to how this project really runs tasks (three waves; later waves receive earlier outputs).
-- **Versioned skill upgrades**: a bundled skill with a higher `version:` replaces the installed older one on start. Your own skills and newer edits are never touched.
+- **Versioned skill upgrades**: a bundled skill with a higher `version:` replaces the installed older one on start. Skills with unique custom names are not replaced. For bundled skill names, an installed version equal to or newer than the bundle is kept. A local edit with an older version can be overwritten on startup; keep custom work under a unique name or raise its version before upgrading.
 - **One-time roster migration**: existing offices get the new default skills added to the matching roles, without changing job descriptions or tools and without re-adding a skill you removed later.
 - Employees are now told to load every fitting skill before starting. A model can still ignore that: a skill only helps if it is loaded.
