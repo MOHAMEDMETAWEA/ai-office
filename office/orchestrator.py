@@ -23,7 +23,7 @@ def work_task(task, llm):
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
     try:
-        res = run_agent(emp, f"Task: {task['title']}\n\n{task['description']}\n\nReturn the finished deliverable.", llm, task["goal_id"], task["id"])
+        res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\nReturn the finished deliverable as clean Markdown (headings, lists, tables where useful).", llm, task["goal_id"], task["id"])
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
     except Exception as e:
         status, out = "blocked", f"Run failed: {e}"

@@ -34,7 +34,28 @@ class Api(unittest.TestCase):
     def test_02_goal_flow(self):
         s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); self.assertEqual(s, 202)
         g = self.wait(lambda: (lambda x: x if x["status"] == "done" else None)(self.call("GET", "/api/goals/" + r["goal_id"])[1]))
-        self.assertEqual(len(g["tasks"]), 3); self.assertIn("CEO report", g["report"]); self.assertGreater(g["usage"]["n"], 3)
+        self.assertEqual(len(g["tasks"]), 4); self.assertIn("CEO report", g["report"]); self.assertGreater(g["usage"]["n"], 3)
+
+    def test_02b_task_detail_export_and_rich_mock_output(self):
+        s, r = self.call("POST", "/api/goals", {"text": "Launch a tea brand"}); gid = r["goal_id"]
+        g = self.wait(lambda: (lambda x: x if x["status"] == "done" else None)(self.call("GET", "/api/goals/" + gid)[1]))
+        by_role = {t["title"]: t for t in g["tasks"]}
+        s, d = self.call("GET", "/api/tasks/" + by_role["Draft headline options"]["id"]); self.assertEqual(s, 200)
+        self.assertEqual(d["owner_role"], "Copywriter"); self.assertIn("tea brand", d["output"]); self.assertIn("## Headline options", d["output"])
+        self.assertIsNotNone(d["eval"]); self.assertGreaterEqual(d["usage"]["n"], 1)
+        s, d = self.call("GET", "/api/tasks/" + by_role["Storyboard a 15s video"]["id"]); self.assertIn("| Shot |", d["output"])
+        self.assertEqual(self.call("GET", "/api/tasks/nope")[0], 404)
+        s, md = self.call("GET", f"/api/goals/{gid}/export"); self.assertEqual(s, 200)
+        text = md.decode() if isinstance(md, bytes) else md
+        self.assertIn("# Launch a tea brand", text); self.assertIn("## Research the market", text); self.assertIn("Report to the CEO", text)
+        self.assertEqual(self.call("GET", "/api/goals/nope/export")[0], 404)
+        st = self.call("GET", "/api/state")[1]; self.assertTrue(any(t.get("score") == 1.0 for t in st["tasks"]))
+
+    def test_02c_morning_brief_goal_uses_assistant_and_health(self):
+        s, r = self.call("POST", "/api/goals", {"text": "Prepare my morning brief"})
+        g = self.wait(lambda: (lambda x: x if x["status"] in ("done", "needs_attention") else None)(self.call("GET", "/api/goals/" + r["goal_id"])[1]))
+        owners = {db.get_employee(t["owner_id"])["role"] for t in g["tasks"]}; self.assertIn("Executive Assistant", owners)
+        s, h = self.call("GET", "/api/health"); self.assertTrue(h["ok"]); self.assertEqual(h["employees"], 9)
 
     def test_03_hiring_via_http(self):
         n0 = len(db.list_employees()); _, r = self.call("POST", "/api/goals", {"text": "hire a social media manager"})

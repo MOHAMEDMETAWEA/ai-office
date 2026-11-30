@@ -13,11 +13,11 @@ class Core(unittest.TestCase):
         evs = []; events.subscribe(evs.append)
         g = orchestrator.run_goal("Launch coffee brand", MockLLM())
         ts = db.list_tasks(g["id"])
-        self.assertEqual(g["status"], "done"); self.assertEqual(len(ts), 3)
+        self.assertEqual(g["status"], "done"); self.assertEqual(len(ts), 4)
         self.assertTrue(all(t["status"] == "done" and t["output"] for t in ts))
-        self.assertIn("CEO report", g["report"]); self.assertEqual(len(audit("create_task")), 3)
+        self.assertIn("CEO report", g["report"]); self.assertEqual(len(audit("create_task")), 4)
         self.assertTrue({"goal_created", "task_created", "task_updated", "agent_state", "report"} <= {e["type"] for e in evs})
-        self.assertEqual(db.eval_summary()["n"], 3)
+        self.assertEqual(db.eval_summary()["n"], 4)
 
     def test_permission_denied_and_bad_args(self):
         calls = iter([tool_resp([("create_task", {"owner": "Ramy", "title": "t", "description": "d"}), ("nonexistent", {}), ("load_skill", {})]), text_resp("ok")])
@@ -183,7 +183,7 @@ class ChatMeetingSched(unittest.TestCase):
 
     def test_metrics(self):
         orchestrator.run_goal("Launch coffee brand", MockLLM()); m = evals.metrics()
-        self.assertEqual(m["tasks_by_status"], {"done": 3}); self.assertGreater(m["total_cost_usd"], 0); self.assertEqual(m["eval_avg"], 1.0)
+        self.assertEqual(m["tasks_by_status"], {"done": 4}); self.assertGreater(m["total_cost_usd"], 0); self.assertEqual(m["eval_avg"], 1.0)
         self.assertEqual(len(m["employees"]), 9)
         r = [t for t in db.list_tasks() if t["owner_id"] == db.employee_by_role("AI Researcher")["id"]][0]
         self.assertEqual(db.q("SELECT details FROM evals WHERE task_id=?", (r["id"],))[0]["details"]["has_sources"], True)

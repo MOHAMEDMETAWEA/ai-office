@@ -19,8 +19,29 @@ def spawn(fn, *a):
 
 def state():
     emps = db.list_employees()
-    return {"employees": emps, "tasks": db.list_tasks(limit=60), "goals": db.list_goals(10),
+    scores = {r["task_id"]: r["score"] for r in db.q("SELECT task_id, score FROM evals ORDER BY id")}
+    tasks = [{**t, "score": scores.get(t["id"])} for t in db.list_tasks(limit=60)]
+    return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
             "approvals": db.list_approvals("pending"), "schedules": db.list_schedules(), "metrics": evals.metrics()}
+
+def task_detail(tid):
+    t = db.get_task(tid)
+    if not t: return None
+    owner = db.get_employee(t["owner_id"]) or {}
+    calls = db.q("SELECT a.tool, a.args, a.result_preview, a.ts FROM audit_log a JOIN runs r ON r.id=a.run_id WHERE r.task_id=? ORDER BY a.id", (tid,))
+    ev = db.q1("SELECT score, details FROM evals WHERE task_id=? ORDER BY id DESC LIMIT 1", (tid,))
+    runs = db.q1("SELECT COUNT(*) n, COALESCE(SUM(steps),0) steps, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o FROM runs WHERE task_id=?", (tid,))
+    return {**t, "owner_name": owner.get("name"), "owner_role": owner.get("role"), "tool_calls": calls, "eval": ev,
+            "usage": runs, "seconds": round((t["updated_at"] or 0) - (t["created_at"] or 0), 1)}
+
+def export_goal(g):
+    names = {e["id"]: e for e in db.list_employees()}
+    out = [f"# {g['text']}", "", f"Status: {g['status']}", ""]
+    if g.get("report"): out += ["## Report to the CEO", "", g["report"], ""]
+    for t in db.list_tasks(g["id"]):
+        o = names.get(t["owner_id"], {})
+        out += [f"## {t['title']} ({o.get('name', '?')}, {o.get('role', '?')}) [{t['status']}]", "", t.get("output") or "(no output)", ""]
+    return "\n".join(out)
 
 class Err(Exception):
     def __init__(self, code, msg): self.code, self.msg = code, msg
@@ -33,9 +54,10 @@ def need(body, key, maxlen=4000):
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
+        for k, v in (headers or {}).items(): self.send_header(k, v)
         self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers(); self.wfile.write(data)
@@ -65,6 +87,7 @@ class Handler(BaseHTTPRequestHandler):
         if not p.startswith("/api/"): raise Err(404, "not found")
         if not self._auth(qs): raise Err(401, "unauthorized")
         if method == "GET":
+            if p == "/api/health": return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics": return self._send(200, evals.metrics())
             if p == "/api/events": return self._sse()
@@ -73,6 +96,14 @@ class Handler(BaseHTTPRequestHandler):
                 g = db.get_goal(m[1]); 
                 if not g: raise Err(404, "goal not found")
                 return self._send(200, {**g, "tasks": db.list_tasks(m[1]), "usage": db.usage_summary(m[1])})
+            if m := re.fullmatch(r"/api/tasks/([\w-]+)", p):
+                d = task_detail(m[1])
+                if not d: raise Err(404, "task not found")
+                return self._send(200, d)
+            if m := re.fullmatch(r"/api/goals/([\w-]+)/export", p):
+                g = db.get_goal(m[1])
+                if not g: raise Err(404, "goal not found")
+                return self._send(200, export_goal(g).encode(), "text/markdown; charset=utf-8", {"Content-Disposition": f'attachment; filename="{m[1]}.md"'})
             if m := re.fullmatch(r"/api/meetings/([\w-]+)", p):
                 mt = db.get_meeting(m[1])
                 if not mt: raise Err(404, "meeting not found")

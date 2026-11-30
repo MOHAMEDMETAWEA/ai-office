@@ -209,9 +209,13 @@ class MockLLM:
                 if "hire" in p.lower():
                     return [("create_task", {"owner": "HR Manager", "title": "Hire a Social Media Manager",
                                              "description": "Draft a JD and request the new employee for CEO approval."})]
+                if any(w in p.lower() for w in ("morning brief", "calendar", "inbox")):
+                    return [("create_task", {"owner": "Executive Assistant", "title": "Prepare the morning brief", "description": "Today's calendar, emails needing a reply, suggested drafts."}),
+                            ("create_task", {"owner": "Product Manager", "title": "Propose today's top 3 priorities", "description": "Rank by impact and deadline."})]
                 return [("create_task", {"owner": "AI Researcher", "title": "Research the market", "description": "Find 3 recent facts. Cite sources with URLs."}),
-                        ("create_task", {"owner": "Copywriter", "title": "Draft headline options", "description": "Write 3 headlines."}),
-                        ("create_task", {"owner": "Video Editor", "title": "Storyboard a 15s video", "description": "5 shots, one line each."})]
+                        ("create_task", {"owner": "Product Manager", "title": "Write the product brief", "description": "Problem, users, scope, acceptance criteria."}),
+                        ("create_task", {"owner": "Copywriter", "title": "Draft headline options", "description": "Write 5 headlines and recommend one."}),
+                        ("create_task", {"owner": "Video Editor", "title": "Storyboard a 15s video", "description": "5 shots with timing and voice-over."})]
             if p.startswith("MEETING_SUMMARY:"):
                 return [("create_task", {"owner": "Copywriter", "title": "Follow up on meeting", "description": "Write the follow-up note."})]
         if role == "HR Manager" and "Hire" in p:
@@ -223,15 +227,92 @@ class MockLLM:
         return []
 
     def _text(self, role, p, done):
-        if p.startswith("MEETING:"): return f"[mock] {role}: my view is we should prioritise quality over speed."
+        topic = _topic(p)
+        if p.startswith("MEETING:"): return f"[mock] {role}: " + MEETING_VIEWS.get(role, "on {topic}, I would prioritise quality over speed and agree owners for each next step.").format(topic=topic)
         if role == "General Manager":
             if p.startswith("PLAN:"): return "Plan created."
-            if p.startswith("REVIEW:"): return "CEO report: all tasks completed. Highlights are summarised from team outputs."
+            if p.startswith("REVIEW:"): return _gm_report(p)
             if p.startswith("MEETING_SUMMARY:"): return "Meeting summary: aligned on priorities; one follow-up task created."
-            return "Hello CEO — tell me the goal and I will plan and assign it."
-        if role == "AI Researcher": return "[mock] Findings: 1) Example fact. Source: https://example.com/a"
-        if p.startswith("MEETING:"): return f"[mock] {role}: my view is we should prioritise quality over speed."
-        return f"[mock output] {role} completed: {p[:70]}"
+            return "Hello CEO, tell me the goal and I will plan and assign it."
+        if p.startswith("Overall goal:") or p.startswith("Task:"):
+            fn = DELIVERABLES.get(role)
+            if fn: return MOCK_BANNER + fn(topic, _task_title(p))
+            return MOCK_BANNER + f"# {_task_title(p)}\n\nDone by {role} for: {topic}.\n\n- Scope understood\n- Work completed\n- Ready for review\n"
+        return f"[mock] Hi, I'm your {role}. Give me a task or ask me anything about my work. (offline demo reply to: {p[:60]})"
+
+MOCK_BANNER = "_Offline demo output (mock model). Content is illustrative, not real research or real model output._\n\n"
+
+MEETING_VIEWS = {
+ "General Manager": "for {topic}, I suggest one owner per deliverable and a review checkpoint before anything goes to the CEO.",
+ "AI Researcher": "on {topic}, we should separate verified facts from assumptions and cite a source for every number.",
+ "Copywriter": "on {topic}, the message must lead with one clear benefit; I can bring three headline variants.",
+ "Video Editor": "on {topic}, a short vertical cut with the benefit in the first 3 seconds will perform best.",
+ "Product Manager": "on {topic}, let's define the success metric first, then cut scope to what moves it.",
+ "Ads Reviewer": "on {topic}, I would test two creatives against one audience before spending more.",
+ "HR Manager": "on {topic}, we may need one more role; I can draft the job description for your approval.",
+ "Executive Assistant": "on {topic}, I will block calendar time and prepare the follow-up note.",
+ "Skills Lead": "on {topic}, we should capture the winning steps as a reusable skill.",
+}
+
+def _topic(p):
+    m = re.match(r"MEETING(?:_SUMMARY)?: Topic: (.+)", p)
+    if m: return m.group(1).strip()[:120]
+    m = re.search(r"Overall goal: (.+)", p)
+    if m: return m.group(1).strip()[:120]
+    m = re.search(r'"""(.+?)"""', p, re.S)
+    if m: return m.group(1).strip()[:120]
+    m = re.search(r"Task: (.+)", p)
+    return (m.group(1).strip() if m else p)[:120]
+
+def _task_title(p):
+    m = re.search(r"Task: (.+)", p)
+    return (m.group(1).strip() if m else "Deliverable")[:120]
+
+def _gm_report(p):
+    rows = re.findall(r"^## (.+?) . (.+?) \[(\w+)\]", p, re.M)
+    topic = _topic(p)
+    done = sum(1 for r in rows if r[2] == "done")
+    lines = "\n".join(f"- **{n}**: {t} ({st})" for n, t, st in rows) or "- (no tasks)"
+    return (f"# CEO report\n\n**Goal:** {topic}\n\n**Status:** {done}/{len(rows)} tasks completed.\n\n## Delivered\n{lines}\n\n"
+            "## Key results\n- Research, messaging, product scope and video plan are ready to review.\n"
+            "- Open any task card to read the full deliverable.\n\n## Decisions needed from you\n"
+            "1. Approve the recommended headline.\n2. Confirm the budget for the first test.\n\n_Mock report generated offline._")
+
+def _research(t, title):
+    return (f"# {title}\n\n**Topic:** {t}\n\n## Key findings\n1. Demand is growing and buyers compare at least three options before choosing. (illustrative)\n"
+            "2. Price is rarely the first reason people switch; trust and convenience are. (illustrative)\n3. Short video and social proof drive the most first visits. (illustrative)\n\n"
+            "## Competitor snapshot\n| Competitor | Strength | Gap |\n|---|---|---|\n| Brand A | Wide reach | Generic message |\n| Brand B | Low price | Weak reviews |\n| Brand C | Strong design | Slow delivery |\n\n"
+            "## Sources\n- Example Source 1: https://example.com/a (placeholder)\n- Example Source 2: https://example.com/b (placeholder)\n\n## Confidence\nLow: mock data. Verify before use.\n")
+
+def _copy(t, title):
+    return (f"# {title}\n\n**For:** {t}\n\n## Headline options\n1. **Made for the moment you actually care about.** (benefit-led)\n2. **Less fuss. More of what matters.** (simplicity)\n"
+            "3. **Try it once. Notice the difference.** (trial)\n4. **The better default, finally.** (positioning)\n5. **Your next favourite, ready today.** (urgency)\n\n"
+            "## Recommended\nOption 1. It leads with a benefit and works on every channel.\n\n## Supporting copy\nShort body: One clear promise, one proof point, one call to action.\n\n**CTA:** Get started today\n")
+
+def _video(t, title):
+    return (f"# {title}\n\n**Concept:** 15-second vertical video for {t}\n\n| Shot | Time | Visual | Voice-over / text |\n|---|---|---|---|\n"
+            "| 1 | 0-3s | Close-up of the product in use | Hook: \"Ever wish this was easier?\" |\n| 2 | 3-6s | Problem moment, quick cut | On-screen: the pain point |\n"
+            "| 3 | 6-9s | Product solves it, smooth motion | \"Meet the better way.\" |\n| 4 | 9-12s | Happy customer reaction | Social proof line |\n| 5 | 12-15s | Logo and offer | CTA: Get started today |\n\n"
+            "## Edit notes\n- Burn in captions, 80% watch muted.\n- Music: upbeat, royalty-free.\n- Export 9:16, 1080x1920.\n")
+
+def _spec(t, title):
+    return (f"# {title}\n\n## Problem\nPeople need a simple, trustworthy way to get value from: {t}.\n\n## Users\n- Primary: busy first-time buyers\n- Secondary: repeat customers\n\n"
+            "## Scope (v1)\n- Landing page with one clear offer\n- Sign-up or purchase flow in under 2 minutes\n- Basic analytics\n\n## Out of scope\n- Loyalty program\n- Mobile app\n\n"
+            "## Acceptance criteria\n- [ ] A new visitor can complete the main action in under 2 minutes\n- [ ] Page loads in under 2 seconds on mobile\n- [ ] Events are tracked for each step\n\n"
+            "## Priorities\n| Item | Priority |\n|---|---|\n| Core flow | P0 |\n| Analytics | P1 |\n| Referral hook | P2 |\n\n## Risks\n- Unclear audience: validate with 5 interviews first\n")
+
+def _ads(t, title):
+    return (f"# {title}\n\n**Review for:** {t}\n\n## Findings (prioritised)\n1. **High:** the first line does not state the benefit.\n2. **Medium:** the call to action is too generic.\n3. **Low:** image crop cuts off the product.\n\n"
+            "## Recommended test\nTwo creatives, one audience, equal budget, 3 days.\n\nNo performance numbers were provided, so none are claimed.\n")
+
+def _assistant(t, title):
+    return (f"# {title}\n\n**For:** {t}\n\n## Today\n- Calendar and inbox checked\n- Two replies drafted (waiting for your approval)\n\n## Next\n- Block 30 minutes tomorrow to review the results\n")
+
+def _hr(t, title):
+    return f"# {title}\n\nJob description drafted and sent to the CEO for approval. See the Approvals tab.\n"
+
+DELIVERABLES = {"AI Researcher": _research, "Copywriter": _copy, "Video Editor": _video, "Product Manager": _spec,
+                "Ads Reviewer": _ads, "Executive Assistant": _assistant, "HR Manager": _hr}
 
 def get_llm():
     if config.LLM_PROVIDER == "mock": return MockLLM()

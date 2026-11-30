@@ -31,10 +31,22 @@ class UI(unittest.TestCase):
     def test_2_goal_run_animates_and_fills_board(self):
         pg = self.pg; pg.fill("#goal", "Launch a campaign for a new coffee brand"); pg.click("#run")
         pg.wait_for_function("document.querySelectorAll('#goals .chip.done').length>=1", timeout=20000)
-        pg.click("#tabs button[data-t=tasks]"); self.assertEqual(pg.locator("#tasks .item").count(), 3)
-        self.assertEqual(pg.locator("#tasks .chip.done").count(), 3)
+        pg.click("#tabs button[data-t=tasks]"); self.assertEqual(pg.locator("#tasks .item").count(), 4)
+        self.assertEqual(pg.locator("#tasks .card .chip.done").count(), 4)
         pg.click("#tabs button[data-t=goal]"); self.assertIn("CEO report", pg.text_content("#goals"))
         pg.screenshot(path=f"{SHOTS}/2_after_goal.png")
+
+    def test_2b_task_card_opens_rendered_deliverable(self):
+        pg = self.pg; pg.click("#tabs button[data-t=tasks]")
+        pg.locator("#tasks .card", has_text="Draft headline options").click()
+        pg.wait_for_selector("#modal.on #mt-out .doc h1")
+        self.assertIn("Headline options", pg.inner_text("#mt-out")); self.assertGreaterEqual(pg.locator("#mt-out li").count(), 5)
+        pg.screenshot(path=f"{SHOTS}/2b_deliverable.png")
+        pg.click("[data-mt=brief]"); self.assertIn("headlines", pg.inner_text("#mt-brief")); pg.keyboard.press("Escape")
+        self.assertFalse(pg.evaluate("document.getElementById('modal').classList.contains('on')"))
+        pg.click("#tabs button[data-t=tasks]"); pg.locator("#tasks .card", has_text="Storyboard").click()
+        pg.wait_for_selector("#mt-out table"); self.assertEqual(pg.locator("#mt-out tr").count(), 6); pg.keyboard.press("Escape")
+        pg.click("#tabs button[data-t=goal]")
 
     def test_3_avatars_walk_during_goal(self):
         pg = self.pg; pg.fill("#goal", "Another goal to watch movement"); pg.click("#run")

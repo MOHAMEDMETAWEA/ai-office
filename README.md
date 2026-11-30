@@ -6,6 +6,14 @@ Job Description / skills / tools, he reviews and reports back. Everything is vis
 
 **Zero third-party runtime dependencies** (Python 3.11+ stdlib only). Talks to the Anthropic Messages API over HTTPS.
 
+## What you see in the UI
+- **Office view** (isometric) and **floor plan**: employees sit at desks, walk to each other to hand over tasks, gather in the meeting room, and show typing dots and a "Working on..." bubble while they work. A live ticker and an activity feed narrate what is happening.
+- **Task board** (Backlog / In progress / Done / Blocked). Click any card to open the **deliverable** as a formatted document (headings, lists, tables), with the brief, the tool activity, quality checks, time and token use. Copy it or download it as Markdown.
+- **Goals** show a progress bar and the General Manager's report. **Download all (.md)** exports the report and every deliverable in one file.
+- **Chat** with any employee (profile card shows job description, skills and tools), **Meeting**, **Approvals**, **Stats** (KPIs, per-employee usage) and a light/dark theme switch.
+- Demo goals to try in mock mode: "Launch a campaign for a new coffee brand" (research, product brief, headlines, storyboard), "Hire a social media manager" (HR drafts a job description and you approve it), "Prepare my morning brief" (assistant plus priorities).
+- Mock deliverables are role-specific and clearly labelled as offline demo output. They are illustrative, not real research.
+
 ## Run
 ```bash
 # offline demo (no API key, deterministic mock employees)
@@ -64,7 +72,7 @@ python -m office.server
 - Optional bearer token on every `/api` call; request size limit; all UI output HTML-escaped (tested against an injected `<img onerror>`).
 
 ## Verified here vs NOT verified (read this)
-Verified by 55 automated tests (stable across repeated runs): full goal flow, hiring/skills/JD/memory, approvals (incl. double-approve and
+Verified by the automated tests (backend, HTTP API, OpenRouter client, headless-browser UI) (stable across repeated runs): full goal flow, hiring/skills/JD/memory, approvals (incl. double-approve and
 conflict handling), assistant tools, prompt-injection containment at the permission layer, chat history, meetings, scheduler, metrics,
 HTTP API + SSE + auth + validation, **LLM HTTP client against a local fake of the Anthropic API** (headers, tool round-trip, 429 retry,
 `pause_turn`, errors), and the UI in headless Chromium (avatars walk, new hire appears, approval badge, chat, meeting gathering, zoom/pan,
