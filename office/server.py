@@ -1,5 +1,5 @@
 """HTTP + SSE server (stdlib only). Run: python -m office.server"""
-import hmac, json, os, queue, re, threading, time
+import hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -43,6 +43,29 @@ def export_goal(g):
         o = names.get(t["owner_id"], {})
         out += [f"## {t['title']} ({o.get('name', '?')}, {o.get('role', '?')}) [{t['status']}]", "", t.get("output") or "(no output)", ""]
     return "\n".join(out)
+
+def snippet(text, query, width=90):
+    text = re.sub(r"\s+", " ", text or ""); i = text.lower().find(query.lower())
+    if i < 0: return text[:width * 2]
+    a = max(0, i - width); return ("..." if a else "") + text[a:i + len(query) + width] + ("..." if i + len(query) + width < len(text) else "")
+
+def search(query):
+    t, g = db.search_work(query)
+    names = {e["id"]: e["name"] for e in db.list_employees()}
+    return {"query": query,
+            "tasks": [{"id": r["id"], "goal_id": r["goal_id"], "title": r["title"], "owner": names.get(r["owner_id"], "?"), "snippet": snippet(r["output"] or r["title"], query)} for r in t],
+            "goals": [{"id": r["id"], "text": r["text"], "snippet": snippet(r["report"] or r["text"], query)} for r in g]}
+
+def export_zip(g):
+    names = {e["id"]: e for e in db.list_employees()}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("00-report.md", f"# {g['text']}\n\nStatus: {g['status']}\n\n{g.get('report') or '(no report yet)'}\n")
+        for i, t in enumerate(db.list_tasks(g["id"]), 1):
+            o = names.get(t["owner_id"], {})
+            z.writestr(f"{i:02d}-{re.sub(r'[^a-z0-9]+', '-', t['title'].lower()).strip('-')[:40] or 'task'}.md",
+                       f"# {t['title']}\n\nOwner: {o.get('name', '?')} ({o.get('role', '?')})  \nStatus: {t['status']}\n\n{t.get('output') or '(no output)'}\n")
+    return buf.getvalue()
 
 class Err(Exception):
     def __init__(self, code, msg): self.code, self.msg = code, msg
@@ -105,6 +128,14 @@ class Handler(BaseHTTPRequestHandler):
                 g = db.get_goal(m[1])
                 if not g: raise Err(404, "goal not found")
                 return self._send(200, export_goal(g).encode(), "text/markdown; charset=utf-8", {"Content-Disposition": f'attachment; filename="{m[1]}.md"'})
+            if p == "/api/search":
+                qq = (qs.get("q") or [""])[0].strip()[:100]
+                if len(qq) < 2: raise Err(400, "query must be at least 2 characters")
+                return self._send(200, search(qq))
+            if m := re.fullmatch(r"/api/goals/([\w-]+)/export\.zip", p):
+                g = db.get_goal(m[1])
+                if not g: raise Err(404, "goal not found")
+                return self._send(200, export_zip(g), "application/zip", {"Content-Disposition": f'attachment; filename="{m[1]}.zip"'})
             if m := re.fullmatch(r"/api/meetings/([\w-]+)", p):
                 mt = db.get_meeting(m[1])
                 if not mt: raise Err(404, "meeting not found")
@@ -120,6 +151,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/goals":
             text = need(b, "text", 2000); gid = db.create_goal(text)
             spawn(orchestrator.run_goal, text, get_llm(), gid); return self._send(202, {"goal_id": gid})
+        if p == "/api/skills":
+            name, desc, body = need(b, "name", 41), need(b, "description", 200), need(b, "body", 20000)
+            try: skills.write_skill(name, desc, body)
+            except ValueError as e: raise Err(409 if "exists" in str(e) else 400, str(e))
+            events.emit("skill_created", name=name)
+            return self._send(201, {"name": name})
         if p == "/api/chat":
             eid = need(b, "employee_id", 60)
             if not db.get_employee(eid): raise Err(404, "employee not found")

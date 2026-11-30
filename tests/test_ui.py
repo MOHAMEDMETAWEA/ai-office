@@ -52,7 +52,7 @@ class UI(unittest.TestCase):
         pg = self.pg
         self.assertIn("mock", pg.locator("#modebadge").inner_text().lower())
         pg.click('#tabs button[data-t="skills"]'); pg.wait_for_selector(".sk")
-        self.assertGreaterEqual(pg.locator(".sk").count(), 18)
+        self.assertGreaterEqual(pg.locator(".sk").count(), 28)
         pg.fill("#skfilter", "prd"); self.assertEqual(pg.locator(".sk").count(), 1)
         pg.click(".sk"); pg.wait_for_selector("#sheet .md h2"); self.assertIn("Acceptance criteria", pg.inner_text("#sheet"))
         pg.click("#mclose"); pg.fill("#skfilter", "")
@@ -61,6 +61,18 @@ class UI(unittest.TestCase):
         pg.fill("#mfb", "Make it shorter"); pg.screenshot(path=f"{SHOTS}/2c_revise.png"); pg.click("#mrev")
         pg.wait_for_function("!document.getElementById('modal').classList.contains('on')")
         pg.click('#tabs button[data-t="goal"]')
+
+    def test_2d_search_add_skill_and_zip(self):
+        pg = self.pg; pg.click("#tabs button[data-t=tasks]"); pg.fill("#q", "headline"); pg.click("#qgo")
+        pg.wait_for_selector("#qres button[data-task]", timeout=5000); self.assertIn("result", pg.inner_text("#qres"))
+        pg.screenshot(path=f"{SHOTS}/9_search.png")
+        pg.click("#tabs button[data-t=skills]"); pg.click("#skadd summary")
+        pg.fill("#skn", "ui-made-skill"); pg.fill("#skd", "Made in the UI."); pg.fill("#skb", "# UI skill\n1. Do one careful thing.\n2. Say what you could not check.")
+        pg.click("#sksave"); pg.wait_for_function("document.querySelectorAll('.sk').length>=29", timeout=5000)
+        pg.screenshot(path=f"{SHOTS}/10_add_skill.png")
+        pg.click("#tabs button[data-t=goal]")
+        with pg.expect_download(timeout=8000) as d: pg.click("button[data-zip] >> nth=0")
+        self.assertTrue(d.value.suggested_filename.endswith(".zip"))
 
     def test_3_avatars_walk_during_goal(self):
         pg = self.pg; pg.fill("#goal", "Another goal to watch movement"); pg.click("#run")

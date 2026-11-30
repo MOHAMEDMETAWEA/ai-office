@@ -48,7 +48,10 @@ def work_task(task, llm, context="", feedback="", previous=""):
     except Exception as e:
         status, out = "blocked", f"Run failed: {e}"
     db.update_task(task["id"], status, out)
-    evals.check_task(db.get_task(task["id"]), emp)
+    score, checks = evals.check_task(db.get_task(task["id"]), emp)
+    if status == "done" and not feedback and config.AUTO_REVISE and score < config.AUTO_REVISE:
+        events.emit("task_auto_revision", task_id=task["id"], failed=evals.failed_checks(checks), owner_id=emp["id"], goal_id=task["goal_id"])
+        return work_task(db.get_task(task["id"]), llm, context, evals.feedback_for(checks), out)   # one pass only: feedback is now set
     events.emit("task_updated", task_id=task["id"], status=status, owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
 
 def execute_goal(goal_id, llm):

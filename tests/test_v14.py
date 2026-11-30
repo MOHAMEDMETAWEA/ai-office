@@ -6,7 +6,7 @@ class V14(Api):
     def test_skills_catalog_and_assignment(self):
         st, cat = self.call("GET", "/api/skills")
         self.assertEqual(st, 200); names = {c["name"] for c in cat}
-        self.assertGreaterEqual(len(names), 18)
+        self.assertGreaterEqual(len(names), 28)
         for n in ("competitor-analysis", "prd-writing", "meeting-minutes", "goal-decomposition", "skill-authoring"): self.assertIn(n, names)
         # every skill an employee holds exists, and every skill has a real body
         for e in db.list_employees():

@@ -3,14 +3,36 @@ import re, time
 from . import config, db
 
 URL = re.compile(r"https?://\S+")
+PLACEHOLDER = re.compile(r"lorem ipsum|\[insert|\[your |\bTODO\b|\bTBD\b|<placeholder>", re.I)
+# role -> {check name: regex the deliverable must contain}. Cheap structure checks, not a judge of quality.
+ROLE_CHECKS = {
+    "Product Manager": {"has_acceptance_criteria": r"acceptance criteria", "has_scope": r"scope"},
+    "Copywriter": {"has_variants": r"(?m)^\s*(\d+[.)]|[-*])\s+\S", "has_recommendation": r"recommend"},
+    "Video Editor": {"has_shot_table": r"\|.*\|", "has_timing": r"\d\s*s\b|\d+\s*-\s*\d+\s*s|seconds"},
+    "Ads Reviewer": {"has_priorities": r"high|medium|low|priorit"},
+    "AI Researcher": {"separates_confidence": r"confiden|unverified|assum|confirmed"},
+}
 
 def check_task(task, owner):
     out = task.get("output") or ""
     checks = {"completed": task["status"] == "done", "non_empty": len(out.strip()) > 0, "substantive": len(out.strip()) >= 40}
     if owner["role"] == "AI Researcher" and config.web_available(): checks["has_sources"] = bool(URL.search(out))
+    for name, rx in ROLE_CHECKS.get(owner["role"], {}).items(): checks[name] = bool(re.search(rx, out, re.I))
+    checks["no_placeholder_text"] = not PLACEHOLDER.search(out)
     score = round(sum(checks.values()) / len(checks), 2)
     db.add_eval(task["id"], score, checks)
     return score, checks
+
+def failed_checks(checks): return [k for k, v in checks.items() if not v]
+
+def feedback_for(checks):
+    """Turn failed automatic checks into plain feedback the owner can act on."""
+    hints = {"completed": "the task did not finish", "non_empty": "the output was empty", "substantive": "the output is too short; give a complete deliverable",
+             "has_sources": "cite sources with title and URL", "has_acceptance_criteria": "add an Acceptance criteria checklist", "has_scope": "state the scope",
+             "has_variants": "give several numbered options", "has_recommendation": "recommend one option and say why", "has_shot_table": "use a shot table",
+             "has_timing": "give timing for each shot", "has_priorities": "prioritise findings (High, Medium, Low)",
+             "separates_confidence": "separate confirmed facts from assumptions and state your confidence", "no_placeholder_text": "remove placeholder text such as TODO, TBD or [insert ...]"}
+    return "Automatic quality check found problems: " + "; ".join(hints.get(k, k) for k in failed_checks(checks)) + "."
 
 def cost(i, o): return round(i / 1e6 * config.price_in() + o / 1e6 * config.price_out(), 4)
 

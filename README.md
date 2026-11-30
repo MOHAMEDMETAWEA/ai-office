@@ -119,3 +119,11 @@ no console errors, XSS-safe) with screenshots reviewed.
 ## Add an employee / skill manually
 Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or add to `ROSTER` in `seed.py`. Skills: drop a folder
 `skills/<name>/SKILL.md` with `name:` and `description:` frontmatter, then assign it to an employee's `skills`.
+
+## v1.5 additions
+- **10 more bundled skills (28 total)**: customer-support-reply, sop-writing, risk-register, pricing-strategy, landing-page-copy, seo-brief, data-analysis-brief, release-notes, interview-questions, weekly-report. Each states what it will not invent (no made-up numbers, testimonials, search volumes or sources).
+- **Add your own skill** from the Skills tab or `POST /api/skills {name, description, body}` (same validation as the file loader; 409 if it exists).
+- **Search** all deliverables and reports: `GET /api/search?q=` and the search box on the Tasks tab.
+- **Download a goal as .zip**: `GET /api/goals/<id>/export.zip` (report plus one Markdown file per task).
+- **Stronger quality checks**: role-specific structure checks (for example the Product Manager must give acceptance criteria) and a placeholder-text check (TODO, TBD, lorem ipsum). These are structure checks, not a judgement of quality.
+- **Optional auto-revision**: `AUTO_REVISE_MIN=0.8` makes a task that scores below 0.8 get one automatic revision with the failed checks as feedback. Off by default because it costs one extra model call per revised task.

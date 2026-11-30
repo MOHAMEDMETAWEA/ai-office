@@ -147,3 +147,11 @@ def create_meeting(topic, participants):
 def get_meeting(mid): return q1("SELECT * FROM meetings WHERE id=?", (mid,))
 def add_eval(task_id, score, details): x("INSERT INTO evals(task_id,score,details,ts) VALUES(?,?,?,?)", (task_id, score, json.dumps(details), time.time()))
 def eval_summary(): return q1("SELECT COUNT(*) n, COALESCE(AVG(score),0) avg FROM evals")
+
+
+def search_work(query, n=20):
+    """Case-insensitive substring search over task titles/outputs and goal reports."""
+    like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    t = q("SELECT id, goal_id, title, output, owner_id FROM tasks WHERE title LIKE ? ESCAPE '\\' OR output LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT ?", (like, like, n))
+    g = q("SELECT id, text, report FROM goals WHERE text LIKE ? ESCAPE '\\' OR report LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?", (like, like, n))
+    return t, g

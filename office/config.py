@@ -42,6 +42,7 @@ TOKEN = os.getenv("OFFICE_TOKEN", "")
 USD_PER_MTOK_IN = os.getenv("USD_PER_MTOK_IN")      # unset: 3.0 for Anthropic (assumption), 0 for OpenRouter/OpenAI-compatible
 USD_PER_MTOK_OUT = os.getenv("USD_PER_MTOK_OUT")
 WEB_SEARCH = os.getenv("WEB_SEARCH", "1") not in ("0", "false", "off")   # set 0 if your API org lacks the web-search tool
+AUTO_REVISE = _f("AUTO_REVISE_MIN", 0)   # 0 = off. e.g. 0.8: one automatic revision when a task scores below this (costs one extra model call per revised task)
 MOCK_DELAY = _f("MOCK_DELAY", 0.0)   # seconds per mock LLM call (makes demos/animations watchable)
 
 def is_compat(): return LLM_PROVIDER in COMPAT
