@@ -35,10 +35,10 @@ open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`
 ```bash
 docker compose up --build        # then open http://localhost:8000
 ```
-Default is the offline **mock mode**: no key, no cost. For real free models, copy `.env.example` to `.env`, set `LLM_PROVIDER=openrouter` and `OPENROUTER_API_KEY=...`, and run the same command. `.env` is git-ignored and excluded from the image, and the port is bound to localhost only. The Docker files were written without a Docker daemon in the build sandbox; CI runs the tests, but the image build itself was only checked by running the same entrypoint and environment directly with Python.
+Default is the offline **mock mode**: no key, no cost. For real free models, copy `.env.example` to `.env`, set `LLM_PROVIDER=openrouter` and `OPENROUTER_API_KEY=...`, and run the same command. `.env` is git-ignored and excluded from the image, and the port is bound to localhost only. The Docker files were written without a Docker daemon in the build sandbox; CI runs the tests, but the same Dockerfile is what builds the online demo on Render, so the image build is verified there.
 
 ## Online demo
-Hosted demo (mock mode only, no API key on the server): link coming.
+**Try it live: https://ai-office-zi0k.onrender.com** (free Render instance, built from this repo's Dockerfile). It runs in **mock mode only**: no API key exists on the server, so it is a scripted demo of the office, not real AI output. The free instance sleeps when idle, so the first load can take about 50 seconds. Real-model output is shown in `docs/real-run-sample.md` and the portfolio video.
 
 ## No Claude API key? Use OpenRouter (free models)
 ```bash
