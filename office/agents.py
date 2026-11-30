@@ -28,7 +28,7 @@ def _text(blocks): return "\n".join(b.text for b in blocks if b.type == "text").
 def build_system(emp):
     have = skills.list_skills()
     sk = [f"- {n}: {have[n]}" for n in (emp.get("skills") or []) if n in have]
-    sk_txt = "\n# Skills (call load_skill(name) before using one)\n" + "\n".join(sk) + "\n" if sk else ""
+    sk_txt = "\n# Skills\nBefore you start, call load_skill(name) for every skill below that fits the task, and follow it.\n" + "\n".join(sk) + "\n" if sk else ""
     notes = db.recent_notes(emp["id"])
     mem = "\n# Your memory notes\n" + "\n".join(f"- {n}" for n in notes) + "\n" if notes else ""
     noweb = ""

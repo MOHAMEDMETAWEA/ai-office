@@ -52,7 +52,7 @@ class UI(unittest.TestCase):
         pg = self.pg
         self.assertIn("mock", pg.locator("#modebadge").inner_text().lower())
         pg.click('#tabs button[data-t="skills"]'); pg.wait_for_selector(".sk")
-        self.assertGreaterEqual(pg.locator(".sk").count(), 28)
+        self.assertGreaterEqual(pg.locator(".sk").count(), 31)
         pg.fill("#skfilter", "prd"); self.assertEqual(pg.locator(".sk").count(), 1)
         pg.click(".sk"); pg.wait_for_selector("#sheet .md h2"); self.assertIn("Acceptance criteria", pg.inner_text("#sheet"))
         pg.click("#mclose"); pg.fill("#skfilter", "")

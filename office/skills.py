@@ -50,16 +50,22 @@ def load(name: str) -> str:
     if not f.exists(): raise ValueError(f"unknown skill '{name}'")
     return _fm(f.read_text("utf8"))[1][:MAX_BODY]
 
-def write_skill(name, description, body, overwrite=False) -> str:
+def write_skill(name, description, body, overwrite=False, version=1) -> str:
     if not NAME_RE.match(name or ""): raise ValueError("skill name must be lowercase letters/digits/hyphens (2-41 chars)")
     if len(body) > MAX_BODY or len(body.strip()) < 20: raise ValueError("skill body must be 20-20000 chars")
     d = _dir() / name
     if (d / "SKILL.md").exists() and not overwrite: raise ValueError(f"skill '{name}' already exists")
     d.mkdir(exist_ok=True)
-    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description.replace(chr(10), ' ')[:200]}\n---\n{body}\n", "utf8")
+    ver = f"version: {int(version)}\n" if int(version) > 1 else ""
+    (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description.replace(chr(10), ' ')[:200]}\n{ver}---\n{body}\n", "utf8")
     return name
 
 BUNDLED = Path(__file__).resolve().parent.parent / "skills"
+
+def version(name) -> int:
+    f = _dir() / name / "SKILL.md"
+    try: return int(_fm(f.read_text("utf8"))[0].get("version", 1))
+    except (OSError, ValueError): return 1
 
 def install_defaults():
     """Install every bundled skill folder (repo skills/) that is missing, then the built-in fallbacks."""
@@ -67,9 +73,13 @@ def install_defaults():
     if BUNDLED.is_dir() and BUNDLED.resolve() != _dir().resolve():
         for d in sorted(BUNDLED.iterdir()):
             f = d / "SKILL.md"
-            if d.is_dir() and f.exists() and NAME_RE.match(d.name) and d.name not in have:
+            if d.is_dir() and f.exists() and NAME_RE.match(d.name):
                 meta, body = _fm(f.read_text("utf8"))
-                write_skill(d.name, meta.get("description", ""), body.strip())
+                try: new_v = int(meta.get("version", 1))
+                except ValueError: new_v = 1
+                # missing -> install; bundled version newer than the installed one -> upgrade; same/newer or custom skills are never touched
+                if d.name not in have or version(d.name) < new_v:
+                    write_skill(d.name, meta.get("description", ""), body.strip(), overwrite=True, version=new_v)
     have = list_skills()
     for n, (desc, body) in DEFAULTS.items():
         if n not in have: write_skill(n, desc, body)

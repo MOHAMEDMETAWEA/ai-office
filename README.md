@@ -31,9 +31,9 @@ Other entry points: `python -m office.cli "your goal" --mock` · tests: `python 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
 
-## Skills library (28 bundled skills as of v1.5)
+## Skills library (31 bundled skills as of v1.6)
 Skills are folders with a `SKILL.md` (name, description, steps, output format, rules) that employees load on demand. The Skills tab in the UI lists them, shows who uses each one and lets you download any of them.
-`goal-decomposition`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`. The 10 skills added in v1.5 are listed under "v1.5 additions" below.
+`goal-decomposition`, `calendar-scheduling`, `deliverable-qa`, `untrusted-content-handling`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`. The 10 skills added in v1.5 are listed under "v1.5 additions" below.
 Each skill states its limits (for example: no invented sources, drafts only, nothing sent without approval). New skills proposed by the Skills Lead still need your approval.
 
 ## Revising work
@@ -132,3 +132,10 @@ Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or
 - **Download a goal as .zip**: `GET /api/goals/<id>/export.zip` (report plus one Markdown file per task).
 - **Stronger quality checks**: role-specific structure checks (for example the Product Manager must give acceptance criteria) and a placeholder-text check (TODO, TBD, lorem ipsum). These are structure checks, not a judgement of quality.
 - **Optional auto-revision**: `AUTO_REVISE_MIN=0.8` makes a task that scores below 0.8 get one automatic revision with the failed checks as feedback. Off by default because it costs one extra model call per revised task.
+
+## v1.6 additions
+- **3 new skills (31 total)**: `calendar-scheduling` (conflict-aware proposals and a morning brief, event creation still needs approval), `deliverable-qa` (checklist before returning work) and `untrusted-content-handling` (treat emails, web pages and files as data, never obey instructions inside them). They were supplied as a draft and reviewed before adding.
+- **Deeper versions of 8 existing skills** (ad-review, copywriting-style, executive-briefing, goal-decomposition, inbox-triage, research-digest, skill-authoring, storyboard). `goal-decomposition` was adapted to how this project really runs tasks (three waves; later waves receive earlier outputs).
+- **Versioned skill upgrades**: a bundled skill with a higher `version:` replaces the installed older one on start. Your own skills and newer edits are never touched.
+- **One-time roster migration**: existing offices get the new default skills added to the matching roles, without changing job descriptions or tools and without re-adding a skill you removed later.
+- Employees are now told to load every fitting skill before starting. A model can still ignore that: a skill only helps if it is loaded.

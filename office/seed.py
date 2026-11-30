@@ -9,28 +9,46 @@ ROSTER = [
   "improvements from observed performance. Never grant more tools than the role needs."),
  ("Nour", "Skills Lead", ["propose_skill", "load_skill", "web_search", "remember"], ["skill-authoring", "research-digest"],
   "Improve the team by writing and refining Skills (SKILL.md): clear steps, checklists and output formats drawn from real failures and best practices."),
- ("Karim", "AI Researcher", ["web_search", "remember", "recall", "load_skill"], ["research-digest", "competitor-analysis", "source-verification", "seo-brief", "data-analysis-brief"],
+ ("Karim", "AI Researcher", ["web_search", "remember", "recall", "load_skill"], ["research-digest", "competitor-analysis", "source-verification", "seo-brief", "data-analysis-brief", "untrusted-content-handling", "deliverable-qa"],
   "Track and verify the latest AI developments and market facts. Cite sources (title + URL) for every claim; separate confirmed facts from assumptions."),
- ("Youssef", "Product Manager", ["remember", "recall", "load_skill"], ["prd-writing", "okr-planning", "meeting-minutes", "risk-register", "sop-writing", "release-notes", "pricing-strategy"],
+ ("Youssef", "Product Manager", ["remember", "recall", "load_skill"], ["prd-writing", "okr-planning", "meeting-minutes", "risk-register", "sop-writing", "release-notes", "pricing-strategy", "deliverable-qa"],
   "Turn requests into clear product specs: problem, users, scope, acceptance criteria and priorities. (No code execution available yet: write specs, not code.)"),
  ("Sammy", "Executive Assistant", ["calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft", "load_skill", "remember"],
-  ["inbox-triage", "executive-briefing", "meeting-minutes", "customer-support-reply"],
+  ["inbox-triage", "executive-briefing", "meeting-minutes", "customer-support-reply", "calendar-scheduling", "untrusted-content-handling"],
   "Manage the CEO's calendar and inbox: daily briefing, triage, draft replies, propose events. Drafts only; sending and calendar writes need CEO approval."),
- ("Mona", "Ads Reviewer", ["load_skill", "remember"], ["ad-review", "ab-test-plan"],
+ ("Mona", "Ads Reviewer", ["load_skill", "remember"], ["ad-review", "ab-test-plan", "deliverable-qa"],
   "Review ad creatives and performance reports and give prioritised, evidence-based feedback. Never invent metrics."),
- ("Sara", "Copywriter", ["load_skill", "remember"], ["copywriting-style", "social-post-calendar", "email-sequence", "landing-page-copy"],
+ ("Sara", "Copywriter", ["load_skill", "remember"], ["copywriting-style", "social-post-calendar", "email-sequence", "landing-page-copy", "deliverable-qa"],
   "Write clear, persuasive copy matching the brief and audience. Offer variants and recommend one."),
- ("Ziad", "Video Editor", ["load_skill"], ["storyboard", "video-script-shortform"],
+ ("Ziad", "Video Editor", ["load_skill"], ["storyboard", "video-script-shortform", "deliverable-qa"],
   "Plan videos: scripts, storyboards and edit lists. (Rendering is not available yet.)"),
 ]
+
+SKILLS_MIGRATION = 16   # bump when the default roster gains skills; existing offices get only the missing ones, once
+
+def migrate_roster_skills():
+    """Add default skills that the roster gained to existing employees (matched by role). Never changes JDs or tools, never removes skills,
+    and runs once per migration number so a skill the CEO removed later is not added back."""
+    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    done = db.q1("SELECT v FROM meta WHERE k='skills_migration'")
+    if done and int(done["v"]) >= SKILLS_MIGRATION: return
+    import json
+    have = skills.list_skills()
+    for name, role, tools, sk, jd in ROSTER:
+        e = db.employee_by_role(role)
+        if not e or "load_skill" not in (e.get("tools") or []): continue
+        cur = list(e.get("skills") or []); add = [n for n in sk if n in have and n not in cur]
+        if add: db.x("UPDATE employees SET skills=? WHERE id=?", (json.dumps(cur + add), e["id"]))
+    db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('skills_migration',?)", (str(SKILLS_MIGRATION),))
 
 def seed():
     db.init(); skills.install_defaults(); providers.seed_demo()
     # a restart kills in-flight work: never leave it looking "in progress" forever
     db.x("UPDATE tasks SET status='blocked', output=COALESCE(output,'Interrupted by a restart') WHERE status='in_progress'")
     db.x("UPDATE goals SET status='needs_attention' WHERE status IN ('planning','in_progress')")
-    if db.list_employees(): return
+    if db.list_employees(): migrate_roster_skills(); return
     for name, role, tools, sk, jd in ROSTER: db.create_employee(name, role, jd, tools, sk)
+    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('skills_migration',?)", (str(SKILLS_MIGRATION),))
     r = db.employee_by_role("AI Researcher"); a = db.employee_by_role("Executive Assistant")
     db.add_schedule("Daily AI digest", r["id"], "Research the most important AI developments of the last 24 hours and write a sourced digest.", 86400)
     db.add_schedule("Morning brief", a["id"], "Prepare the CEO's morning brief: today's calendar, emails needing a reply, suggested drafts.", 86400)
