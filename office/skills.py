@@ -1,7 +1,7 @@
 """Skills = folders with SKILL.md (frontmatter: name, description) loaded on demand by employees."""
 import re
 from pathlib import Path
-from . import config
+from . import config, db
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 MAX_BODY = 20000
@@ -59,7 +59,23 @@ def write_skill(name, description, body, overwrite=False) -> str:
     (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description.replace(chr(10), ' ')[:200]}\n---\n{body}\n", "utf8")
     return name
 
+BUNDLED = Path(__file__).resolve().parent.parent / "skills"
+
 def install_defaults():
+    """Install every bundled skill folder (repo skills/) that is missing, then the built-in fallbacks."""
+    have = list_skills()
+    if BUNDLED.is_dir() and BUNDLED.resolve() != _dir().resolve():
+        for d in sorted(BUNDLED.iterdir()):
+            f = d / "SKILL.md"
+            if d.is_dir() and f.exists() and NAME_RE.match(d.name) and d.name not in have:
+                meta, body = _fm(f.read_text("utf8"))
+                write_skill(d.name, meta.get("description", ""), body.strip())
     have = list_skills()
     for n, (desc, body) in DEFAULTS.items():
         if n not in have: write_skill(n, desc, body)
+
+def used_by(name):
+    return [e["name"] for e in db.list_employees() if name in (e.get("skills") or [])]
+
+def catalog():
+    return [{"name": n, "description": d, "used_by": used_by(n)} for n, d in list_skills().items()]

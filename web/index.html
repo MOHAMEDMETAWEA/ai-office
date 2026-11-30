@@ -56,6 +56,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20;justify-content:flex-end}#modal.on{display:flex}
 #sheet{background:var(--card);width:min(720px,100%);height:100%;overflow:auto;padding:16px;box-shadow:-10px 0 30px rgba(0,0,0,.25)}
 #sheet .top{display:flex;gap:10px;align-items:flex-start}#sheet .top h2{margin:0;font-size:18px;text-transform:none;letter-spacing:0;color:var(--fg)}
+.skgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:10px}.sk{display:block;text-align:left;width:100%;border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--bg)}.sk:hover{border-color:var(--ac)}.sk b{display:block;font-size:13.5px}.sk .d{color:var(--mut);font-size:12.5px;margin:4px 0}.welcome{border:1px dashed var(--ac);border-radius:12px;padding:12px;margin:10px 0;background:var(--bg)}.welcome ol{margin:6px 0 0;padding-left:20px}.fb{width:100%;min-height:70px;margin-top:8px}
 .mtabs{display:flex;gap:6px;margin:12px 0}.mtabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
 .meta{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:12.5px;color:var(--mut)}
 .doc{border:1px solid var(--bd);border-radius:12px;padding:6px 16px 12px;background:var(--bg)}
@@ -63,7 +64,7 @@ pre{white-space:pre-wrap;word-break:break-word;font:12.5px/1.4 ui-monospace,Menl
 #toast{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));background:var(--err);color:#fff;padding:10px 12px;border-radius:10px;display:none;z-index:30}
 label.pk{display:inline-flex;gap:5px;align-items:center;margin:0 10px 6px 0;font-size:13.5px}
 </style></head><body>
-<header><div class="logo">AI</div><h1>AI Office<small id="sub">Your team of AI employees</small></h1><span class="sp"></span><span id="quota" class="mut" style="display:none;font-size:12px"></span><span id="connlabel" class="mut" style="font-size:12px">connecting...</span><span id="conn" class="dot" title="live connection"></span><button id="theme" class="sm" aria-label="Toggle theme">◐</button><button id="view" class="sm">Floor plan</button></header>
+<header><div class="logo">AI</div><h1>AI Office<small id="sub">Your team of AI employees</small></h1><span class="sp"></span><span id="modebadge" class="chip" style="display:none"></span><span id="quota" class="mut" style="display:none;font-size:12px"></span><span id="connlabel" class="mut" style="font-size:12px">connecting...</span><span id="conn" class="dot" title="live connection"></span><button id="theme" class="sm" aria-label="Toggle theme">◐</button><button id="view" class="sm">Floor plan</button></header>
 <div class="app">
 <div class="left"><div id="box"><canvas id="cv"></canvas><div id="legend"><span><i class="w"></i><b id="nwork">0</b> working</span><span><i></i><b id="nidle">0</b> idle</span></div><div id="zoom"><button data-z="+" aria-label="Zoom in">＋</button><button data-z="-" aria-label="Zoom out">－</button><button data-z="r" aria-label="Reset view">⟲</button></div></div><div id="ticker"></div></div>
 <div class="side"><nav id="tabs"></nav>
@@ -76,6 +77,7 @@ label.pk{display:inline-flex;gap:5px;align-items:center;margin:0 10px 6px 0;font
 <div id="log"></div><div class="row"><input id="msg" placeholder="Message this employee…" maxlength="4000"><button class="p" id="send">Send</button></div></section>
 <section id="p-meet"><h2>Start a meeting</h2><div id="plist"></div><div class="row" style="margin-top:6px"><input id="topic" placeholder="Meeting topic" maxlength="300"><button class="p" id="mstart">Start</button></div>
 <h2>Transcript</h2><div id="mlog"></div></section>
+<section id="p-skills"><h2>Skills library <span class="mut" style="text-transform:none;letter-spacing:0">(loaded on demand by employees)</span></h2><div class="row"><input id="skfilter" placeholder="Filter skills…" maxlength="60"></div><div id="skills" class="skgrid"></div></section>
 <section id="p-appr"><h2>Waiting for your approval</h2><div id="appr"></div></section>
 <section id="p-stats"><h2>Cost and quality</h2><div id="kpis" class="kpis"></div><div id="stats"></div><h2>Schedules</h2><div id="sched"></div></section>
 </div></div>
@@ -124,8 +126,8 @@ async function doRefresh(){try{Object.assign(D,await api('/api/state'))}catch(e)
  renderAll()}
 let rt;const refresh=()=>{clearTimeout(rt);rt=setTimeout(doRefresh,150)};
 /* ---------- panels ---------- */
-const TABS=[['goal','Goal'],['tasks','Tasks'],['chat','Chat'],['meet','Meeting'],['appr','Approvals'],['stats','Stats']];
-const EXAMPLES=['Launch a campaign for a new coffee brand','Hire a social media manager','Prepare my morning brief'];
+const TABS=[['goal','Goal'],['tasks','Tasks'],['chat','Chat'],['meet','Meeting'],['skills','Skills'],['appr','Approvals'],['stats','Stats']];
+const EXAMPLES=['Launch a campaign for a new coffee brand','Hire a social media manager','Prepare my morning brief','Plan a month of social posts for a fitness app','Write a competitor analysis for a note-taking app','Plan Q1 OKRs for a small online shop'];
 function renderTabs(){$('#tabs').innerHTML=TABS.map(([k,l])=>`<button data-t="${k}" class="${tab===k?'on':''}">${l}${k==='appr'&&D.approvals.length?`<span class="badge">${D.approvals.length}</span>`:''}</button>`).join('');
  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==='p-'+tab))}
 const emp=id=>D.employees.find(e=>e.id===id);const nameOf=id=>(emp(id)||{}).name||'?';
@@ -133,12 +135,13 @@ const prev=t=>String(t||'').replace(/^_Offline demo.*$/m,'').replace(/^#.*$/m,''
 function renderGoals(){$('#goals').innerHTML=D.goals.map(g=>{const ts=D.tasks.filter(t=>t.goal_id===g.id),dn=ts.filter(t=>t.status==='done').length,pc=ts.length?Math.round(dn/ts.length*100):(g.status==='planning'?8:0),busy=g.status==='planning'||g.status==='in_progress';
   return `<div class="goal"><div>${chip(g.status)} ${busy?'':''}<span class="t">${esc(g.text)}</span></div>
   <div class="prog"><b style="width:${g.status==='done'?100:pc}%"></b></div><div class="mut" style="font-size:12px">${ts.length?`${dn} of ${ts.length} tasks done`:(busy?'General Manager is planning…':'No tasks')}</div>
-  ${g.report?`<details open><summary class="mut" style="cursor:pointer;margin-top:8px">CEO report</summary><div class="md doc">${md(g.report)}</div><div class="act"><button class="sm" data-copy="${esc(g.id)}">Copy report</button><button class="sm" data-export="${esc(g.id)}">⬇ Download all (.md)</button></div></details>`:''}</div>`}).join('')||'<div class="mut">No goals yet. Try an example above.</div>'}
-function renderTasks(){const cols=[['backlog','Backlog'],['in_progress','In progress'],['done','Done'],['blocked','Blocked']];
- $('#tasks').innerHTML=D.tasks.length?`<div class="kan">${cols.map(([k,l])=>{const ts=D.tasks.filter(t=>t.status===k);return `<div class="col"><h3>${l}<span>${ts.length}</span></h3>${ts.map(t=>`<button class="card item" data-task="${esc(t.id)}"><div class="who">${avatar(emp(t.owner_id))}<span>${esc(nameOf(t.owner_id))} · ${esc((emp(t.owner_id)||{}).role||'')}</span></div><div class="ttl">${esc(t.title)}</div>${t.output?`<div class="pv">${esc(prev(t.output))}</div>`:''}<div style="margin-top:6px">${chip(t.status)}${t.score!=null?` <span class="chip">quality ${Math.round(t.score*100)}%</span>`:''}</div></button>`).join('')||'<div class="mut" style="font-size:12px;padding:4px">Empty</div>'}</div>`}).join('')}</div>`:'<div class="mut">No tasks yet. Run a goal and the team will fill this board.</div>'}
+  ${g.report?`<details open><summary class="mut" style="cursor:pointer;margin-top:8px">CEO report</summary><div class="md doc">${md(g.report)}</div><div class="act"><button class="sm" data-copy="${esc(g.id)}">Copy report</button><button class="sm" data-export="${esc(g.id)}">⬇ Download all (.md)</button></div></details>`:''}</div>`}).join('')||'<div class="welcome"><b>Welcome. How this works</b><ol><li>Type a goal (or tap an example above) and press Run goal.</li><li>The General Manager splits it into tasks for the right employees.</li><li>Open any card on the Tasks tab to read, revise or download the work.</li><li>Anything with side effects, like hiring, waits for your approval.</li></ol></div>'}
+let TF='';function renderTasks(){const cols=[['backlog','Backlog'],['in_progress','In progress'],['done','Done'],['blocked','Blocked']];
+ $('#tasks').innerHTML=D.tasks.length?`<div class="row" style="margin-bottom:10px"><select id="tf"><option value="">All employees</option>${D.employees.map(e=>`<option value="${esc(e.id)}" ${TF===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select></div><div class="kan">${cols.map(([k,l])=>{const ts=D.tasks.filter(t=>t.status===k&&(!TF||t.owner_id===TF));return `<div class="col"><h3>${l}<span>${ts.length}</span></h3>${ts.map(t=>`<button class="card item" data-task="${esc(t.id)}"><div class="who">${avatar(emp(t.owner_id))}<span>${esc(nameOf(t.owner_id))} · ${esc((emp(t.owner_id)||{}).role||'')}</span></div><div class="ttl">${esc(t.title)}</div>${t.output?`<div class="pv">${esc(prev(t.output))}</div>`:''}<div style="margin-top:6px">${chip(t.status)}${t.score!=null?` <span class="chip">quality ${Math.round(t.score*100)}%</span>`:''}</div></button>`).join('')||'<div class="mut" style="font-size:12px;padding:4px">Empty</div>'}</div>`}).join('')}</div>`:'<div class="mut">No tasks yet. Run a goal and the team will fill this board.</div>'}
 function renderAll(){renderTabs();const mq=D.metrics||{},ql=$('#quota');if(mq.daily_limit>0){ql.style.display='inline';ql.textContent=`LLM calls today ≈ ${mq.llm_calls_today}/${mq.daily_limit}`;ql.style.color=mq.llm_calls_today>=mq.daily_limit*.8?'var(--warn)':''}else ql.style.display='none';
  $('#examples').innerHTML=EXAMPLES.map(x=>`<button data-ex="${esc(x)}">${esc(x)}</button>`).join('');
- renderGoals();renderTasks();
+ const md_=D.mode||{},mb=$('#modebadge');if(md_.provider){mb.style.display='inline-block';mb.textContent=md_.mock?'Demo: scripted mock AI':'Live model: '+md_.provider;mb.style.color=md_.mock?'var(--warn)':'var(--ok)';mb.style.borderColor=md_.mock?'var(--warn)':'var(--ok)';mb.title=md_.mock?'Offline mock mode: outputs are illustrative, not real AI output':'Real model calls'}
+ renderGoals();renderTasks();if(tab==='skills')renderSkills();
  const w=$('#who'),cur=w.value;w.innerHTML=D.employees.map(e=>`<option value="${esc(e.id)}">${esc(e.name)} — ${esc(e.role)}</option>`).join('');if(cur&&D.employees.some(e=>e.id===cur))w.value=cur;showWho();
  const pl=$('#plist'),checked=new Set([...pl.querySelectorAll('input:checked')].map(i=>i.value));pl.innerHTML=D.employees.map(e=>`<label class="pk"><input type="checkbox" style="flex:none" value="${esc(e.id)}" ${checked.has(e.id)?'checked':''}>${esc(e.name)}</label>`).join('');
  $('#appr').innerHTML=D.approvals.map(a=>`<div class="item"><div>${chip('pending')} <b>${esc(a.summary)}</b></div><div class="mut">requested by ${esc(nameOf(a.requested_by))}</div><details><summary class="mut">Details</summary><pre>${esc(JSON.stringify(a.payload,null,1))}</pre></details><div class="row" style="margin-top:6px"><button class="p" data-ap="approve" data-id="${esc(a.id)}">Approve</button><button class="d" data-ap="reject" data-id="${esc(a.id)}">Reject</button></div></div>`).join('')||'<div class="mut">Nothing waiting.</div>';
@@ -153,6 +156,11 @@ function showWho(){const e=emp($('#who').value);if(!e){$('#who-info').innerHTML=
 async function loadChat(){const id=$('#who').value;if(!id)return;const h=await api('/api/chat?employee_id='+encodeURIComponent(id)).catch(()=>[]);
  $('#log').innerHTML=h.map(m=>m.role==='user'?`<div class="msg u">${esc(m.content)}</div>`:`<div class="msg a md">${md(m.content)}</div>`).join('');$('#log').scrollTop=1e9}
 function addMsg(box,cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;box.appendChild(d);box.scrollTop=1e9;return d}
+let SK=[];async function renderSkills(){if(!SK.length)SK=await api('/api/skills').catch(()=>[]);const f=($('#skfilter').value||'').toLowerCase();
+ $('#skills').innerHTML=SK.filter(k=>!f||(k.name+' '+k.description).toLowerCase().includes(f)).map(k=>`<button class="sk" data-sk="${esc(k.name)}"><b>${esc(k.name)}</b><div class="d">${esc(k.description)}</div><div class="tags">${k.used_by.map(n=>`<span>${esc(n)}</span>`).join('')||'<span>unassigned</span>'}</div></button>`).join('')||'<div class="mut">No skills match.</div>'}
+async function openSkill(n){const d=await api('/api/skills/'+encodeURIComponent(n)).catch(e=>(toast(e.message),null));if(!d)return;
+ $('#sheet').innerHTML=`<div class="top"><div style="flex:1;min-width:0"><h2>${esc(d.name)}</h2><div class="mut">${esc(d.description)}</div></div><button id="mclose" aria-label="Close">✕</button></div><div class="meta">Used by: ${esc(d.used_by.join(', ')||'nobody yet')}</div><div class="doc md">${md(d.body)}</div><div class="act"><button class="sm" id="skdl">⬇ Download SKILL.md</button></div>`;
+ $('#modal').classList.add('on');$('#mclose').onclick=closeModal;$('#skdl').onclick=()=>dl('SKILL.md','---\nname: '+d.name+'\ndescription: '+d.description+'\n---\n'+d.body+'\n')}
 /* ---------- task sheet ---------- */
 async function openTask(id){const d=await api('/api/tasks/'+encodeURIComponent(id)).catch(e=>(toast(e.message),null));if(!d)return;const e=emp(d.owner_id);
  const ev=d.eval&&d.eval.details?Object.entries(d.eval.details).map(([k,v])=>`<span class="chip ${v?'done':'blocked'}">${v?'✓':'✗'} ${esc(k.replace('_',' '))}</span>`).join(' '):'';
@@ -160,15 +168,20 @@ async function openTask(id){const d=await api('/api/tasks/'+encodeURIComponent(i
  $('#sheet').innerHTML=`<div class="top">${avatar(e)}<div style="flex:1;min-width:0"><h2>${esc(d.title)}</h2><div class="mut">${esc(d.owner_name)} · ${esc(d.owner_role)}</div></div><button id="mclose" aria-label="Close">✕</button></div>
  <div class="meta">${chip(d.status)}<span>${d.seconds}s</span><span>${d.usage.steps} steps</span><span>${d.usage.i+d.usage.o} tokens</span>${d.eval?`<span>quality ${Math.round(d.eval.score*100)}%</span>`:''}</div><div class="meta">${ev}</div>
  <div class="mtabs"><button class="on" data-mt="out">Deliverable</button><button data-mt="brief">Brief</button><button data-mt="act">Activity (${(d.tool_calls||[]).length})</button></div>
- <div id="mt-out"><div class="doc md">${d.output?md(d.output):'<p class="mut">No output yet.</p>'}</div><div class="act"><button class="sm" id="mcopy">Copy</button><button class="sm" id="mdl">⬇ Download .md</button></div></div>
+ <div id="mt-out"><div class="doc md">${d.output?md(d.output):'<p class="mut">No output yet.</p>'}</div><div class="act"><button class="sm" id="mcopy">Copy</button><button class="sm" id="mdl">⬇ Download .md</button>${d.status==='blocked'?'<button class="sm p" id="mretry">Retry task</button>':''}</div>
+ ${d.status==='done'?'<h2>Ask for changes</h2><textarea class="fb" id="mfb" maxlength="1500" placeholder="e.g. Make it shorter and more formal"></textarea><div class="act"><button class="sm p" id="mrev">Request revision</button></div>':''}</div>
  <div id="mt-brief" style="display:none"><div class="doc md"><p>${esc(d.description)}</p></div></div><div id="mt-act" style="display:none">${calls}</div>`;
  $('#modal').classList.add('on');$('#mclose').onclick=closeModal;
+ const rv=async(u,b,msg)=>{try{await post(u,b);toast(msg);closeModal();refresh()}catch(e){toast(e.message)}};
+ if($('#mrev'))$('#mrev').onclick=()=>{const f=$('#mfb').value.trim();if(!f)return toast('Write what to change first');rv('/api/tasks/'+d.id+'/revise',{feedback:f},'Revision requested')};
+ if($('#mretry'))$('#mretry').onclick=()=>rv('/api/tasks/'+d.id+'/retry',{},'Retrying');
  $('#mcopy').onclick=()=>{navigator.clipboard.writeText(d.output||'');toast('Copied')};$('#mdl').onclick=()=>dl(slug(d.title)+'.md','# '+d.title+'\n\n'+(d.output||''));
  document.querySelectorAll('[data-mt]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-mt]').forEach(x=>x.classList.toggle('on',x===b));['out','brief','act'].forEach(k=>$('#mt-'+k).style.display=k===b.dataset.mt?'block':'none')})}
 function closeModal(){$('#modal').classList.remove('on')}
 $('#modal').onclick=e=>{if(e.target.id==='modal')closeModal()};addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 /* ---------- actions ---------- */
-$('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;renderTabs();if(tab==='chat')loadChat()};
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;renderTabs();if(tab==='skills')renderSkills();if(tab==='chat')loadChat()};
+$('#skfilter').oninput=renderSkills;document.addEventListener('change',e=>{if(e.target.id==='tf'){TF=e.target.value;renderTasks()}});
 $('#who').onchange=()=>{showWho();loadChat()};
 $('#view').onclick=()=>setView();
 $('#theme').onclick=()=>{const r=document.documentElement,dark=getComputedStyle(r).getPropertyValue('--bg').trim()==='#121211';r.dataset.theme=dark?'light':'dark';try{localStorage.setItem('theme',r.dataset.theme)}catch(e){}};
@@ -182,6 +195,7 @@ $('#mstart').onclick=async()=>{const ids=[...document.querySelectorAll('#plist i
  if(!topic||!ids.length)return toast('Pick participants and a topic');try{const r=await post('/api/meetings',{topic,participants:ids});curMeeting=r.meeting_id;$('#mlog').innerHTML='';addMsg($('#mlog'),'a','Meeting starting…')}catch(e){toast(e.message)}};
 document.addEventListener('click',async e=>{
  const ex=e.target.closest('button[data-ex]');if(ex){$('#goal').value=ex.dataset.ex;$('#goal').focus();return}
+ const sk=e.target.closest('[data-sk]');if(sk)return openSkill(sk.dataset.sk);
  const tk=e.target.closest('[data-task]');if(tk)return openTask(tk.dataset.task);
  const cp=e.target.closest('button[data-copy]');if(cp){const g=D.goals.find(x=>x.id===cp.dataset.copy);navigator.clipboard.writeText(g?g.report:'');return toast('Report copied!')}
  const exp=e.target.closest('button[data-export]');if(exp){try{const u='/api/goals/'+exp.dataset.export+'/export'+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');dl('ai-office-'+exp.dataset.export+'.md',await (await fetch(u)).text())}catch(err){toast(err.message)}return}

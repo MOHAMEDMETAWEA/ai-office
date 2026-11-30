@@ -23,7 +23,7 @@ class UI(unittest.TestCase):
         pg = self.pg; time.sleep(0.5)
         self.assertTrue(pg.evaluate("document.getElementById('conn').classList.contains('on')"))
         self.assertEqual(pg.evaluate("Object.keys(__office.AV).length"), 9)
-        self.assertEqual(pg.locator("#tabs button").count(), 6)
+        self.assertEqual(pg.locator("#tabs button").count(), 7)
         # canvas actually has drawn pixels (not blank)
         self.assertGreater(pg.evaluate("(()=>{const c=document.getElementById('cv'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4*50)if(d[i]>0)n++;return n})()"), 500)
         pg.screenshot(path=f"{SHOTS}/1_office.png")
@@ -47,6 +47,20 @@ class UI(unittest.TestCase):
         pg.click("#tabs button[data-t=tasks]"); pg.locator("#tasks .card", has_text="Storyboard").click()
         pg.wait_for_selector("#mt-out table"); self.assertEqual(pg.locator("#mt-out tr").count(), 6); pg.keyboard.press("Escape")
         pg.click("#tabs button[data-t=goal]")
+
+    def test_2c_skills_tab_mode_badge_and_revision(self):
+        pg = self.pg
+        self.assertIn("mock", pg.locator("#modebadge").inner_text().lower())
+        pg.click('#tabs button[data-t="skills"]'); pg.wait_for_selector(".sk")
+        self.assertGreaterEqual(pg.locator(".sk").count(), 18)
+        pg.fill("#skfilter", "prd"); self.assertEqual(pg.locator(".sk").count(), 1)
+        pg.click(".sk"); pg.wait_for_selector("#sheet .md h2"); self.assertIn("Acceptance criteria", pg.inner_text("#sheet"))
+        pg.click("#mclose"); pg.fill("#skfilter", "")
+        pg.click('#tabs button[data-t="tasks"]'); pg.wait_for_selector("button[data-task]")
+        pg.click("button[data-task]"); pg.wait_for_selector("#mrev")
+        pg.fill("#mfb", "Make it shorter"); pg.screenshot(path=f"{SHOTS}/2c_revise.png"); pg.click("#mrev")
+        pg.wait_for_function("!document.getElementById('modal').classList.contains('on')")
+        pg.click('#tabs button[data-t="goal"]')
 
     def test_3_avatars_walk_during_goal(self):
         pg = self.pg; pg.fill("#goal", "Another goal to watch movement"); pg.click("#run")

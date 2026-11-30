@@ -237,7 +237,10 @@ class MockLLM:
             return "Hello CEO, tell me the goal and I will plan and assign it."
         if p.startswith("Overall goal:") or p.startswith("Task:"):
             fn = DELIVERABLES.get(role)
-            if fn: return MOCK_BANNER + fn(topic, _task_title(p))
+            if fn:
+                fb = re.search(r"CEO feedback on your previous version[^\n]*\n(.+?)\n\n", p, re.S)
+                note = f"\n\n## Revision\nApplied CEO feedback: _{fb.group(1).strip()[:200]}_\n" if fb else ""
+                return MOCK_BANNER + fn(topic, _task_title(p)) + note
             return MOCK_BANNER + f"# {_task_title(p)}\n\nDone by {role} for: {topic}.\n\n- Scope understood\n- Work completed\n- Ready for review\n"
         return f"[mock] Hi, I'm your {role}. Give me a task or ask me anything about my work. (offline demo reply to: {p[:60]})"
 

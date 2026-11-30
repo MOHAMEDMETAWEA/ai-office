@@ -38,12 +38,12 @@ def upstream_text(task, done_tasks):
         parts.append(f"### {who} - {t['title']}\n{t['output'][:CTX_CHARS]}")
     return "\n\n".join(parts)
 
-def work_task(task, llm, context=""):
+def work_task(task, llm, context="", feedback="", previous=""):
     emp = db.get_employee(task["owner_id"])
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
     try:
-        res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Return the finished deliverable as clean Markdown (headings, lists, tables where useful).", llm, task["goal_id"], task["id"])
+        res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('CEO feedback on your previous version (apply it; keep what was good):' + chr(10) + feedback + chr(10) + chr(10) + 'Your previous version:' + chr(10) + previous[:CTX_CHARS] + chr(10) + chr(10)) if feedback else ''}{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Return the finished deliverable as clean Markdown (headings, lists, tables where useful).", llm, task["goal_id"], task["id"])
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
     except Exception as e:
         status, out = "blocked", f"Run failed: {e}"
@@ -86,3 +86,19 @@ def run_goal(goal_text, llm, goal_id=None):
         db.update_goal(goal_id, "failed", "General Manager created no tasks.")
         events.emit("report", goal_id=goal_id, text="General Manager created no tasks.", agent_id=gm["id"]); return db.get_goal(goal_id)
     return execute_goal(goal_id, llm)
+
+
+def revise_task(task_id, llm, feedback=""):
+    """Re-run one task. With feedback the owner revises the previous output; without it a blocked task is retried."""
+    t = db.get_task(task_id)
+    if not t: raise ValueError("task not found")
+    if t["status"] == "in_progress": raise ValueError("task is already running")
+    feedback = (feedback or "").strip()[:1500]
+    prev = t["output"] or ""
+    done = [x for x in db.list_tasks(t["goal_id"]) if x["status"] == "done" and x["id"] != task_id and wave_of(x) < wave_of(t)]
+    work_task(t, llm, upstream_text(None, done), feedback, prev if feedback else "")
+    goal = db.get_goal(t["goal_id"])
+    if goal and goal["status"] in ("needs_attention", "done"):
+        ts = db.list_tasks(t["goal_id"])
+        db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
+    return db.get_task(task_id)

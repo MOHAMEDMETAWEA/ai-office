@@ -3,7 +3,7 @@ import hmac, json, os, queue, re, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import agents, approvals, config, db, evals, events, meetings, orchestrator, scheduler, seed
+from . import agents, approvals, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills
 from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -22,7 +22,8 @@ def state():
     scores = {r["task_id"]: r["score"] for r in db.q("SELECT task_id, score FROM evals ORDER BY id")}
     tasks = [{**t, "score": scores.get(t["id"])} for t in db.list_tasks(limit=60)]
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
-            "approvals": db.list_approvals("pending"), "schedules": db.list_schedules(), "metrics": evals.metrics()}
+            "approvals": db.list_approvals("pending"), "schedules": db.list_schedules(), "metrics": evals.metrics(),
+            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock"}}
 
 def task_detail(tid):
     t = db.get_task(tid)
@@ -108,6 +109,11 @@ class Handler(BaseHTTPRequestHandler):
                 mt = db.get_meeting(m[1])
                 if not mt: raise Err(404, "meeting not found")
                 return self._send(200, mt)
+            if p == "/api/skills": return self._send(200, skills.catalog())
+            if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)", p):
+                try: body = skills.load(m[1])
+                except ValueError: raise Err(404, "skill not found")
+                return self._send(200, {"name": m[1], "description": skills.list_skills().get(m[1], ""), "used_by": skills.used_by(m[1]), "body": body})
             if p == "/api/approvals": return self._send(200, db.list_approvals())
             raise Err(404, "not found")
         b = self._body()
@@ -126,6 +132,12 @@ class Handler(BaseHTTPRequestHandler):
             if any(not db.get_employee(x) for x in parts): raise Err(404, "unknown participant")
             topic = need(b, "topic", 300); mid = db.create_meeting(topic, parts)
             spawn(meetings.run_meeting, topic, parts, get_llm(), 2, True, mid); return self._send(202, {"meeting_id": mid})
+        if m := re.fullmatch(r"/api/tasks/([\w-]+)/(revise|retry)", p):
+            t = db.get_task(m[1])
+            if not t: raise Err(404, "task not found")
+            if t["status"] == "in_progress": raise Err(409, "task is already running")
+            fb = need(b, "feedback", 1500) if m[2] == "revise" else ""
+            spawn(orchestrator.revise_task, m[1], get_llm(), fb); return self._send(202, {"started": True})
         if m := re.fullmatch(r"/api/approvals/([\w-]+)/(approve|reject)", p):
             try: a = approvals.approve(m[1]) if m[2] == "approve" else approvals.reject(m[1], str(b.get("reason", ""))[:300])
             except ValueError as e: raise Err(409, str(e))

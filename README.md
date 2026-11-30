@@ -31,6 +31,14 @@ Other entry points: `python -m office.cli "your goal" --mock` · tests: `python 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
 
+## Skills library (18 bundled skills)
+Skills are folders with a `SKILL.md` (name, description, steps, output format, rules) that employees load on demand. The Skills tab in the UI lists them, shows who uses each one and lets you download any of them.
+`goal-decomposition`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`.
+Each skill states its limits (for example: no invented sources, drafts only, nothing sent without approval). New skills proposed by the Skills Lead still need your approval.
+
+## Revising work
+Open any finished task card and use **Ask for changes**: the owner revises the previous version using your feedback (one extra model call). A blocked task has a **Retry task** button. API: `POST /api/tasks/<id>/revise {"feedback": "..."}` and `POST /api/tasks/<id>/retry`.
+
 ## Run with Docker (one command)
 ```bash
 docker compose up --build        # then open http://localhost:8000
