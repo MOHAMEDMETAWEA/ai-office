@@ -1,5 +1,7 @@
 # AI Office — a team of persistent AI employees with a live virtual office
 
+[![tests](https://github.com/MOHAMEDMETAWEA/ai-office/actions/workflows/tests.yml/badge.svg)](https://github.com/MOHAMEDMETAWEA/ai-office/actions/workflows/tests.yml)
+
 You are the CEO. Give a goal to the **General Manager**; he plans tasks, employees work in parallel with their own
 Job Description / skills / tools, he reviews and reports back. Everything is visualised live in a virtual office
 (isometric view + floor plan) that you can open from your phone.
@@ -28,6 +30,15 @@ Other entry points: `python -m office.cli "your goal" --mock` · tests: `python 
 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
+
+## Run with Docker (one command)
+```bash
+docker compose up --build        # then open http://localhost:8000
+```
+Default is the offline **mock mode**: no key, no cost. For real free models, copy `.env.example` to `.env`, set `LLM_PROVIDER=openrouter` and `OPENROUTER_API_KEY=...`, and run the same command. `.env` is git-ignored and excluded from the image, and the port is bound to localhost only. The Docker files were written without a Docker daemon in the build sandbox; CI runs the tests, but the image build itself was only checked by running the same entrypoint and environment directly with Python.
+
+## Online demo
+Hosted demo (mock mode only, no API key on the server): link coming.
 
 ## No Claude API key? Use OpenRouter (free models)
 ```bash

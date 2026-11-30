@@ -1,0 +1,16 @@
+# One command:  docker compose up --build   then open http://localhost:8000
+# Default is the offline mock mode (no key, no cost). For real models, copy .env.example to .env,
+# set LLM_PROVIDER=openrouter and OPENROUTER_API_KEY, then run the same command.
+services:
+  office:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"     # localhost only; see README before exposing it
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - office-data:/data
+    restart: unless-stopped
+volumes:
+  office-data:
