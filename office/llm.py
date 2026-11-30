@@ -126,7 +126,8 @@ class OpenAICompatLLM:
                 with urllib.request.urlopen(req, timeout=120) as r: return json.loads(r.read())
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf8", "replace")[:300]
-                if e.code in self.RETRY and attempt < 3: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
+                daily = e.code == 429 and "per-day" in detail      # daily cap: waiting a few seconds cannot help
+                if e.code in self.RETRY and attempt < 3 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
                 hint = {401: "invalid API key", 402: "insufficient credits", 429: "rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"}.get(e.code, "")
                 raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=e.code in (404, 429, 502, 503) or (e.code == 400 and "tool" in detail.lower()))
             except (urllib.error.URLError, TimeoutError) as e:

@@ -33,6 +33,7 @@ open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`
 ```bash
 # 1) create a key at https://openrouter.ai/keys   2) then:
 export LLM_PROVIDER=openrouter OPENROUTER_API_KEY=sk-or-...        # LLM_MODEL defaults to auto-free
+# or put the same two lines in a .env file next to where you run the server (loaded automatically, git-ignored)
 python -m office.models      # lists CURRENTLY free models that advertise tool support (no key needed)
 python -m office.doctor      # real check: reply, tool-use, full mini-goal
 python -m office.server
@@ -42,6 +43,7 @@ python -m office.server
   The app throttles itself to 18 requests/minute for free models. **Rehearse with `LLM_PROVIDER=mock` and keep the real quota for the demo.**
 - `auto-free` picks a free tool-capable model and falls back to the next if one is unavailable. An explicit `LLM_MODEL` is never swapped silently.
 - Free models are weaker: tool calling may be unreliable on some. `doctor` tells you; if it fails, pick another id from `python -m office.models`.
+- Tasks run in waves (researcher, then makers, then reviewers) and later waves see earlier output, so reviewers review real work.
 - **No live web search in this mode**: the Researcher is told to label findings as unverified model knowledge and not invent URLs.
 - Any other OpenAI-compatible endpoint: `LLM_PROVIDER=openai_compat OPENAI_BASE_URL=... OPENAI_API_KEY=... LLM_MODEL=...` (not tested against real services).
 - Anthropic's API is billed separately from a claude.ai subscription (check console.anthropic.com); it remains supported with `LLM_PROVIDER=anthropic`.
@@ -79,8 +81,7 @@ HTTP API + SSE + auth + validation, **LLM HTTP client against a local fake of th
 no console errors, XSS-safe) with screenshots reviewed.
 
 **NOT verified — you must check these on your side:**
-0. **Real OpenRouter calls.** The OpenRouter provider follows its documented OpenAI-compatible format and passes 12 tests against a local fake of it,
-   but was never run against the live service (no internet in the build sandbox). Free-model availability and tool-calling quality change over time.
+0. **Real OpenRouter calls: tested live on 2026-11-30.** `python -m office.doctor` passed (plain reply, tool round-trip, mini goal) and full goals, chat and a meeting ran on free models via `LLM_MODEL=auto-free` (see `docs/real-run-sample.md` for a real output). It is one day of testing on one free account: free-model availability, speed (a goal takes a few minutes) and tool-calling quality change over time, and the 50 requests/day free cap allows only about 3 goals a day. The Anthropic path and other OpenAI-compatible services were never run live.
 1. **Real Anthropic calls** (run `python -m office.doctor` to check them in seconds). The sandbox had no internet. Confirm: model name in `LLM_MODEL`, the web-search server tool type
    `web_search_20250305` (in `tools.py`), and that a long web-search run resumes correctly via `pause_turn`.
 2. **Whether the model obeys prompt-injection resistance.** Tests prove the *system* blocks escalation (permissions + approvals), not that the LLM never gets fooled.

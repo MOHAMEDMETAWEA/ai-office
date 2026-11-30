@@ -1,5 +1,20 @@
 import os
 
+def _load_dotenv(path=".env"):
+    """Minimal .env loader (stdlib only). Real environment variables win."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+_load_dotenv(os.getenv("OFFICE_ENV", ".env"))
+
 def _i(k, d): return int(os.getenv(k, d))
 def _f(k, d): return float(os.getenv(k, d))
 

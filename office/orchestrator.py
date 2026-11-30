@@ -1,4 +1,4 @@
-"""Goal lifecycle: GM plans -> owners execute in parallel -> GM reviews and reports to the CEO."""
+"""Goal lifecycle: GM plans -> owners execute in waves (research, makers, reviewers; parallel inside a wave) -> GM reviews and reports to the CEO."""
 from concurrent.futures import ThreadPoolExecutor
 from . import config, db, evals, events
 from .agents import run_agent
@@ -18,12 +18,32 @@ Write a short report to the CEO: what was delivered, key results, anything block
 def roster_text(exclude_id=None):
     return "\n".join(f"- {e['name']} — {e['role']}" for e in db.list_employees() if e["id"] != exclude_id)
 
-def work_task(task, llm):
+# Execution waves: research first, then makers, then reviewers/packagers. Later waves
+# receive the finished outputs of earlier ones, so reviewers have something to review.
+WAVES = [("AI Researcher",), None, ("Ads Reviewer", "Executive Assistant")]
+CTX_CHARS = 3500
+
+def wave_of(task):
+    role = (db.get_employee(task["owner_id"]) or {}).get("role")
+    for i, w in enumerate(WAVES):
+        if w and role in w: return i
+    return 1
+
+def upstream_text(task, done_tasks):
+    """Finished outputs of tasks from earlier waves, trimmed, for the next wave's prompt."""
+    parts = []
+    for t in done_tasks:
+        if t["status"] != "done" or not t["output"]: continue
+        who = (db.get_employee(t["owner_id"]) or {}).get("name", "teammate")
+        parts.append(f"### {who} - {t['title']}\n{t['output'][:CTX_CHARS]}")
+    return "\n\n".join(parts)
+
+def work_task(task, llm, context=""):
     emp = db.get_employee(task["owner_id"])
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
     try:
-        res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\nReturn the finished deliverable as clean Markdown (headings, lists, tables where useful).", llm, task["goal_id"], task["id"])
+        res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Return the finished deliverable as clean Markdown (headings, lists, tables where useful).", llm, task["goal_id"], task["id"])
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
     except Exception as e:
         status, out = "blocked", f"Run failed: {e}"
@@ -37,7 +57,13 @@ def execute_goal(goal_id, llm):
     backlog = [t for t in db.list_tasks(goal_id) if t["status"] == "backlog"]
     if not backlog: return goal
     db.update_goal(goal_id, "in_progress")
-    with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(lambda t: work_task(t, llm), backlog))
+    finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
+    for w in range(len(WAVES)):
+        batch = [t for t in backlog if wave_of(t) == w]
+        if not batch: continue
+        ctx = upstream_text(None, finished)
+        with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(lambda t: work_task(t, llm, ctx), batch))
+        finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
     tasks = db.list_tasks(goal_id)
     outs = "\n\n".join(f"## {db.get_employee(t['owner_id'])['name']} — {t['title']} [{t['status']}]\n{t['output']}" for t in tasks)
     rep = run_agent(gm, REVIEW.format(goal=goal["text"], outputs=outs), llm, goal_id)
