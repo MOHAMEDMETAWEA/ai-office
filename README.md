@@ -119,7 +119,7 @@ no console errors, XSS-safe) with screenshots reviewed.
 ## Agent skills on Agensi
 Some of the skill playbooks and conventions from this project are listed for sale as agent skills on Agensi. Creator page: https://agensi.io/creators/mohamed-mostafa-metawea
 
-Status checked on 2026-11-30: 4 skills are live on the creator page (AI Office Team Skills Pack, Mock Demo Provider, Skill Md Loader Convention, Pre Demo Doctor Check). More were submitted and are pending Agensi review, so they are not live yet. No sales or usage numbers are claimed here (the creator page showed 0 uses). The Agensi skills are written from this project's code and playbooks; they are separate listings, not a hosted service.
+Status checked on 2026-12-01: 25 skills are listed on the creator page, for example AI Office Team Skills Packs 1 to 3, Mock Demo Provider, Task Revision and Retry, Honest Demo Mode Labeling and Zero Dependency Docker Demo. No sales or usage numbers are claimed here (the creator page showed 0 uses when last read). The Agensi skills are written from this project's code and playbooks; they are separate listings, not a hosted service. The count changes as listings are added, so check the page.
 
 ## Add an employee / skill manually
 Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or add to `ROSTER` in `seed.py`. Skills: drop a folder
