@@ -2,11 +2,11 @@
 Side-effecting actions (hire, JD change, new skill, calendar write, send email) go through approvals."""
 from dataclasses import dataclass
 from typing import Callable
-from . import approvals, config, db, events, providers, skills
+from . import approvals, config, db, events, providers, skillkit, skills
 
 SERVER_TOOLS = {"web_search": {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}}
-GRANTABLE = {"web_search", "load_skill", "remember", "recall", "calendar_list", "calendar_create_event",
-             "email_search", "email_read", "email_draft_reply", "email_send_draft"}
+GRANTABLE = {"web_search", "load_skill", "load_skill_file", "run_skill_script", "lint_skill", "remember", "recall",
+             "calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft"}
 MAX_RESULT = 8000
 
 @dataclass
@@ -56,6 +56,30 @@ def list_tasks(ctx, a):
 def load_skill(ctx, a):
     if a["name"] not in (ctx.employee.get("skills") or []): return f"Error: skill '{a['name']}' is not assigned to you."
     return skills.load(a["name"])
+
+@register("load_skill_file", "Read one reference note that belongs to a skill assigned to you (path like references/leakage-checklist.md).",
+          {"name": S, "path": S}, ["name", "path"])
+def load_skill_file(ctx, a):
+    if a["name"] not in (ctx.employee.get("skills") or []): return f"Error: skill '{a['name']}' is not assigned to you."
+    try: return skills.read_file(a["name"], a["path"])
+    except ValueError as e: return f"Error: {e}"
+
+@register("run_skill_script", "Run one of the bundled analysis scripts on data passed as text and return its report. "
+          "Exact arithmetic the model should not approximate: " + skillkit.describe() + ".",
+          {"script": {"type": "string", "enum": sorted(skillkit.SCRIPTS), "description": "Which script to run"},
+           "input": {"type": "string", "description": "The data to analyse (CSV, JSON lines, log lines or a JSON config)"},
+           "args": {"type": "array", "items": S, "description": 'Optional flags with their values, e.g. ["--k", "1,3,5"]'}},
+          ["script"])
+def run_skill_script(ctx, a):
+    try: return skillkit.run(a["script"], a.get("input") or "", a.get("args") or [])
+    except ValueError as e: return f"Error: {e}"
+
+@register("lint_skill", "Check a bundled skill folder for publishing readiness (structure only). Name 'all' checks the whole library.",
+          {"name": S})
+def lint_skill(ctx, a):
+    if "skill-publish-readiness" not in (ctx.employee.get("skills") or []): return "Error: you do not have the skill-publish-readiness skill."
+    try: return skillkit.lint(a.get("name") or "all")["text"]
+    except ValueError as e: return f"Error: {e}"
 
 @register("remember", "Save a short note to your long-term memory.", {"note": S}, ["note"])
 def remember(ctx, a): db.add_note(ctx.employee["id"], a["note"]); return "Saved."

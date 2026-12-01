@@ -62,6 +62,37 @@ def write_skill(name, description, body, overwrite=False, version=1) -> str:
 
 BUNDLED = Path(__file__).resolve().parent.parent / "skills"
 
+# A skill may ship extra files next to SKILL.md. Reference notes (.md under references/) can be read on demand;
+# scripts are code and are only ever run through office.skillkit, never read into a prompt.
+FILE_RE = re.compile(r"^references/[A-Za-z0-9][A-Za-z0-9._-]{0,59}\.md$")
+MAX_FILE = 12000
+
+def _bundled(name: str) -> Path:
+    if not NAME_RE.match(name or ""): raise ValueError("invalid skill name")
+    d = BUNDLED / name
+    if not d.is_dir(): raise ValueError(f"unknown skill '{name}'")
+    return d
+
+def list_files(name: str) -> list:
+    """Files a bundled skill ships besides SKILL.md, as paths relative to the skill folder. A skill the CEO
+    created through the UI or an agent proposed ships only SKILL.md, so it has no extra files."""
+    if not NAME_RE.match(name or ""): raise ValueError("invalid skill name")
+    d = BUNDLED / name
+    if not d.is_dir(): return []
+    out = []
+    for sub in ("references", "scripts"):
+        p = d / sub
+        if p.is_dir(): out += sorted(f"{sub}/{f.name}" for f in p.iterdir() if f.is_file() and not f.name.startswith("."))
+    return out
+
+def read_file(name: str, rel: str) -> str:
+    """Read one reference note of a bundled skill. Only references/<file>.md is readable."""
+    d = _bundled(name)
+    if not isinstance(rel, str) or not FILE_RE.match(rel): raise ValueError("path must look like references/<file>.md")
+    p = d / rel
+    if not p.is_file(): raise ValueError(f"no such file in skill '{name}': {rel}")
+    return p.read_text("utf8")[:MAX_FILE]
+
 def version(name) -> int:
     f = _dir() / name / "SKILL.md"
     try: return int(_fm(f.read_text("utf8"))[0].get("version", 1))

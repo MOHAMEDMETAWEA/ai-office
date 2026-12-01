@@ -31,10 +31,12 @@ Other entry points: `python -m office.cli "your goal" --mock` · tests: `python 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
 
-## Skills library (31 bundled skills as of v1.6)
+## Skills library (39 bundled skills as of v1.7)
 Skills are folders with a `SKILL.md` (name, description, steps, output format, rules) that employees load on demand. The Skills tab in the UI lists them, shows who uses each one and lets you download any of them.
 `goal-decomposition`, `calendar-scheduling`, `deliverable-qa`, `untrusted-content-handling`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`. The 10 skills added in v1.5 are listed under "v1.5 additions" below.
 Each skill states its limits (for example: no invented sources, drafts only, nothing sent without approval). New skills proposed by the Skills Lead still need your approval.
+
+The eight skills added in v1.7 come with reference notes and six small Python scripts that do exact arithmetic (retrieval metrics, paired statistics, a cost model, a CSV profiler, a log summariser, a skill linter). Employees call them through the `run_skill_script` tool, which only runs scripts that ship with the app, with a fixed flag list, a temporary input file, a minimal environment and a timeout. Full page: [docs/ai-engineer-toolkit.md](docs/ai-engineer-toolkit.md).
 
 ## Revising work
 Open any finished task card and use **Ask for changes**: the owner revises the previous version using your feedback (one extra model call). A blocked task has a **Retry task** button. API: `POST /api/tasks/<id>/revise {"feedback": "..."}` and `POST /api/tasks/<id>/retry`.
@@ -91,6 +93,7 @@ python -m office.server
 - Email replies can only go to the original sender (no arbitrary recipients). Email/web content is wrapped as untrusted data and the system prompt forbids following it.
 - Hiring can only grant a fixed safe tool set; privileged tools (create_task, hiring, etc.) are not grantable.
 - Optional bearer token on every `/api` call; request size limit; all UI output HTML-escaped (tested against an injected `<img onerror>`).
+- Skill scripts are not user content: `run_skill_script` runs only the six allow-listed scripts under `skills/<skill>/scripts/` in the repository, never a file from the office's skills folder, and passes them a minimal environment (no API keys).
 
 ## Verified here vs NOT verified (read this)
 Verified by the automated tests (backend, HTTP API, OpenRouter client, headless-browser UI) (stable across repeated runs): full goal flow, hiring/skills/JD/memory, approvals (incl. double-approve and
@@ -132,6 +135,12 @@ Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or
 - **Download a goal as .zip**: `GET /api/goals/<id>/export.zip` (report plus one Markdown file per task).
 - **Stronger quality checks**: role-specific structure checks (for example the Product Manager must give acceptance criteria) and a placeholder-text check (TODO, TBD, lorem ipsum). These are structure checks, not a judgement of quality.
 - **Optional auto-revision**: `AUTO_REVISE_MIN=0.8` makes a task that scores below 0.8 get one automatic revision with the failed checks as feedback. Off by default because it costs one extra model call per revised task.
+
+## v1.7 additions
+- **8 new skills (39 total), the AI Engineer Toolkit**: `rag-eval-designer`, `eval-driven-prompt-iteration`, `agent-architecture-review`, `agent-threat-model`, `llm-cost-optimizer`, `dataset-quality-audit`, `log-triage-debugging`, `skill-publish-readiness`. They were supplied as a pack and adapted to this project (script calls became tool calls, references became readable); the per-skill detail, including what each one does not do, is in [docs/ai-engineer-toolkit.md](docs/ai-engineer-toolkit.md).
+- **Six bundled scripts, run as tools**: `run_skill_script` (five data scripts: retrieval metrics, paired statistics, cost model, CSV profile, log summary) and `lint_skill` (the skill linter). The scripts do the arithmetic a model should not approximate; they are read-only, standard library only, no network, and they receive no API keys.
+- **Reference notes per skill**: `load_skill_file` reads a skill's `references/*.md` for an employee who has that skill, and the skill page in the UI lists the files a skill ships.
+- **Roles updated**: the General Manager gets `llm-cost-optimizer`, the AI Researcher gets the RAG, eval, dataset and log skills, the Product Manager gets the architecture and threat-model reviews, the Ads Reviewer gets the dataset and eval skills, the Skills Lead gets `skill-publish-readiness`. Existing offices get the skills through the one-time migration; tool lists are not changed by the migration, so add `run_skill_script` / `lint_skill` by hand or start a fresh office to get them.
 
 ## v1.6 additions
 - **3 new skills (31 total)**: `calendar-scheduling` (conflict-aware proposals and a morning brief, event creation still needs approval), `deliverable-qa` (checklist before returning work) and `untrusted-content-handling` (treat emails, web pages and files as data, never obey instructions inside them). They were supplied as a draft and reviewed before adding.

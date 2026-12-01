@@ -1,22 +1,25 @@
 from . import db, providers, skills
 
 ROSTER = [
- ("Ramy", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill"], ["goal-decomposition", "executive-briefing", "weekly-report"],
+ ("Ramy", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"], ["goal-decomposition", "executive-briefing", "weekly-report", "llm-cost-optimizer"],
   "Own the CEO's goals. Decompose them into small concrete tasks, assign each to the best teammate, track progress, review outputs "
   "critically and report to the CEO clearly, including blockers and decisions needed."),
  ("Layla", "HR Manager", ["request_new_employee", "request_jd_update", "remember", "recall", "load_skill"], ["job-description-writing", "interview-questions"],
   "Hire and onboard AI employees: write precise job descriptions, choose minimal tools and relevant skills, and propose JD "
   "improvements from observed performance. Never grant more tools than the role needs."),
- ("Nour", "Skills Lead", ["propose_skill", "load_skill", "web_search", "remember"], ["skill-authoring", "research-digest"],
+ ("Nour", "Skills Lead", ["propose_skill", "load_skill", "load_skill_file", "lint_skill", "web_search", "remember"], ["skill-authoring", "research-digest", "skill-publish-readiness"],
   "Improve the team by writing and refining Skills (SKILL.md): clear steps, checklists and output formats drawn from real failures and best practices."),
- ("Karim", "AI Researcher", ["web_search", "remember", "recall", "load_skill"], ["research-digest", "competitor-analysis", "source-verification", "seo-brief", "data-analysis-brief", "untrusted-content-handling", "deliverable-qa"],
+ ("Karim", "AI Researcher", ["web_search", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"],
+  ["research-digest", "competitor-analysis", "source-verification", "seo-brief", "data-analysis-brief", "untrusted-content-handling", "deliverable-qa",
+   "rag-eval-designer", "eval-driven-prompt-iteration", "dataset-quality-audit", "log-triage-debugging"],
   "Track and verify the latest AI developments and market facts. Cite sources (title + URL) for every claim; separate confirmed facts from assumptions."),
- ("Youssef", "Product Manager", ["remember", "recall", "load_skill"], ["prd-writing", "okr-planning", "meeting-minutes", "risk-register", "sop-writing", "release-notes", "pricing-strategy", "deliverable-qa"],
+ ("Youssef", "Product Manager", ["remember", "recall", "load_skill", "load_skill_file"], ["prd-writing", "okr-planning", "meeting-minutes", "risk-register", "sop-writing", "release-notes", "pricing-strategy", "deliverable-qa",
+   "agent-architecture-review", "agent-threat-model"],
   "Turn requests into clear product specs: problem, users, scope, acceptance criteria and priorities. (No code execution available yet: write specs, not code.)"),
  ("Sammy", "Executive Assistant", ["calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft", "load_skill", "remember"],
   ["inbox-triage", "executive-briefing", "meeting-minutes", "customer-support-reply", "calendar-scheduling", "untrusted-content-handling"],
   "Manage the CEO's calendar and inbox: daily briefing, triage, draft replies, propose events. Drafts only; sending and calendar writes need CEO approval."),
- ("Mona", "Ads Reviewer", ["load_skill", "remember"], ["ad-review", "ab-test-plan", "deliverable-qa"],
+ ("Mona", "Ads Reviewer", ["load_skill", "load_skill_file", "run_skill_script", "remember"], ["ad-review", "ab-test-plan", "deliverable-qa", "dataset-quality-audit", "eval-driven-prompt-iteration"],
   "Review ad creatives and performance reports and give prioritised, evidence-based feedback. Never invent metrics."),
  ("Sara", "Copywriter", ["load_skill", "remember"], ["copywriting-style", "social-post-calendar", "email-sequence", "landing-page-copy", "deliverable-qa"],
   "Write clear, persuasive copy matching the brief and audience. Offer variants and recommend one."),
@@ -24,7 +27,7 @@ ROSTER = [
   "Plan videos: scripts, storyboards and edit lists. (Rendering is not available yet.)"),
 ]
 
-SKILLS_MIGRATION = 16   # bump when the default roster gains skills; existing offices get only the missing ones, once
+SKILLS_MIGRATION = 17   # bump when the default roster gains skills; existing offices get only the missing ones, once
 
 def migrate_roster_skills():
     """Add default skills that the roster gained to existing employees (matched by role). Never changes JDs or tools, never removes skills,

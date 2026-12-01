@@ -144,7 +144,8 @@ class Handler(BaseHTTPRequestHandler):
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)", p):
                 try: body = skills.load(m[1])
                 except ValueError: raise Err(404, "skill not found")
-                return self._send(200, {"name": m[1], "description": skills.list_skills().get(m[1], ""), "used_by": skills.used_by(m[1]), "body": body})
+                return self._send(200, {"name": m[1], "description": skills.list_skills().get(m[1], ""), "used_by": skills.used_by(m[1]),
+                                         "body": body, "files": skills.list_files(m[1])})
             if p == "/api/approvals": return self._send(200, db.list_approvals())
             raise Err(404, "not found")
         b = self._body()
