@@ -191,7 +191,7 @@ Results before and after the one description change:
 
 ## What was verified, and what was not
 
-Verified here, by the project's own test run (`tests/test_v17.py`, 26 tests, part of the 150-test suite):
+Verified here, by the project's own test run (`tests/test_v17.py` and `tests/test_v17_triggers.py`, 34 tests, part of the 158-test suite):
 
 - All eight skills install through the normal loader with descriptions the loader can keep whole, and are assigned to roles that can load them.
 - Every one of the eight passes the pack's own linter with **0 errors and 0 warnings**.
@@ -204,7 +204,7 @@ Verified here, by the project's own test run (`tests/test_v17.py`, 26 tests, par
 
 Not verified, and worth saying out loud:
 
-- **The pack shipped with no test suite at all.** Neither archive contains a test file, a test runner or a fixture, so there was nothing in it to run against its own numbers. Every number above comes from `tests/test_v17.py`, written for this project: 26 tests with expectations computed by hand. They are ours, not the pack's.
+- **The pack shipped with no test suite at all.** Neither archive contains a test file, a test runner or a fixture, so there was nothing in it to run against its own numbers. Every number above comes from `tests/test_v17.py` and `tests/test_v17_triggers.py`, written for this project: 34 tests, with expectations computed by hand. They are ours, not the pack's.
 - **Whether a model follows a skill once it is loaded.** Trigger testing (the section above) covers selection only. No recorded run shows a model obeying one of these procedures end to end.
 - **Marketplace rules, prices and listing status.** Not checked here.
 - **The scripts' behaviour on real data at scale.** They were tested on small fixtures; `profile_csv.py` on a 1M-row export and `log_summarizer.py` on a multi-GB log are untested.
