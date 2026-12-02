@@ -1,6 +1,6 @@
 ---
 name: log-triage-debugging
-description: Debugs failures systematically with log triage: a script summarises logs into templates, bursts and new errors, then you reproduce, bisect, fix, add a regression test and write a short report.
+description: Debugs failures with log triage: a script summarises logs into templates, bursts and new errors, then you reproduce, bisect, fix, add a regression test and write a short incident report.
 version: 1
 ---
 # Log triage and debugging

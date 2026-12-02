@@ -1,0 +1,269 @@
+{
+  "note": "Trigger-test prompt set for the eight AI Engineer Toolkit skills. Per skill: 10 prompts that should load it, 10 that should not, 5 vague ones. Prompts marked 'listing' came with the pack's listing document; the rest were written for this project to reach the protocol in the pack's own skill-publish-readiness (10 / 10 / 5, run in a real agent). Do not tune a description to a single prompt: change it only when several prompts point the same way.",
+  "skills": {
+    "rag-eval-designer": {
+      "trigger": [
+        {"text": "My RAG answers are sometimes wrong, how do I find out whether retrieval or the model is at fault?", "source": "listing"},
+        {"text": "Help me build a golden dataset for evaluating our document Q&A", "source": "listing"},
+        {"text": "Here is a JSONL of retrieved ids, compute recall@k and MRR", "source": "listing"},
+        {"text": "Our support bot cites the wrong article half the time. How do I measure whether the retriever or the generator is the problem?", "source": "written"},
+        {"text": "I need recall@5 and nDCG numbers for our search index, with confidence intervals.", "source": "written"},
+        {"text": "How many unanswerable questions should an evaluation set for a RAG pipeline contain?", "source": "written"},
+        {"text": "We changed the chunk size from 800 to 400 tokens. Did retrieval get better or worse?", "source": "written"},
+        {"text": "Set up a regression gate so a new embedding model cannot silently hurt retrieval quality.", "source": "written"},
+        {"text": "Vector search returns good chunks at k=50 but the final answer is still wrong. Where is the loss?", "source": "written"},
+        {"text": "How do I check whether every claim in a generated answer is supported by the retrieved passages?", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Write a RAG chatbot in Python", "source": "listing"},
+        {"text": "Summarise this PDF", "source": "listing"},
+        {"text": "Explain how embeddings work.", "source": "written"},
+        {"text": "Write a SQL query to count rows per day.", "source": "written"},
+        {"text": "Rewrite this paragraph in a friendlier tone.", "source": "written"},
+        {"text": "Design a logo for our search product.", "source": "written"},
+        {"text": "Our Postgres query is slow, help me add the right index.", "source": "written"},
+        {"text": "Summarise this meeting transcript into action items.", "source": "written"},
+        {"text": "What is the difference between BM25 and TF-IDF?", "source": "written"},
+        {"text": "Write unit tests for my Python retriever class.", "source": "written"}
+      ],
+      "vague": [
+        "Our RAG feels off.",
+        "Is retrieval good enough?",
+        "The answers are sometimes wrong.",
+        "We have a search quality problem, not sure where it sits.",
+        "Can you look at how good our AI search is?"
+      ]
+    },
+    "eval-driven-prompt-iteration": {
+      "trigger": [
+        {"text": "Is my new prompt better? Here are scores for 40 examples", "source": "listing"},
+        {"text": "Plan a safe migration from model X to model Y for our classifier", "source": "listing"},
+        {"text": "Set up a regression test suite for our prompts", "source": "listing"},
+        {"text": "Our prompt change feels better but I cannot prove it. How many examples do I need?", "source": "written"},
+        {"text": "How do I score 60 support replies against a rubric without reading all of them myself?", "source": "written"},
+        {"text": "Build me a small eval set for a summarisation prompt, with slices for the hard cases.", "source": "written"},
+        {"text": "Should I trust a model as a judge for scoring? How do I calibrate it first?", "source": "written"},
+        {"text": "My prompt works on my ten examples and fails in production. What is the right way to iterate?", "source": "written"},
+        {"text": "Compare prompt A and prompt B on the same 50 inputs and tell me whether the difference is real.", "source": "written"},
+        {"text": "How do I keep a holdout set from leaking into my prompt tuning?", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Write a prompt for a travel assistant", "source": "listing"},
+        {"text": "Explain what a token is", "source": "listing"},
+        {"text": "Why is my model slow on long inputs?", "source": "written"},
+        {"text": "Fix the JSON syntax error in this config file.", "source": "written"},
+        {"text": "Which model has the largest context window?", "source": "written"},
+        {"text": "Translate this email into Arabic.", "source": "written"},
+        {"text": "Design a database schema for prompt versions.", "source": "written"},
+        {"text": "What temperature should I use for creative writing?", "source": "written"},
+        {"text": "Write a Python script that calls the OpenAI API.", "source": "written"},
+        {"text": "Summarise this research paper.", "source": "written"}
+      ],
+      "vague": [
+        "My prompt is not working.",
+        "Is this good enough to ship?",
+        "We changed the prompt, not sure it helped.",
+        "How do I know my model got better?",
+        "Something feels off with our outputs."
+      ]
+    },
+    "agent-architecture-review": {
+      "trigger": [
+        {"text": "Review this multi-agent design before we build it", "source": "listing"},
+        {"text": "Our agent loops and costs too much, why?", "source": "listing"},
+        {"text": "Should this be a workflow or an agent?", "source": "listing"},
+        {"text": "We have six agents talking to each other in free text and nothing works. Where do we start?", "source": "written"},
+        {"text": "Score our agent design on observability and failure handling.", "source": "written"},
+        {"text": "Our tool calls time out and the agent retries forever. What is missing in the design?", "source": "written"},
+        {"text": "Is a router plus three specialised agents overkill for classifying support tickets?", "source": "written"},
+        {"text": "How should state and memory be structured across a planner and two workers?", "source": "written"},
+        {"text": "Our agent works in staging and fails in production. Which architectural checks am I missing?", "source": "written"},
+        {"text": "Review our orchestration: one god agent with fourteen tools and a 6k-token prompt.", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Implement a LangGraph agent", "source": "listing"},
+        {"text": "What is an LLM?", "source": "listing"},
+        {"text": "Write the code for a retry decorator in Python.", "source": "written"},
+        {"text": "How much does this model cost per million tokens?", "source": "written"},
+        {"text": "Draft a job description for an ML engineer.", "source": "written"},
+        {"text": "Explain the transformer attention mechanism.", "source": "written"},
+        {"text": "Set up a Kubernetes deployment for our API.", "source": "written"},
+        {"text": "Review this pull request for SQL injection.", "source": "written"},
+        {"text": "Which vector database should we use?", "source": "written"},
+        {"text": "Write a prompt that extracts dates from emails.", "source": "written"}
+      ],
+      "vague": [
+        "Our agent is unreliable.",
+        "Is our architecture okay?",
+        "The agent does weird things sometimes.",
+        "We are building an agent, any advice?",
+        "Multi-agent or single agent?"
+      ]
+    },
+    "agent-threat-model": {
+      "trigger": [
+        {"text": "Threat-model our email assistant that can send messages", "source": "listing"},
+        {"text": "We want to add an MCP server that reads web pages, what are the risks?", "source": "listing"},
+        {"text": "Prepare a security risk summary of our agent for a customer", "source": "listing"},
+        {"text": "Our support agent reads customer emails and can issue refunds. What could go wrong?", "source": "written"},
+        {"text": "An agent that browses the web and has access to our CRM: how do we stop data leaking out?", "source": "written"},
+        {"text": "Review the trust boundaries before we give this assistant write access to the calendar.", "source": "written"},
+        {"text": "How do I defend against prompt injection hidden in documents the agent summarises?", "source": "written"},
+        {"text": "We are adding memory that persists across users. What are the security implications?", "source": "written"},
+        {"text": "Do a go/no-go security review of our tool-calling agent before launch.", "source": "written"},
+        {"text": "What permissions should each tool have if the agent also reads untrusted web content?", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Write a login page", "source": "listing"},
+        {"text": "How do I hash passwords?", "source": "listing"},
+        {"text": "Configure TLS for our nginx server.", "source": "written"},
+        {"text": "Explain what a zero-day is.", "source": "written"},
+        {"text": "Scan this container image for CVEs.", "source": "written"},
+        {"text": "Write a privacy policy for our website.", "source": "written"},
+        {"text": "Set up single sign-on with Okta.", "source": "written"},
+        {"text": "Is this email a phishing attempt?", "source": "written"},
+        {"text": "How do I rotate AWS access keys?", "source": "written"},
+        {"text": "Review our firewall rules.", "source": "written"}
+      ],
+      "vague": [
+        "Is our agent safe?",
+        "Security review?",
+        "We are worried about prompt injection.",
+        "Could someone abuse this?",
+        "Our assistant has a lot of access."
+      ]
+    },
+    "llm-cost-optimizer": {
+      "trigger": [
+        {"text": "Our LLM bill doubled, help me cut it", "source": "listing"},
+        {"text": "Should we fine-tune a smaller model? Work out break-even", "source": "listing"},
+        {"text": "Forecast costs for 5x traffic", "source": "listing"},
+        {"text": "We spend 8k dollars a month on inference. Where is it going and what should we change first?", "source": "written"},
+        {"text": "Is prompt caching worth it for our 4k-token system prompt?", "source": "written"},
+        {"text": "Our p95 latency is six seconds. How do I find what to cut?", "source": "written"},
+        {"text": "Model the saving if we route 60 percent of requests to a cheaper model.", "source": "written"},
+        {"text": "How do I set budgets and alerts per feature so one team cannot burn the account?", "source": "written"},
+        {"text": "We retry 15 percent of calls. What does that cost, and how do I reduce it?", "source": "written"},
+        {"text": "Compare batching and streaming for our nightly summarisation job on cost and latency.", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Which LLM is smartest?", "source": "listing"},
+        {"text": "Write a cost report in Excel", "source": "listing"},
+        {"text": "Reduce our AWS bill.", "source": "written"},
+        {"text": "Explain how tokenization works.", "source": "written"},
+        {"text": "Design a pricing page for our SaaS product.", "source": "written"},
+        {"text": "Our database is slow, help me tune it.", "source": "written"},
+        {"text": "Write a script to export invoices to CSV.", "source": "written"},
+        {"text": "What is the difference between fine-tuning and RAG?", "source": "written"},
+        {"text": "How do I cache HTTP responses in nginx?", "source": "written"},
+        {"text": "Negotiate a discount with our cloud vendor.", "source": "written"}
+      ],
+      "vague": [
+        "Our AI costs too much.",
+        "Can we make this cheaper?",
+        "Is our spend normal?",
+        "Latency is bad and the bill is high.",
+        "How do we save money on models?"
+      ]
+    },
+    "dataset-quality-audit": {
+      "trigger": [
+        {"text": "Audit this CSV before I train a model", "source": "listing"},
+        {"text": "My model scores 99%, I suspect leakage, check the data", "source": "listing"},
+        {"text": "Is this dataset safe to share?", "source": "listing"},
+        {"text": "Here is our churn export. What is wrong with it before we train on it?", "source": "written"},
+        {"text": "Check this training table for duplicates and impossible values.", "source": "written"},
+        {"text": "Our labels look noisy. How do I audit them?", "source": "written"},
+        {"text": "Is a random train/test split okay for this customer-level dataset?", "source": "written"},
+        {"text": "This CSV has email addresses and phone numbers. What should I mask before sharing it?", "source": "written"},
+        {"text": "The target column looks too predictable. Could one of the features be leaking?", "source": "written"},
+        {"text": "Profile this dataset and tell me which columns to drop.", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Plot this CSV", "source": "listing"},
+        {"text": "Clean my data with pandas", "source": "listing"},
+        {"text": "Train a random forest on this data.", "source": "written"},
+        {"text": "Explain what overfitting is.", "source": "written"},
+        {"text": "Write a SQL query to join two tables.", "source": "written"},
+        {"text": "Summarise the findings of this dataset paper.", "source": "written"},
+        {"text": "Design a dashboard for sales numbers.", "source": "written"},
+        {"text": "Convert this Excel file to JSON.", "source": "written"},
+        {"text": "Which imputation method is best for missing values?", "source": "written"},
+        {"text": "Build a data pipeline in Airflow.", "source": "written"}
+      ],
+      "vague": [
+        "Is my data good?",
+        "Something is wrong with this dataset.",
+        "Our model results look too good.",
+        "Can we trust this data?",
+        "Check my file."
+      ]
+    },
+    "log-triage-debugging": {
+      "trigger": [
+        {"text": "Here is our app.log, find what broke around 10:00", "source": "listing"},
+        {"text": "A test fails 1 in 20 runs, how do I debug it?", "source": "listing"},
+        {"text": "Write an incident report from these notes", "source": "listing"},
+        {"text": "Our API started returning 500s after the deploy. Where do I look first?", "source": "written"},
+        {"text": "Group these log lines and tell me which error came first.", "source": "written"},
+        {"text": "The service is slow since yesterday and nothing changed. How do I find the cause?", "source": "written"},
+        {"text": "Here is a stack trace from production, help me narrow it down.", "source": "written"},
+        {"text": "We have 400MB of logs from the incident window. How do I triage them?", "source": "written"},
+        {"text": "How do I bisect which commit introduced this regression?", "source": "written"},
+        {"text": "Our retry storm started at 09:14. What evidence should I collect?", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Set up logging in my app", "source": "listing"},
+        {"text": "Explain what a stack trace is", "source": "listing"},
+        {"text": "Write a Dockerfile for a Python service.", "source": "written"},
+        {"text": "Add Prometheus metrics to our API.", "source": "written"},
+        {"text": "Our disk is full, how do I clean it up?", "source": "written"},
+        {"text": "Explain how TCP retransmission works.", "source": "written"},
+        {"text": "Review this code for readability.", "source": "written"},
+        {"text": "Write a health check endpoint.", "source": "written"},
+        {"text": "How do I configure log rotation?", "source": "written"},
+        {"text": "What is the difference between a 502 and a 504?", "source": "written"}
+      ],
+      "vague": [
+        "It broke.",
+        "Something is failing in production.",
+        "Our service is acting up.",
+        "The logs look weird.",
+        "Intermittent failure, no idea why."
+      ]
+    },
+    "skill-publish-readiness": {
+      "trigger": [
+        {"text": "Is my SKILL.md ready to publish?", "source": "listing"},
+        {"text": "Write the listing copy for my skill", "source": "listing"},
+        {"text": "Why does my skill never trigger?", "source": "listing"},
+        {"text": "Review this skill folder before I upload it to a marketplace.", "source": "written"},
+        {"text": "Check my skill's frontmatter and description length.", "source": "written"},
+        {"text": "I am packaging five skills as one pack. What structure should it use?", "source": "written"},
+        {"text": "My skill triggers on everything. How do I tighten the description?", "source": "written"},
+        {"text": "What should I test before selling a skill?", "source": "written"},
+        {"text": "Lint this skill folder and tell me what a reviewer would complain about.", "source": "written"},
+        {"text": "How do I write a description that makes an agent load my skill?", "source": "written"}
+      ],
+      "avoid": [
+        {"text": "Write me a skill", "source": "listing"},
+        {"text": "Create a README for my repo", "source": "listing"},
+        {"text": "Publish my npm package.", "source": "written"},
+        {"text": "Write documentation for my Python library.", "source": "written"},
+        {"text": "Set up CI for my project.", "source": "written"},
+        {"text": "How do I price a SaaS product?", "source": "written"},
+        {"text": "Review my landing page copy.", "source": "written"},
+        {"text": "Create a GitHub release with notes.", "source": "written"},
+        {"text": "Write a blog post about my new tool.", "source": "written"},
+        {"text": "Design a logo for my skill.", "source": "written"}
+      ],
+      "vague": [
+        "Is my skill good?",
+        "Ready to ship?",
+        "Nobody uses my skill.",
+        "My skill does not work.",
+        "How do I sell this?"
+      ]
+    }
+  }
+}

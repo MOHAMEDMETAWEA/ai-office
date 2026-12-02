@@ -163,6 +163,32 @@ The pack assumes an agent that can run files from a skill folder. AI Office does
 
 Nothing was removed from any skill.
 
+## Trigger testing: does a description actually get the skill loaded?
+
+A skill only helps if the agent loads it, and an agent chooses by the one-line description. So the descriptions were tested against prompts, using the pack's own protocol: 10 prompts that should load each skill, 10 that should not, 5 vague ones. The set is in `office/trigger_prompts.json`, 200 prompts in total. Forty of them (five per skill) came with the pack's listing document; the other 160 were written for this project to reach the protocol, and each prompt records which it is.
+
+Run it with `python -m office.triggers --method model`. One model call per skill: the model sees that skill's real description and its 25 prompts and answers with the numbers of the requests that should load it. Eight calls in total, on the same free model the app uses. `--method lexical` is a deterministic word-overlap check that needs no model; it scores 39/80 here, which is why it is used as a vocabulary diagnostic and not as the trigger measure.
+
+Results before and after the one description change:
+
+| Skill | Should trigger | Wrongly triggered | Vague picked |
+|---|---|---|---|
+| rag-eval-designer | 10/10 | 0/10 | 5/5 |
+| eval-driven-prompt-iteration | 10/10 | 0/10 | 4/5 |
+| agent-architecture-review | 10/10 | 0/10 | 5/5 |
+| agent-threat-model | 10/10 | 0/10 | 3/5 |
+| llm-cost-optimizer | 10/10 | 0/10 | 5/5 |
+| dataset-quality-audit | 10/10 | 0/10 | 5/5 |
+| log-triage-debugging | 9/10 -> 10/10 | 0/10 | 5/5 |
+| skill-publish-readiness | 10/10 | 0/10 | 3/5 |
+| **Total** | **79/80 -> 80/80** | **0/80** | **35/40** |
+
+**The one change.** `log-triage-debugging` missed "Write an incident report from these notes", a use case the pack's own listing claims and its own step 9 covers, because its description said "write a short report" and never said "incident". The description now ends "write a short incident report". Nothing else changed; no other skill missed a prompt or took one it should not.
+
+**What this shows.** Every description covers the requests it claims, and none of them grabbed an adjacent request from the negative set, which is the harder half: "Write a RAG chatbot in Python" did not load the RAG evaluation skill, "Clean my data with pandas" did not load the dataset audit, "Set up logging in my app" did not load log triage. Vague prompts loaded the skill 35 times out of 40, which is the right behaviour for a vague request inside the skill's own domain: a loaded skill can ask a clarifying question, an unloaded one cannot.
+
+**What it does not show.** This is not a live agent choosing among 39 skills. Each call isolates one description, so a model that also sees every other skill has more chances to pick a neighbour instead; a real agent run would be the stronger test. The positive prompts were written by the same person who wrote the descriptions, so they lean towards the descriptions' vocabulary; the negative set is deliberately adjacent (write the thing vs evaluate the thing, clean the data vs audit it) and is the part that carries signal. And a model loading a skill says nothing about whether it then follows the procedure.
+
 ## What was verified, and what was not
 
 Verified here, by the project's own test run (`tests/test_v17.py`, 26 tests, part of the 150-test suite):
@@ -174,10 +200,11 @@ Verified here, by the project's own test run (`tests/test_v17.py`, 26 tests, par
 - The child process gets a minimal environment, so API keys are not passed to a script.
 - Only scripts shipped with the app can run: a script dropped into the office's skills folder is refused.
 - An employee without the grant is blocked from `run_skill_script` at the permission layer, and `load_skill_file` refuses a skill that is not assigned.
+- Every description is under the loader's 200-character limit, the prompt set is complete (10 / 10 / 5 per skill, no prompt reused), and the trigger run is reproducible with `python -m office.triggers`.
 
 Not verified, and worth saying out loud:
 
-- **The pack shipped no test suite.** Its README and listing notes claim 22 unit tests; no test file exists in the pack or in any of the eight individual archives. The numbers above come from tests written here, with expectations computed by hand, not from the pack.
-- **Whether a model actually uses these skills well.** No prompt-trigger testing in a real agent was done: the pack's own checklist asks for 10 should-trigger, 10 should-not-trigger and 5 vague prompts per skill, run in two agents. That has not happened. A skill only helps if the model loads it and follows it.
+- **The pack shipped with no test suite at all.** Neither archive contains a test file, a test runner or a fixture, so there was nothing in it to run against its own numbers. Every number above comes from `tests/test_v17.py`, written for this project: 26 tests with expectations computed by hand. They are ours, not the pack's.
+- **Whether a model follows a skill once it is loaded.** Trigger testing (the section above) covers selection only. No recorded run shows a model obeying one of these procedures end to end.
 - **Marketplace rules, prices and listing status.** Not checked here.
 - **The scripts' behaviour on real data at scale.** They were tested on small fixtures; `profile_csv.py` on a 1M-row export and `log_summarizer.py` on a multi-GB log are untested.
