@@ -127,3 +127,22 @@ class UI(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
 if __name__ == "__main__": unittest.main()
+
+class UIPolish(UI):
+    """v1.8 polish: keyboard shortcuts, accessible tabs, run-again button, shortcuts sheet."""
+    def test_9_shortcuts_and_a11y(self):
+        pg = self.pg; pg.click("body", position={"x": 5, "y": 300})
+        self.assertEqual(pg.locator("#tabs[role=tablist] button[role=tab]").count(), 7)
+        pg.keyboard.press("2"); self.assertEqual(pg.get_attribute("#tabs button[data-t=tasks]", "aria-selected"), "true")
+        pg.keyboard.press("1"); pg.keyboard.press("/"); self.assertEqual(pg.evaluate("document.activeElement.id"), "goal")
+        pg.keyboard.press("Escape"); pg.click("body", position={"x": 5, "y": 300}); pg.keyboard.press("?")
+        self.assertTrue(pg.evaluate("document.getElementById('modal').classList.contains('on')")); pg.keyboard.press("Escape")
+        self.assertFalse(pg.evaluate("document.getElementById('modal').classList.contains('on')"))
+        self.assertEqual(pg.get_attribute("#cv", "role"), "img")
+
+    def test_9b_run_again(self):
+        pg = self.pg; pg.click("#tabs button[data-t=goal]"); pg.fill("#goal", "Prepare my morning brief"); pg.click("#run")
+        pg.wait_for_function("document.querySelectorAll('#goals [data-rerun]').length>=1", timeout=30000)
+        n = pg.locator("#goals .goal").count(); pg.locator("#goals [data-rerun]").first.click()
+        pg.wait_for_function(f"document.querySelectorAll('#goals .goal').length>{n}", timeout=15000)
+
