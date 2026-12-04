@@ -1,16 +1,33 @@
 ---
 name: job-description-writing
-description: Write a precise job description for an AI employee: scope, tools, skills, limits and success checks.
+description: Use when writing a precise job description for an AI employee: scope, tools, skills, limits and success checks.
+version: 2
 ---
-# Job description writing (AI employee)
-## Include
-1. **Role in one sentence**: what outcome this employee owns.
-2. **Responsibilities**: 4 to 6 verbs-first bullets.
-3. **Tools**: the minimum set needed. Every extra tool is extra risk; justify each one.
-4. **Skills**: only existing skills that apply.
-5. **Limits**: what it must never do (send, spend, publish) without CEO approval.
-6. **Success checks**: how the CEO can tell it is doing well (quality score, turnaround).
+# Job description writing
+
+## When to use
+You are hiring or defining a new AI employee and need a clear scope.
+
+## Inputs
+- Role and main goal
+- Tasks it must handle
+- Tools and skills it may use
+- Things it must never do
+
+## Output
+A job description: Purpose, Responsibilities, Allowed tools, Skills, Limits, Success checks, Escalation rules.
+
+## Steps
+1. Write the purpose in one sentence.
+2. List 4 to 7 responsibilities as verbs plus outcomes.
+3. Choose the smallest set of tools and the skills that fit.
+4. Write limits: actions that need CEO approval and things never allowed.
+5. Add 3 success checks that can be verified.
 
 ## Rules
-- Do not grant side-effect tools by default. Hiring itself needs CEO approval.
-- No vague adjectives ("rockstar"). Describe observable work.
+- Least privilege: give only the tools the role needs.
+- Be specific. Avoid 'help with various tasks'.
+- Anything with outside effects needs approval.
+
+## Example
+Responsibility: 'Draft weekly status reports from the task board; never send them without approval.'

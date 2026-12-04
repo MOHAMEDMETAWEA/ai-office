@@ -11,7 +11,7 @@ class UI(unittest.TestCase):
     def setUpClass(cls):
         fresh(); cls.srv = server.make_server("127.0.0.1", 0); threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}/"
-        cls.pw = sync_playwright().start(); cls.br = cls.pw.chromium.launch()
+        cls.pw = sync_playwright().start(); cls.br = cls.pw.chromium.launch(**({"executable_path": os.environ["CHROME_PATH"], "args": ["--no-sandbox"]} if os.environ.get("CHROME_PATH") else {}))
         cls.ctx = cls.br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
         cls.pg = cls.ctx.new_page(); cls.errors = []
         cls.pg.on("console", lambda m: cls.errors.append(m.text) if m.type == "error" else None); cls.pg.on("pageerror", lambda e: cls.errors.append(str(e)))

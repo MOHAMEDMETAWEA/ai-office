@@ -1,18 +1,32 @@
 ---
 name: risk-register
-description: List project risks with likelihood, impact, early warning signs, owner and a concrete response.
+description: Use when listing project risks with likelihood, impact, early warning signs, an owner and a concrete response.
+version: 2
 ---
 # Risk register
-## Steps
-1. Restate the project goal and deadline.
-2. List 5 to 10 risks across people, scope, schedule, cost, tech, outside dependencies. One risk is one sentence: "If X happens, Y suffers".
-3. Score likelihood and impact as Low, Medium or High (judgement, say so; do not invent probabilities).
-4. For each: early warning sign, response (avoid, reduce, accept, hand off), owner.
-5. Mark the top 3 and what to do this week.
 
-## Output format
-| Risk | Likelihood | Impact | Warning sign | Response | Owner |
-|---|---|---|---|---|---|
+## When to use
+A project, launch or migration needs its risks written down and owned.
+
+## Inputs
+- Project description and timeline
+- Known constraints and dependencies
+- Team roles for owner names
+
+## Output
+A table: risk, likelihood (1 to 5), impact (1 to 5), score, early warning sign, owner, response (avoid, reduce, transfer, accept), trigger.
+
+## Steps
+1. Brainstorm risks across people, scope, schedule, technology and external factors.
+2. Score likelihood and impact from 1 to 5 and multiply.
+3. Describe an early warning sign you could observe for each risk.
+4. Assign one owner per risk and a concrete first action.
+5. Sort by score and mark the top 3.
 
 ## Rules
-- A risk with no owner is not managed. Write NEEDS OWNER.
+- Write risks as 'if X then Y', not as vague worries.
+- Never invent facts about the project. Mark unknowns NEEDS INFO.
+- Every risk gets an owner.
+
+## Example
+If the vendor API changes before launch, the integration breaks: likelihood 3, impact 4, score 12. Warning: no changelog reply by week 2.

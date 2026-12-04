@@ -94,7 +94,7 @@ class Install(unittest.TestCase):
         self.assertIn("lint_skill", doc)
         readme = (Path(__file__).resolve().parent.parent / "README.md").read_text("utf8")
         self.assertIn("docs/ai-engineer-toolkit.md", readme)
-        self.assertIn("39 bundled skills", readme)
+        self.assertIn("43 bundled skills", readme)
 
     def test_input_and_inline_scores_are_not_both_accepted(self):
         with self.assertRaises(ValueError): skillkit.run("paired_compare", "{}", ["--a", "1", "--b", "1"])
@@ -241,7 +241,7 @@ class ToolsAndApi(unittest.TestCase):
             self.assertIn("references/judge-protocol.md", d["files"])
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=10); c.request("GET", "/api/skills")
             r = c.getresponse(); cat = json.loads(r.read()); c.close()
-            self.assertEqual(len(cat), 39)
+            self.assertEqual(len(cat), 43)
         finally:
             srv.shutdown(); srv.server_close()
 

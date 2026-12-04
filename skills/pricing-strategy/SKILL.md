@@ -1,17 +1,31 @@
 ---
 name: pricing-strategy
-description: Compare pricing options for a product with reasoning, risks and a test plan, without inventing market data.
+description: Use when comparing pricing options for a product with reasoning, risks and a test plan, without inventing market numbers.
+version: 2
 ---
 # Pricing strategy
-## Steps
-1. State what is sold, to whom, and what the buyer compares it to.
-2. Gather inputs given to you: cost to serve, competitor prices, buyer budget. List what is missing; do not make numbers up.
-3. Compare 2 to 3 models (one-time, subscription, tiers, usage-based, free plus paid). For each: who it suits, main risk.
-4. Recommend one with a starting price range and why. Label it a hypothesis.
-5. Propose a test: what to change, what to measure, how long.
 
-## Output format
-Table of options (Model | Fits | Risk | Needs data), then **Recommendation**, **Assumptions**, **Test plan**.
+## When to use
+You need to choose or change a price, a plan structure or a discount.
+
+## Inputs
+- Product and cost basis
+- Customer segments
+- Competitor prices you actually know
+
+## Output
+A comparison of 2 to 3 options with reasoning, risks, and a test plan.
+
+## Steps
+1. State the goal (revenue, growth, margin).
+2. Describe 2 to 3 pricing options with who each suits.
+3. List risks and what you would watch for each option.
+4. Design a small test with a metric and a stop rule.
 
 ## Rules
-- Without competitor data say "no market data provided". Do not quote competitor prices from memory as current.
+- Do not invent competitor prices or market sizes. Mark NEEDS DATA.
+- Show the arithmetic.
+- Recommend one option and say what would change your mind.
+
+## Example
+Option B (two tiers) suits teams, risk: confusing limits. Test: show B to 20% of new visitors for 14 days.

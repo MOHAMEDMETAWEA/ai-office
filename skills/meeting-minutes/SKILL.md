@@ -1,16 +1,31 @@
 ---
 name: meeting-minutes
-description: Turn a meeting transcript or notes into decisions, action items with owners and dates, and open questions.
+description: Use when turning meeting notes or a transcript into decisions, action items with owners and dates, and open questions.
+version: 2
 ---
 # Meeting minutes
-## Output format
-**Meeting**: topic, date, attendees (only people named in the source).
-**Decisions** (numbered): what was decided, in one line each.
-**Action items**: table with Task | Owner | Due | Source line. An item with no owner or no due date is marked NEEDS OWNER / NEEDS DATE, never filled with a guess.
-**Open questions**: things raised but not resolved.
-**Summary**: three lines at most.
+
+## When to use
+A meeting has ended and the group needs a record people will read.
+
+## Inputs
+- Transcript or notes
+- Attendees
+- Meeting date
+
+## Output
+Minutes with: Decisions, Action items (owner, due date), Open questions, Short summary.
+
+## Steps
+1. Read the notes and pull out every decision, stated as a sentence.
+2. List action items with an owner and a due date. Write NEEDS OWNER or NEEDS DATE when missing.
+3. List open questions with who can answer.
+4. Write a 3-sentence summary last.
 
 ## Rules
-- Record only what was said. Do not add decisions that were implied.
-- Keep disagreements neutral: "A proposed X, B preferred Y".
-- Send as a draft; the owner of the meeting approves before sharing.
+- Record only what was said. Do not add decisions that were not made.
+- Use names as given.
+- Put anything missing in [brackets].
+
+## Example
+Action: 'Sara to send the revised quote to the client, due Friday.'

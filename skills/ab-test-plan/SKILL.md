@@ -1,15 +1,32 @@
 ---
 name: ab-test-plan
-description: Design a clean A/B test: hypothesis, variants, metric, sample size logic and stop rule.
+description: Use when designing a clean A/B test: hypothesis, variants, metric, sample size logic and stop rule.
+version: 2
 ---
-# A/B test plan
+# Ab test plan
+
+## When to use
+You want to test a change and need a plan that avoids false wins.
+
+## Inputs
+- The change to test
+- Primary metric and current baseline
+- Traffic per week
+
+## Output
+A plan: Hypothesis, Variants, Primary metric, Guardrail metrics, Sample size logic, Duration, Stop rule, Decision rule.
+
 ## Steps
-1. **Hypothesis**: "If we change X for audience Y, metric Z will move because R."
-2. **Variants**: one change only. Control plus one challenger. Describe both exactly.
-3. **Primary metric** and one guardrail metric (something that must not get worse).
-4. **Sample and duration**: state the baseline rate, the smallest lift worth detecting, and that the test runs full weeks. If the data to compute sample size is missing, say what is needed instead of inventing numbers.
-5. **Stop rule**: decide the end date and the decision rule before starting. No peeking to stop early on a good-looking day.
-6. **Decision table**: win / lose / inconclusive and what happens in each case.
+1. Write the hypothesis as 'If we change X, metric Y will move by Z because...'.
+2. Define control and variant and what stays equal.
+3. Pick one primary metric and 1 to 2 guardrails.
+4. Estimate sample size from baseline and minimum detectable effect, showing the formula.
+5. Fix duration and the stop rule before starting.
 
 ## Rules
-- Never claim a result without data. Without data the output is a plan, not a finding.
+- No peeking and stopping at the first good number.
+- Run at least one full weekly cycle.
+- If traffic is too low for the effect, say so.
+
+## Example
+Hypothesis: 'A shorter signup form lifts completion from 32% to 36%.' Stop rule: fixed 14 days or 4,000 users per arm.

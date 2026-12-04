@@ -31,7 +31,7 @@ Other entry points: `python -m office.cli "your goal" --mock` · tests: `python 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
 
-## Skills library (39 bundled skills as of v1.7)
+## Skills library (43 bundled skills as of v1.7)
 Skills are folders with a `SKILL.md` (name, description, steps, output format, rules) that employees load on demand. The Skills tab in the UI lists them, shows who uses each one and lets you download any of them.
 `goal-decomposition`, `calendar-scheduling`, `deliverable-qa`, `untrusted-content-handling`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`. The 10 skills added in v1.5 are listed under "v1.5 additions" below.
 Each skill states its limits (for example: no invented sources, drafts only, nothing sent without approval). New skills proposed by the Skills Lead still need your approval.
