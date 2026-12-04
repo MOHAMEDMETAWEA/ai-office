@@ -1,14 +1,7 @@
 ---
 name: api-design-review
 description: Use when reviewing a REST or JSON API design for naming, errors, pagination, versioning, auth, idempotency and backwards compatibility.
-version: # api-design-review: listing
-
-**Short pitch:** A senior-engineer style API review in minutes: naming, errors, pagination, auth, idempotency and breaking changes, with a fix per finding.
-
-**Best for:** backend developers, indie hackers and agencies shipping an API.
-
-**Example use:** Paste your OpenAPI file. You get a ship or fix-first verdict and a table of findings sorted by severity.
-
+version: 1
 ---
 # Api design review
 
