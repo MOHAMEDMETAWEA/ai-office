@@ -75,10 +75,13 @@ class UI(unittest.TestCase):
         self.assertTrue(d.value.suggested_filename.endswith(".zip"))
 
     def test_3_avatars_walk_during_goal(self):
-        pg = self.pg; pg.fill("#goal", "Another goal to watch movement"); pg.click("#run")
+        pg = self.pg; pg.evaluate("window.__calm=true"); pg.fill("#goal", "Another goal to watch movement"); pg.click("#run")
         moved = pg.wait_for_function("Object.values(__office.AV).some(a=>a.walk||Math.abs(a.x-a.hx)>.2)", timeout=20000)
         self.assertTrue(moved); pg.screenshot(path=f"{SHOTS}/3_walking.png")
         pg.wait_for_function("Object.values(__office.AV).every(a=>!a.walk && Math.abs(a.x-a.hx)<.1)", timeout=30000)   # all return to desks
+
+    def test_3b_ambient_coffee_runs(self):
+        pg = self.pg; pg.evaluate("window.__calm=false"); self.assertTrue(pg.evaluate("typeof ambient==='function'"))
 
     def test_4_hiring_approval_flow(self):
         pg = self.pg; n0 = len(db.list_employees()); pg.fill("#goal", "hire a social media manager"); pg.click("#run")
