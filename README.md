@@ -27,11 +27,12 @@ python -m office.server
 ```
 Other entry points: `python -m office.cli "your goal" --mock` · tests: `python -m unittest discover -s tests -t .`
 (UI tests need `pip install playwright` + a Chromium install; backend/server tests need nothing).
+As of v1.8 the suite has 172 tests: 146 backend, API, OpenRouter-client and trigger tests, plus 26 headless-browser UI tests (counted from a full run on 2026-12-04; all passed).
 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
 
-## Skills library (43 bundled skills as of v1.7)
+## Skills library (43 bundled skills as of v1.8)
 Skills are folders with a `SKILL.md` (name, description, steps, output format, rules) that employees load on demand. The Skills tab in the UI lists them, shows who uses each one and lets you download any of them.
 `goal-decomposition`, `calendar-scheduling`, `deliverable-qa`, `untrusted-content-handling`, `executive-briefing`, `research-digest`, `competitor-analysis`, `source-verification`, `prd-writing`, `okr-planning`, `meeting-minutes`, `copywriting-style`, `social-post-calendar`, `email-sequence`, `ad-review`, `ab-test-plan`, `storyboard`, `video-script-shortform`, `inbox-triage`, `job-description-writing`, `skill-authoring`. The 10 skills added in v1.5 are listed under "v1.5 additions" below.
 Each skill states its limits (for example: no invented sources, drafts only, nothing sent without approval). New skills proposed by the Skills Lead still need your approval.
@@ -135,6 +136,12 @@ Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or
 - **Download a goal as .zip**: `GET /api/goals/<id>/export.zip` (report plus one Markdown file per task).
 - **Stronger quality checks**: role-specific structure checks (for example the Product Manager must give acceptance criteria) and a placeholder-text check (TODO, TBD, lorem ipsum). These are structure checks, not a judgement of quality.
 - **Optional auto-revision**: `AUTO_REVISE_MIN=0.8` makes a task that scores below 0.8 get one automatic revision with the failed checks as feedback. Off by default because it costs one extra model call per revised task.
+
+## v1.8 additions
+- **Redesigned UI**: dark night-lit office theme with a side menu, glass panels and scene lighting; scene zoom, a cleaner goal form and example grid; a mode badge that works on mobile.
+- **Keyboard shortcuts, accessible tabs and run-again**; the office scene pauses while hidden.
+- **4 new skills (43 total)**: `api-design-review`, `incident-postmortem`, `pii-data-handling-check`, `sales-call-prep`, plus improvements to existing thin skills.
+- The demo video for v1.8 uses mock AI (scripted output) and says so on screen.
 
 ## v1.7 additions
 - **8 new skills (39 total), the AI Engineer Toolkit**: `rag-eval-designer`, `eval-driven-prompt-iteration`, `agent-architecture-review`, `agent-threat-model`, `llm-cost-optimizer`, `dataset-quality-audit`, `log-triage-debugging`, `skill-publish-readiness`. They were supplied as a pack and adapted to this project (script calls became tool calls, references became readable); the per-skill detail, including what each one does not do, is in [docs/ai-engineer-toolkit.md](docs/ai-engineer-toolkit.md).
