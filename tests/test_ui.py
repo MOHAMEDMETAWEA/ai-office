@@ -23,7 +23,7 @@ class UI(unittest.TestCase):
         pg = self.pg; time.sleep(0.5)
         self.assertTrue(pg.evaluate("document.getElementById('conn').classList.contains('on')"))
         self.assertEqual(pg.evaluate("Object.keys(__office.AV).length"), 9)
-        self.assertEqual(pg.locator("#tabs button").count(), 7)
+        self.assertEqual(pg.locator("#tabs button").count(), 8)
         # canvas actually has drawn pixels (not blank)
         self.assertGreater(pg.evaluate("(()=>{const c=document.getElementById('cv'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4*50)if(d[i]>0)n++;return n})()"), 500)
         pg.screenshot(path=f"{SHOTS}/1_office.png")
@@ -126,13 +126,13 @@ class UI(unittest.TestCase):
         self.assertFalse(pg.evaluate("!!window.__xss")); self.assertEqual(pg.locator("#log img").count(), 0)
         self.assertEqual(self.errors, [])
 
-if __name__ == "__main__": unittest.main()
+
 
 class UIPolish(UI):
     """v1.8 polish: keyboard shortcuts, accessible tabs, run-again button, shortcuts sheet."""
     def test_9_shortcuts_and_a11y(self):
         pg = self.pg; pg.click("body", position={"x": 5, "y": 300})
-        self.assertEqual(pg.locator("#tabs[role=tablist] button[role=tab]").count(), 7)
+        self.assertEqual(pg.locator("#tabs[role=tablist] button[role=tab]").count(), 8)
         pg.keyboard.press("2"); self.assertEqual(pg.get_attribute("#tabs button[data-t=tasks]", "aria-selected"), "true")
         pg.keyboard.press("1"); pg.keyboard.press("/"); self.assertEqual(pg.evaluate("document.activeElement.id"), "goal")
         pg.keyboard.press("Escape"); pg.click("body", position={"x": 5, "y": 300}); pg.keyboard.press("?")
@@ -146,3 +146,21 @@ class UIPolish(UI):
         n = pg.locator("#goals .goal").count(); pg.locator("#goals [data-rerun]").first.click()
         pg.wait_for_function(f"document.querySelectorAll('#goals .goal').length>{n}", timeout=15000)
 
+    def test_9c_palette(self):
+        pg = self.pg; pg.keyboard.press("Control+k")
+        self.assertTrue(pg.evaluate("document.getElementById('pal').classList.contains('on')"))
+        pg.keyboard.type("stats"); pg.keyboard.press("Enter")
+        self.assertEqual(pg.get_attribute("#tabs button[data-t=stats]", "aria-selected"), "true")
+        self.assertFalse(pg.evaluate("document.getElementById('pal').classList.contains('on')"))
+        pg.keyboard.press("Control+k"); pg.keyboard.press("Escape")
+        self.assertFalse(pg.evaluate("document.getElementById('pal').classList.contains('on')"))
+
+    def test_9d_timeline(self):
+        pg = self.pg; pg.click("#tabs button[data-t=goal]"); pg.fill("#goal", "Prepare my morning brief"); pg.click("#run")
+        pg.wait_for_function("document.querySelectorAll('#goals .goal').length>=1", timeout=30000)
+        pg.wait_for_function("window.__office.D.tasks.length>=1", timeout=30000)
+        pg.click("#tabs button[data-t=time]")
+        pg.wait_for_function("document.querySelectorAll('#tl .r').length>=1", timeout=15000)
+        pg.click("#tlplay"); pg.wait_for_timeout(500)
+        self.assertEqual(self.errors, [])
+if __name__ == "__main__": unittest.main()
