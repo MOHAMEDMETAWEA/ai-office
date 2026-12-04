@@ -115,6 +115,12 @@ h2{font-size:11px;font-weight:650;letter-spacing:.09em;margin:20px 0 10px}
  #tabs .badge{position:static;margin-left:auto}
  .left{top:78px}#box{height:calc(100vh - 150px)!important}.side{max-height:calc(100vh - 96px);top:78px}
 }
+
+#p-goal>.row{flex-direction:column}#goal{flex:1 1 auto;width:100%;font-size:15px}#run{width:100%;padding:11px 14px}
+.ex{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ex button{border-radius:12px;text-align:left;white-space:normal;line-height:1.35;padding:10px 13px;border:1px solid var(--bd)}
+@media(max-width:700px){.ex{grid-template-columns:1fr}.app{padding-bottom:130px}#box{height:56vh}}
+.card,.sk,.goal button,.act button{white-space:normal}.card,.sk{overflow-wrap:anywhere}
+@media(max-width:700px){#goal{font-size:14px}}
 </style></head><body>
 <header><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-6h6v6"/></svg></div><h1>AI Office<small id="sub">Your team of AI employees</small></h1><span class="sp"></span><span id="modebadge" class="chip" style="display:none"></span><span id="quota" class="mut" style="display:none;font-size:12px"></span><span id="connlabel" class="mut" style="font-size:12px">connecting...</span><span id="conn" class="dot" title="live connection"></span><button id="theme" class="sm" aria-label="Toggle theme">◐</button><button id="view" class="sm">Floor plan</button></header>
 <div class="app">
@@ -285,11 +291,11 @@ function connect(){const es=new EventSource('/api/events'+(TOKEN?'?token='+encod
  es.onerror=()=>{$('#conn').classList.remove('on');const cl=$('#connlabel');if(cl)cl.textContent='offline'};
  es.onmessage=m=>{try{onEvent(JSON.parse(m.data))}catch(e){}}}
 /* ---------- canvas renderer (isometric / floor plan) ---------- */
-const cv=$('#cv'),ctx=cv.getContext('2d');let cw=0,ch=0,k=20,ox=0,oy=0,Z=innerWidth<700?1.15:1,panX=0,panY=0;
+const cv=$('#cv'),ctx=cv.getContext('2d');let cw=0,ch=0,k=20,ox=0,oy=0,Z=innerWidth<700?1.5:1.4,panX=0,panY=0;
 function layout(){const base=flat?Math.min(cw/W,ch/H)*.96:Math.min(cw*.96/(W+H),ch*.96/((W+H)*.5+WALL*.9));k=base*Z;
  const cx=cw/2+panX,cy=ch/2+panY,fx=W/2,fy=H/2;if(flat){ox=cx-fx*k;oy=cy-fy*k}else{ox=cx-(fx-fy)*k;oy=cy-(fx+fy)*.5*k+WALL*.45*k}}
 function resize(){const r=$('#box').getBoundingClientRect(),dp=Math.min(devicePixelRatio||1,2);cw=r.width;ch=r.height;cv.width=cw*dp;cv.height=ch*dp;ctx.setTransform(dp,0,0,dp,0,0);layout()}
-function setView(){flat=!flat;Z=flat?1:(innerWidth<700?1.15:1);panX=panY=0;$('#view').textContent=flat?'Office view':'Floor plan';layout()}
+function setView(){flat=!flat;Z=flat?1:(innerWidth<700?1.5:1.4);panX=panY=0;$('#view').textContent=flat?'Office view':'Floor plan';layout()}
 function zoomBy(f){Z=Math.max(.8,Math.min(4,Z*f));layout()}
 addEventListener('resize',resize);
 const P=(x,y,z=0)=>flat?[ox+x*k,oy+y*k]:[ox+(x-y)*k,oy+(x+y)*k*.5-z*k*.9];
@@ -345,7 +351,7 @@ cv.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY<0?1.12:1/1.12
 cv.addEventListener('click',e=>{if(drag>6)return;const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
  const hit=Object.values(AV).filter(a=>a.hit&&x>=a.hit[0]&&x<=a.hit[2]&&y>=a.hit[1]&&y<=a.hit[3]).pop();
  if(hit){$('#who').value=hit.id;tab='chat';renderTabs();showWho();loadChat()}});
-document.querySelectorAll('#zoom button').forEach(b=>b.onclick=()=>b.dataset.z==='r'?(Z=flat?1:(innerWidth<700?1.15:1),panX=panY=0,layout()):zoomBy(b.dataset.z==='+'?1.3:1/1.3));
+document.querySelectorAll('#zoom button').forEach(b=>b.onclick=()=>b.dataset.z==='r'?(Z=flat?1:(innerWidth<700?1.5:1.4),panX=panY=0,layout()):zoomBy(b.dataset.z==='+'?1.3:1/1.3));
 window.__office={AV,D,get live(){return live}};
 resize();requestAnimationFrame(frame);connect();doRefresh();
 </script></body></html>
