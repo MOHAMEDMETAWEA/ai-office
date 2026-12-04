@@ -27,7 +27,7 @@ python -m office.server
 ```
 Other entry points: `python -m office.cli "your goal" --mock` · tests: `python -m unittest discover -s tests -t .`
 (UI tests need `pip install playwright` + a Chromium install; backend/server tests need nothing).
-As of v1.8 the suite has 172 tests: 146 backend, API, OpenRouter-client and trigger tests, plus 26 headless-browser UI tests (counted from a full run on 2026-12-04; all passed).
+As of v2.0 the suite has 176 tests: 146 backend, API, OpenRouter-client and trigger tests, plus 30 headless-browser UI tests (counted from full runs on 2026-12-04; all passed).
 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
@@ -136,6 +136,12 @@ Employees: ask HR in the Goal box (“hire a data analyst…”) and approve, or
 - **Download a goal as .zip**: `GET /api/goals/<id>/export.zip` (report plus one Markdown file per task).
 - **Stronger quality checks**: role-specific structure checks (for example the Product Manager must give acceptance criteria) and a placeholder-text check (TODO, TBD, lorem ipsum). These are structure checks, not a judgement of quality.
 - **Optional auto-revision**: `AUTO_REVISE_MIN=0.8` makes a task that scores below 0.8 get one automatic revision with the failed checks as feedback. Off by default because it costs one extra model call per revised task.
+
+## v2.0 additions
+- **A more realistic office scene**: a glass-walled manager's office where the General Manager sits alone, an open floor with desks (monitor, keyboard, lamp, mug, nameplate, chair), a meeting room, a pantry, plants, a bookshelf and windows with a night city view. Workers are drawn with legs, arms and varied hair and skin, type when working, walk, wave when talking, and take coffee runs when the office is quiet.
+- **Command palette (Ctrl+K)**: jump to a section, chat with an employee, run a past goal again or open a skill.
+- **Timeline tab** with a replay of each goal's tasks, a live activity toast and an office level chip computed from finished tasks and quality.
+- The scene is drawn in code. The demo uses mock AI (scripted output) and says so on screen.
 
 ## v1.8 additions
 - **Redesigned UI**: dark night-lit office theme with a side menu, glass panels and scene lighting; scene zoom, a cleaner goal form and example grid; a mode badge that works on mobile.
