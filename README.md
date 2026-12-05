@@ -8,6 +8,26 @@ Job Description / skills / tools, he reviews and reports back. Everything is vis
 
 **Zero third-party runtime dependencies** (Python 3.11+ stdlib only). Talks to the Anthropic Messages API over HTTPS.
 
+## Live demo and video
+- **Live demo (mock AI mode, no API key):** https://ai-office-zi0k.onrender.com (free hosting: the first load after idle can take about a minute)
+- **Demo video (2m25s, real screen capture of the deployed demo):**
+
+https://github.com/user-attachments/assets/36202c8f-6474-4c68-9bd5-55a803915bb6
+
+<img width="1280" height="900" alt="Team tab: company profile and role catalog" src="https://github.com/user-attachments/assets/ea9e5c43-9e20-4337-82ad-e89daeba78f0" />
+<img width="1280" height="900" alt="Approvals inbox" src="https://github.com/user-attachments/assets/7cc7ea24-1e3e-40bf-9159-758f9e4ab01a" />
+<img width="1280" height="900" alt="Stats tab with goals done and waiting for you" src="https://github.com/user-attachments/assets/49ac9b4d-79d0-441b-8235-e16530fba0c3" />
+<img width="1280" height="900" alt="Team tab in Arabic (RTL)" src="https://github.com/user-attachments/assets/7da96e65-91d1-4f94-af5f-097cd4811fb3" />
+<img width="390" height="844" alt="Phone layout in Arabic" src="https://github.com/user-attachments/assets/29be4871-de5f-427b-9718-0acee73b5165" />
+
+## Changelog (latest)
+- **Role catalog:** 10 ready roles (for example Sales Representative, Customer Service, Accountant). Hiring a role only creates an approval request; nothing joins the team until you approve. New Team tab, `/api/catalog` and `/api/catalog/hire`.
+- **Company onboarding:** owner (default "Mohamed", editable), company name and business type, plus a suggested starter team. The suggestion only files hire requests for you to approve. `/api/company` and `/api/company/team`.
+- **Arabic / RTL:** a toggle that switches the interface labels, roles and catalog descriptions to Arabic and flips the layout. Text written by the AI employees, employee names and canvas labels are not translated.
+- **Phone layout fix:** the header and tab bar no longer overflow at 390 px in English or Arabic.
+- **Stats:** two new KPIs, "goals done" and "waiting for you".
+- **Not built:** a candidates pipeline and revenue counters. There is no real data behind them, so the UI does not show them.
+
 ## What you see in the UI
 - **Office view** (isometric) and **floor plan**: employees sit at desks, walk to each other to hand over tasks, gather in the meeting room, and show typing dots and a "Working on..." bubble while they work. A live ticker and an activity feed narrate what is happening.
 - **Task board** (Backlog / In progress / Done / Blocked). Click any card to open the **deliverable** as a formatted document (headings, lists, tables), with the brief, the tool activity, quality checks, time and token use. Copy it or download it as Markdown.
@@ -27,7 +47,7 @@ python -m office.server
 ```
 Other entry points: `python -m office.cli "your goal" --mock` · tests: `python -m unittest discover -s tests -t .`
 (UI tests need `pip install playwright` + a Chromium install; backend/server tests need nothing).
-As of v2.0 the suite has 176 tests: 146 backend, API, OpenRouter-client and trigger tests, plus 30 headless-browser UI tests (counted from full runs on 2026-12-04; all passed).
+As of the role catalog release the suite has 195 tests: 161 backend, API, OpenRouter-client and trigger tests, plus 34 headless-browser UI tests (counted from full runs on 2026-12-05; all passed).
 
 Phone access: set `OFFICE_HOST=0.0.0.0` **and** `OFFICE_TOKEN=<long random>` and put it behind HTTPS (e.g. a reverse proxy / tunnel);
 open `https://host/?token=<token>`. Without a token keep the default `127.0.0.1`.
