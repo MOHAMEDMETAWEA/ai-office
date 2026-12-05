@@ -107,6 +107,17 @@ class Api(unittest.TestCase):
     def test_09_metrics(self):
         s, m = self.call("GET", "/api/metrics"); self.assertEqual(s, 200); self.assertGreater(m["total_cost_usd"], 0)
 
+    def test_99_catalog_api(self):
+        s, c = self.call("GET", "/api/catalog"); self.assertEqual(s, 200); self.assertEqual(len(c), 10)
+        n0 = len(db.list_employees()); s, a = self.call("POST", "/api/catalog/hire", {"key": "legal"}); self.assertEqual(s, 202)
+        self.assertEqual(len(db.list_employees()), n0)
+        self.assertEqual(self.call("POST", "/api/catalog/hire", {"key": "legal"})[0], 409)
+        self.assertEqual(self.call("POST", "/api/catalog/hire", {"key": "nope"})[0], 404)
+        self.assertEqual(self.call("POST", "/api/catalog/hire", {})[0], 400)
+        self.assertEqual(self.call("POST", "/api/approvals/%s/approve" % a["id"])[0], 200)
+        self.assertEqual(len(db.list_employees()), n0 + 1)
+
+
 class Auth(unittest.TestCase):
     def test_token_required(self):
         fresh(); config.TOKEN = "s3cret-token"; srv = server.make_server("127.0.0.1", 0); threading.Thread(target=srv.serve_forever, daemon=True).start()
