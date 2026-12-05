@@ -3,7 +3,7 @@ import hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import agents, approvals, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills
+from . import agents, approvals, catalog, company, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills
 from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -140,6 +140,8 @@ class Handler(BaseHTTPRequestHandler):
                 mt = db.get_meeting(m[1])
                 if not mt: raise Err(404, "meeting not found")
                 return self._send(200, mt)
+            if p == "/api/company": return self._send(200, company.get())
+            if p == "/api/catalog": return self._send(200, catalog.listing())
             if p == "/api/skills": return self._send(200, skills.catalog())
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)", p):
                 try: body = skills.load(m[1])
@@ -158,6 +160,16 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e: raise Err(409 if "exists" in str(e) else 400, str(e))
             events.emit("skill_created", name=name)
             return self._send(201, {"name": name})
+        if p == "/api/company":
+            try: return self._send(200, company.save(str(b.get("name", "")), str(b.get("type", "")), str(b.get("owner", ""))))
+            except ValueError as e: raise Err(400, str(e))
+        if p == "/api/company/team":
+            try: return self._send(202, {"requested": [a["summary"] for a in company.request_team()]})
+            except ValueError as e: raise Err(409, str(e))
+        if p == "/api/catalog/hire":
+            try: return self._send(202, catalog.request_hire(need(b, "key", 60)))
+            except LookupError as e: raise Err(404, str(e))
+            except ValueError as e: raise Err(409, str(e))
         if p == "/api/chat":
             eid = need(b, "employee_id", 60)
             if not db.get_employee(eid): raise Err(404, "employee not found")

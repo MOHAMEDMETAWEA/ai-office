@@ -23,7 +23,7 @@ class UI(unittest.TestCase):
         pg = self.pg; time.sleep(0.5)
         self.assertTrue(pg.evaluate("document.getElementById('conn').classList.contains('on')"))
         self.assertEqual(pg.evaluate("Object.keys(__office.AV).length"), 9)
-        self.assertEqual(pg.locator("#tabs button").count(), 8)
+        self.assertEqual(pg.locator("#tabs button").count(), 9)
         # canvas actually has drawn pixels (not blank)
         self.assertGreater(pg.evaluate("(()=>{const c=document.getElementById('cv'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4*50)if(d[i]>0)n++;return n})()"), 500)
         pg.screenshot(path=f"{SHOTS}/1_office.png")
@@ -135,7 +135,7 @@ class UIPolish(UI):
     """v1.8 polish: keyboard shortcuts, accessible tabs, run-again button, shortcuts sheet."""
     def test_9_shortcuts_and_a11y(self):
         pg = self.pg; pg.click("body", position={"x": 5, "y": 300})
-        self.assertEqual(pg.locator("#tabs[role=tablist] button[role=tab]").count(), 8)
+        self.assertEqual(pg.locator("#tabs[role=tablist] button[role=tab]").count(), 9)
         pg.keyboard.press("2"); self.assertEqual(pg.get_attribute("#tabs button[data-t=tasks]", "aria-selected"), "true")
         pg.keyboard.press("1"); pg.keyboard.press("/"); self.assertEqual(pg.evaluate("document.activeElement.id"), "goal")
         pg.keyboard.press("Escape"); pg.click("body", position={"x": 5, "y": 300}); pg.keyboard.press("?")
@@ -166,4 +166,65 @@ class UIPolish(UI):
         pg.wait_for_function("document.querySelectorAll('#tl .r').length>=1", timeout=15000)
         pg.click("#tlplay"); pg.wait_for_timeout(500)
         self.assertEqual(self.errors, [])
+    def test_9e_team_catalog(self):
+        pg = self.pg; pg.click("#tabs button[data-t=team]")
+        pg.wait_for_function("document.querySelectorAll('#catalog .item').length==10", timeout=15000)
+        n0 = pg.evaluate("window.__office.D.employees.length")
+        pg.click("button[data-hire=legal]")
+        pg.wait_for_function("document.querySelector('button[data-hire=legal]').textContent.includes('Waiting')", timeout=15000)
+        self.assertEqual(pg.evaluate("window.__office.D.employees.length"), n0)     # not hired before approval
+        pg.click("#tabs button[data-t=appr]"); pg.click("#appr .item:has-text('Legal Advisor') button[data-ap=approve]")
+        pg.wait_for_function(f"window.__office.D.employees.length=={n0+1}", timeout=15000)
+        pg.click("#tabs button[data-t=team]")
+        pg.wait_for_function("document.querySelector('button[data-hire=legal]').textContent.includes('On the team')", timeout=15000)
+        self.assertEqual(self.errors, [])
+
+    def test_9f_company_onboarding(self):
+        pg = self.pg; pg.click("#tabs button[data-t=team]")
+        pg.wait_for_function("document.querySelectorAll('#cotype option').length>1 && document.querySelectorAll('#catalog .item').length==10", timeout=15000)
+        self.assertEqual(pg.input_value("#coowner"), "Mohamed")
+        pg.fill("#coowner", "Mohamed M"); pg.fill("#coname", "Nile Shop"); pg.select_option("#cotype", "ecommerce"); pg.click("#cosave")
+        pg.wait_for_function("document.getElementById('sub').textContent=='Nile Shop' && document.getElementById('coteam')", timeout=15000)
+        self.assertEqual(pg.evaluate("OWNER"), "Mohamed M")
+        n0 = pg.evaluate("window.__office.D.employees.length"); a0 = pg.evaluate("window.__office.D.approvals.length")
+        pg.click("#coteam")
+        pg.wait_for_function(f"window.__office.D.approvals.length>{a0}", timeout=15000)
+        self.assertEqual(pg.evaluate("window.__office.D.employees.length"), n0)     # still nothing hired
+        self.assertEqual(self.errors, [])
+
+    def test_9g_arabic_rtl_toggle(self):
+        pg = self.pg
+        try:
+            pg.click("#lang")
+            self.assertEqual(pg.evaluate("document.documentElement.dir"), "rtl")
+            self.assertEqual(pg.text_content("#tabs button[data-t=goal] span"), "الهدف")
+            self.assertIn("نفّذ", pg.text_content("#run"))
+            self.assertEqual(pg.get_attribute("#goal", "placeholder"), "مثال: أطلق حملة لعلامة قهوة")
+            pg.click("#tabs button[data-t=team]")
+            pg.wait_for_function("document.querySelectorAll('#catalog .item').length==10", timeout=15000)
+            self.assertIn("مندوب مبيعات", pg.text_content("#catalog"))            # role names translated
+            self.assertIn("يجهّز مكالمات المبيعات", pg.text_content("#catalog"))   # catalog description translated
+            pg.reload(); pg.wait_for_function("window.__office && window.__office.live")
+            self.assertEqual(pg.evaluate("document.documentElement.dir"), "rtl")   # choice persists
+            pg.click("#lang")
+            self.assertEqual(pg.evaluate("document.documentElement.dir"), "ltr")
+            self.assertEqual(pg.text_content("#tabs button[data-t=goal] span"), "Goal")
+            self.assertEqual(self.errors, [])
+        finally:
+            pg.evaluate("localStorage.removeItem('lang')")
+
+    def test_9h_no_horizontal_overflow_mobile_en_and_ar(self):
+        pg = self.pg; old = pg.viewport_size
+        JS = "(()=>{const W=390,bad=[];document.querySelectorAll('body *').forEach(e=>{const r=e.getBoundingClientRect();if(r.width&&(r.right>W+1||r.left<-1)&&!e.closest('canvas'))bad.push(e.tagName+'#'+e.id)});return [document.documentElement.scrollWidth,bad.slice(0,5)]})()"
+        try:
+            pg.set_viewport_size({"width": 390, "height": 844})
+            for lang in ("en", "ar"):
+                if lang == "ar": pg.click("#lang")
+                for tab in ("goal", "tasks", "chat", "meet", "skills", "appr", "stats", "time", "team"):
+                    pg.click(f"#tabs button[data-t={tab}]"); pg.wait_for_timeout(250)
+                    w, bad = pg.evaluate(JS)
+                    self.assertEqual((w, bad), (390, []), f"{lang}/{tab}")
+        finally:
+            pg.evaluate("localStorage.removeItem('lang')"); pg.reload(); pg.wait_for_function("window.__office && window.__office.live")
+            pg.set_viewport_size(old)
 if __name__ == "__main__": unittest.main()
