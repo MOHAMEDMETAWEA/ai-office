@@ -394,7 +394,7 @@ function drawAv(a,now){const [bx,by]=P(a.x,a.y,0),s=k*1.3,seated=!a.walk&&!a.cur
   headY=hy-.26*s}
  a.bx=bx;a.by=by;a.hY=headY;if(a.st==='working'){const n=Math.floor(now/260)%3;ctx.fillStyle='#f59e0b';for(let i=0;i<3;i++){ctx.globalAlpha=i<=n?1:.3;ctx.beginPath();ctx.arc(bx+(i-1)*.18*s,headY-.1*s,.07*s,0,7);ctx.fill()}ctx.globalAlpha=1}}
 function drawLabel(a,now){const fs=Math.max(10,Math.min(15,k*.42)),role=flat&&k>14;ctx.font=`600 ${fs}px system-ui`;ctx.textAlign='center';
- const tw=Math.max(ctx.measureText(a.name).width,role?ctx.measureText(a.role).width*.8:0)+14,th=fs*(role?2.2:1.4),y0=a.hY-th-2,bx=a.bx;
+ const tw=Math.max(ctx.measureText(a.name).width,role?ctx.measureText(a.role).width*.8:0)+14,th=fs*(role?2.2:1.4),y0=Math.max(2,a.hY-th-2),bx=Math.max(tw/2+2,Math.min(cw-tw/2-2,a.bx));
  ctx.fillStyle=NIGHT?'rgba(8,12,20,.88)':'rgba(20,20,19,.82)';ctx.beginPath();ctx.roundRect(bx-tw/2,y0,tw,th,5);ctx.fill();
  ctx.fillStyle=a.st==='working'?'#f59e0b':'#9ca3af';ctx.beginPath();ctx.arc(bx-tw/2+6,y0+fs*.72,2.6,0,7);ctx.fill();
  ctx.fillStyle='#fff';ctx.fillText(a.name,bx+3,y0+fs*1.05);if(role){ctx.font=`${fs*.78}px system-ui`;ctx.globalAlpha=.75;ctx.fillText(a.role,bx,y0+fs*1.95);ctx.globalAlpha=1}
@@ -418,7 +418,7 @@ function frame(now){ambient(now);requestAnimationFrame(frame);if(document.hidden
   for(let i=0;i<4;i++){const x=1.2+i*4.8;poly([P(x,0,1.2),P(x+3,0,1.2),P(x+3,0,2.7),P(x,0,2.7)],C.win);if(NIGHT){const hs=[.7,1.2,.9,1.4,.8,1.1];hs.forEach((hh,j)=>{const bx=x+.1+j*.47,zt=1.2+hh*.9;poly([P(bx,0,1.2),P(bx+.4,0,1.2),P(bx+.4,0,Math.min(zt,2.7)),P(bx,0,Math.min(zt,2.7))],'#0a1226');for(let w=0;w<3;w++)if((i+j+w)%2){const zz=1.35+w*.35;if(zz<zt-.1&&zz<2.55){ctx.fillStyle='rgba(253,224,130,.8)';const [wx,wy]=P(bx+.12,0,zz);ctx.fillRect(wx,wy,Math.max(1.5,k*.1),Math.max(1.5,k*.1))}}})};if(NIGHT){const [wx,wy]=P(x+1.5,0,1.95);glow(wx,wy,k*2.6,'rgba(125,190,255,A)',.22)}}for(let i=0;i<3;i++){const y=1.5+i*5;poly([P(0,y,1.2),P(0,y+3,1.2),P(0,y+3,2.7),P(0,y,2.7)],C.win)}}
  if(flat){ctx.fillStyle=C.lbl;ctx.font=`${Math.max(10,k*.5)}px system-ui`;ctx.textAlign='left';ctx.fillText("Manager's office",...P(14.8,1.1));ctx.fillText('Meeting room',...P(14.2,6.5));ctx.fillText('Pantry',...P(14.8,13));ctx.fillText('Open floor',...P(.7,1.1))}
  const items=scenery(),avs=Object.values(AV);avs.forEach(a=>{step(a,dt);items.push({z:a.x+a.y+.02,f:()=>drawAv(a,now)})});
- items.sort((p,q)=>p.z-q.z).forEach(i=>i.f());glass();avs.slice().sort((p,q)=>p.y-q.y).forEach(a=>drawLabel(a,now));
+ items.push({z:21,f:()=>glass()});items.sort((p,q)=>p.z-q.z).forEach(i=>i.f());avs.slice().sort((p,q)=>p.y-q.y).forEach(a=>drawLabel(a,now));
  if(NIGHT){const v=ctx.createRadialGradient(cw/2,ch/2,Math.min(cw,ch)*.35,cw/2,ch/2,Math.max(cw,ch)*.75);v.addColorStop(0,'rgba(5,8,14,0)');v.addColorStop(1,'rgba(5,8,14,.55)');ctx.fillStyle=v;ctx.fillRect(0,0,cw,ch)}}
 /* pan / pinch / click */
 const ptr=new Map();let drag=0,pinch=0;
