@@ -20,7 +20,7 @@ class Core(unittest.TestCase):
         self.assertEqual(db.eval_summary()["n"], 4)
 
     def test_permission_denied_and_bad_args(self):
-        calls = iter([tool_resp([("create_task", {"owner": "Ramy", "title": "t", "description": "d"}), ("nonexistent", {}), ("load_skill", {})]), text_resp("ok")])
+        calls = iter([tool_resp([("create_task", {"owner": "Mohamed", "title": "t", "description": "d"}), ("nonexistent", {}), ("load_skill", {})]), text_resp("ok")])
         sara = db.employee_by_role("Copywriter"); gid = db.create_goal("x")
         r = agents.run_agent(sara, "go", ScriptedLLM(lambda s, m: next(calls)), gid)
         self.assertEqual(r.status, "ok"); self.assertEqual(db.list_tasks(gid), [])
@@ -50,7 +50,7 @@ class Core(unittest.TestCase):
 
     def test_task_limit_and_self_assign(self):
         gm = db.employee_by_role("General Manager"); ctx = tools.ToolContext(gm, db.create_goal("x"))
-        self.assertIn("yourself", tools.REGISTRY["create_task"].fn(ctx, {"owner": "Ramy", "title": "a", "description": "b"}))
+        self.assertIn("yourself", tools.REGISTRY["create_task"].fn(ctx, {"owner": "Mohamed", "title": "a", "description": "b"}))
         self.assertIn("no teammate", tools.REGISTRY["create_task"].fn(ctx, {"owner": "Zed", "title": "a", "description": "b"}))
         for i in range(config.MAX_TASKS_PER_GOAL): tools.REGISTRY["create_task"].fn(ctx, {"owner": "Sara", "title": f"t{i}", "description": "d"})
         self.assertIn("limit", tools.REGISTRY["create_task"].fn(ctx, {"owner": "Sara", "title": "x", "description": "d"}))
@@ -232,7 +232,7 @@ class Hardening(unittest.TestCase):
 
     def test_restart_cleans_inflight_work(self):
         from office import seed
-        g = db.create_goal("x", "in_progress"); t = db.create_task(g, "t", "d", db.employee_by_role("Sara")["id"], db.employee_by_role("Ramy")["id"])
+        g = db.create_goal("x", "in_progress"); t = db.create_task(g, "t", "d", db.employee_by_role("Sara")["id"], db.employee_by_role("Mohamed")["id"])
         db.update_task(t["id"], "in_progress"); seed.seed()
         self.assertEqual(db.get_task(t["id"])["status"], "blocked"); self.assertEqual(db.get_goal(g)["status"], "needs_attention")
         self.assertEqual(len(db.list_employees()), 9)               # reseed is idempotent

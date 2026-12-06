@@ -1,7 +1,7 @@
 from . import db, providers, skills
 
 ROSTER = [
- ("Ramy", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"], ["goal-decomposition", "executive-briefing", "weekly-report", "llm-cost-optimizer"],
+ ("Mohamed", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"], ["goal-decomposition", "executive-briefing", "weekly-report", "llm-cost-optimizer"],
   "Own the CEO's goals. Decompose them into small concrete tasks, assign each to the best teammate, track progress, review outputs "
   "critically and report to the CEO clearly, including blockers and decisions needed."),
  ("Layla", "HR Manager", ["request_new_employee", "request_jd_update", "remember", "recall", "load_skill"], ["job-description-writing", "interview-questions"],
@@ -44,12 +44,21 @@ def migrate_roster_skills():
         if add: db.x("UPDATE employees SET skills=? WHERE id=?", (json.dumps(cur + add), e["id"]))
     db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('skills_migration',?)", (str(SKILLS_MIGRATION),))
 
+OWNER_NAME_MIGRATION = 1
+
+def migrate_owner_name():
+    """The General Manager is the owner of the office: rename the original seeded "Ramy" once, for offices created before the rename."""
+    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    if db.q1("SELECT v FROM meta WHERE k='owner_name_migration'"): return
+    db.x("UPDATE employees SET name='Mohamed' WHERE lower(role)='general manager' AND lower(name)='ramy'")
+    db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('owner_name_migration',?)", (str(OWNER_NAME_MIGRATION),))
+
 def seed():
     db.init(); skills.install_defaults(); providers.seed_demo()
     # a restart kills in-flight work: never leave it looking "in progress" forever
     db.x("UPDATE tasks SET status='blocked', output=COALESCE(output,'Interrupted by a restart') WHERE status='in_progress'")
     db.x("UPDATE goals SET status='needs_attention' WHERE status IN ('planning','in_progress')")
-    if db.list_employees(): migrate_roster_skills(); return
+    if db.list_employees(): migrate_roster_skills(); migrate_owner_name(); return
     for name, role, tools, sk, jd in ROSTER: db.create_employee(name, role, jd, tools, sk)
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('skills_migration',?)", (str(SKILLS_MIGRATION),))
     r = db.employee_by_role("AI Researcher"); a = db.employee_by_role("Executive Assistant")
