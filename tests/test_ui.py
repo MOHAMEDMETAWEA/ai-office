@@ -111,6 +111,37 @@ class UI(unittest.TestCase):
         pg.wait_for_function("document.getElementById('mlog').textContent.includes('Summary:')", timeout=40000); self.assertEqual(pg.locator("#mlog .msg").count(), 8)
         pg.wait_for_function("Object.values(__office.AV).every(a=>!a.meet)"); config.MOCK_DELAY = 0.0
 
+    def test_6b_speech_bubbles_never_overlap(self):
+        pg = self.ctx.new_page(); pg.goto(self.url); pg.wait_for_function("window.__office && window.__office.live && Object.keys(window.__office.AV).length>=9")
+        ov = "(a,b,g)=>a[0]<b[2]+g&&a[2]>b[0]-g&&a[1]<b[3]+g&&a[3]>b[1]-g"
+        # pure layout: eight bubbles all anchored at the same spot must land apart and inside the canvas
+        res = pg.evaluate("""(()=>{const bs=[...Array(8)].map((_,i)=>({a:{id:'e'+i},ls:['x'],bw:150,bh:60,fs:12,ax:300,ay:300}));
+          const p=layoutBubbles(bs,[{a:null,r:[270,290,330,330]}],640,480).map(q=>q.r);return p})()""")
+        self.assertEqual(len(res), 8)
+        for i, r in enumerate(res):
+            self.assertTrue(r[0] >= 0 and r[1] >= 0 and r[2] <= 640 and r[3] <= 480)
+            self.assertFalse(r[0] < 330 and r[2] > 270 and r[1] < 330 and r[3] > 290, "covers the speaker")
+            for q in res[i + 1:]: self.assertFalse(r[0] < q[2] and r[2] > q[0] and r[1] < q[3] and r[3] > q[1], "bubbles overlap")
+        # live scene on a desktop canvas: every employee speaks a long line at once
+        pg.set_viewport_size({"width": 1280, "height": 720}); time.sleep(0.5)
+        pg.evaluate("""(()=>{const L='This is a deliberately long line so the bubble has to wrap onto several rows and still stay readable for everyone';
+          Object.values(__office.AV).forEach((a,i)=>{a.meet=true;a.cur=null;a.q=[{x:SPOTS[i%8].x,y:SPOTS[i%8].y,dwell:0}];a.bub=L;a.bt=performance.now()+60000})})()""")
+        pg.wait_for_function("Object.values(__office.AV).filter(a=>a.x>14).length>=8", timeout=20000)
+        out = pg.evaluate("""(async()=>{const L='Another long line, so every employee is speaking at the same moment in the meeting room';
+          Object.values(__office.AV).forEach(a=>{a.bub=L;a.bt=performance.now()+60000});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const B=__office.bubbles,A=Object.values(__office.AV);const hit=(a,b)=>a[0]<b[2]+1&&a[2]>b[0]-1&&a[1]<b[3]+1&&a[3]>b[1]-1;let bb=0,cov=0;
+          for(let i=0;i<B.length;i++){for(let j=i+1;j<B.length;j++)if(hit(B[i].r,B[j].r))bb++;
+            A.forEach(a=>{if(a.lr&&hit(B[i].r,a.lr))cov++;if(hit(B[i].r,[a.bx-6,a.hY,a.bx+6,a.by]))cov++})}
+          return {n:B.length,bb,cov,inside:B.every(b=>b.r[0]>=0&&b.r[1]>=0&&b.r[2]<=document.getElementById('cv').clientWidth&&b.r[3]<=document.getElementById('cv').clientHeight)}})()""")
+        pg.screenshot(path=f"{SHOTS}/7b_bubbles.png")
+        self.assertEqual(out["n"], pg.evaluate("Object.keys(__office.AV).length")); self.assertEqual(out["bb"], 0); self.assertEqual(out["cov"], 0); self.assertTrue(out["inside"])
+        # phone-sized canvas: three speakers at once
+        pg.set_viewport_size({"width": 390, "height": 844}); time.sleep(0.5)
+        three = pg.evaluate("""(async()=>{const A=Object.values(__office.AV);A.forEach((a,i)=>{a.bub=i%4===0?'A fairly long line from one of the employees in the meeting':'';a.bt=i%4===0?performance.now()+60000:0});
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const B=__office.bubbles;const hit=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];let n=0;
+          for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++)if(hit(B[i].r,B[j].r))n++;return {c:B.length,n}})()""")
+        self.assertGreaterEqual(three["c"], 3); self.assertEqual(three["n"], 0)
+        pg.close()
+
     def test_7_floor_plan_stats_and_schedules(self):
         pg = self.pg; pg.click("#view"); time.sleep(0.4); pg.screenshot(path=f"{SHOTS}/8_floorplan.png"); self.assertEqual(pg.inner_text("#view"), "Office view"); pg.click("#view")
         pg.click("#tabs button[data-t=stats]"); self.assertIn("Total", pg.inner_text("#stats")); self.assertEqual(pg.locator("#sched .item").count(), 2)

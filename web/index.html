@@ -296,7 +296,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-ap],button[data-sc]');if(!b)return;b.disabled=true;
  try{if(b.dataset.ap)await post(`/api/approvals/${b.dataset.id}/${b.dataset.ap}`);else await post(`/api/schedules/${b.dataset.id}/${b.dataset.sc}`);}catch(err){toast(err.message)}refresh()});
 /* ---------- live events ---------- */
-const say=(a,t,ms=4500)=>{if(a){a.bub=String(t).slice(0,80);a.bt=performance.now()+ms}};
+const say=(a,t,ms=4500)=>{if(a){a.bub=String(t).slice(0,160);a.bt=performance.now()+ms}};
 const visit=(a,b)=>{a.q.push({x:b.hx+1.6,y:b.hy+.9,dwell:1.6})};
 const hm=()=>new Date().toTimeString().slice(0,5);
 let att;function feed(icon,text){const at=$('#atoast');at.innerHTML='<small>Latest office activity</small>'+esc(text);at.classList.add('on');clearTimeout(att);att=setTimeout(()=>at.classList.remove('on'),4500);FEED.unshift([hm(),icon,text]);FEED.length=Math.min(FEED.length,40);$('#feed').innerHTML=FEED.map(([t,i,x])=>`<div><time>${t}</time><span>${i} ${esc(x)}</span></div>`).join('');$('#ticker').textContent=icon+' '+text}
@@ -369,7 +369,7 @@ function glass(){ // translucent walls of the manager's office, drawn over the s
  poly([P(14.4,.6,0),P(14.4,5.8,0),P(14.4,5.8,Z),P(14.4,.6,Z)],g,e);
  poly([P(14.4,5.8,0),P(15.9,5.8,0),P(15.9,5.8,Z),P(14.4,5.8,Z)],g,e);
  poly([P(17.3,5.8,0),P(19.8,5.8,0),P(19.8,5.8,Z),P(17.3,5.8,Z)],g,e)}
-function wrap(t,n){const o=[];let l='';for(const w of t.split(/\s+/)){if((l+' '+w).trim().length>n&&l){o.push(l);l=w}else l=(l+' '+w).trim()}if(l)o.push(l);return o.slice(0,4)}
+function wrap(t,n){const o=[];let l='';for(const w of t.split(/\s+/)){if((l+' '+w).trim().length>n&&l){o.push(l);l=w}else l=(l+' '+w).trim()}if(l)o.push(l);if(o.length>6){o.length=6;o[5]=o[5].replace(/.{0,2}$/,'')+'…'}return o}
 function drawAv(a,now){const [bx,by]=P(a.x,a.y,0),s=k*1.3,seated=!a.walk&&!a.cur&&Math.abs(a.x-a.hx)<.06&&Math.abs(a.y-a.hy)<.06&&!a.meet,talking=a.bub&&now<a.bt;
  ctx.fillStyle='rgba(0,0,0,.2)';ctx.beginPath();ctx.ellipse(bx,by,.38*s,flat?.38*s:.17*s,0,0,7);ctx.fill();let headY;
  if(flat){ctx.fillStyle=a.col;ctx.beginPath();ctx.arc(bx,by,.42*s,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(9,s*.4)}px system-ui`;ctx.textAlign='center';ctx.fillText(a.name[0],bx,by+s*.14);headY=by-.5*s}
@@ -398,10 +398,34 @@ function drawLabel(a,now){const fs=Math.max(10,Math.min(15,k*.42)),role=flat&&k>
  ctx.fillStyle=NIGHT?'rgba(8,12,20,.88)':'rgba(20,20,19,.82)';ctx.beginPath();ctx.roundRect(bx-tw/2,y0,tw,th,5);ctx.fill();
  ctx.fillStyle=a.st==='working'?'#f59e0b':'#9ca3af';ctx.beginPath();ctx.arc(bx-tw/2+6,y0+fs*.72,2.6,0,7);ctx.fill();
  ctx.fillStyle='#fff';ctx.fillText(a.name,bx+3,y0+fs*1.05);if(role){ctx.font=`${fs*.78}px system-ui`;ctx.globalAlpha=.75;ctx.fillText(a.role,bx,y0+fs*1.95);ctx.globalAlpha=1}
- a.hit=[bx-Math.max(tw/2,16),y0,bx+Math.max(tw/2,16),a.by+4];
- if(a.bub&&now<a.bt){ctx.font=`${fs}px system-ui`;const ls=wrap(a.bub,22),bw=Math.max(...ls.map(l=>ctx.measureText(l).width))+14,bh=ls.length*fs*1.2+10,by0=y0-bh-6;
-  ctx.fillStyle='#fff';ctx.strokeStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.roundRect(bx-bw/2,by0,bw,bh,8);ctx.fill();ctx.stroke();ctx.fillStyle='#111';
-  ls.forEach((l,i)=>ctx.fillText(l,bx,by0+fs*1.2*(i+1)+1))}}
+ a.hit=[bx-Math.max(tw/2,16),y0,bx+Math.max(tw/2,16),a.by+4];a.lr=[bx-tw/2,y0,bx+tw/2,y0+th];a.bxc=bx;
+ if(a.bub&&now<a.bt){ctx.font=`${fs}px system-ui`;const ls=wrap(a.bub,26),bw=Math.max(...ls.map(l=>ctx.measureText(l).width))+14,bh=ls.length*fs*1.2+10;BQ.push({a,ls,bw,bh,fs,ax:bx,ay:y0})}}
+/* speech bubbles: laid out together so they never overlap each other, any name tag or any person */
+const BQ=[];
+const rectHit=(p,q,g=0)=>p[0]<q[2]+g&&p[2]>q[0]-g&&p[1]<q[3]+g&&p[3]>q[1]-g;
+const tailPts=(b,r)=>{const sx=Math.max(r[0]+8,Math.min(r[2]-8,b.ax)),sy=r[3]<b.ay?r[3]:(r[1]>b.ay?r[1]:(r[1]+r[3])/2),ex=r[3]<b.ay||r[1]>b.ay?b.ax:(b.ax<r[0]?r[0]:r[2]),o=[];for(let i=1;i<=8;i++)o.push([sx+(b.ax-sx)*i/9,sy+(b.ay-sy)*i/9]);return o};
+const ptIn=(p,r,g)=>p[0]>r[0]-g&&p[0]<r[2]+g&&p[1]>r[1]-g&&p[1]<r[3]+g;
+function layoutBubbles(bs,obs,W_,H_){const placed=[];
+ bs.slice().sort((p,q)=>p.ay-q.ay||(p.a.id<q.a.id?-1:1)).forEach(b=>{
+  const ix=Math.max(2,Math.min(W_-b.bw-2,b.ax-b.bw/2)),iy=Math.max(2,Math.min(H_-b.bh-2,b.ay-b.bh-8));let best=null,bc=1e18;
+  for(let dy=0;dy<=H_;dy+=10){if(bc<200&&dy*.9>bc)break;for(const sy of dy?[-1,1]:[1]){const y=Math.max(2,Math.min(H_-b.bh-2,iy+sy*dy));
+   X:for(let dx=0;dx<=W_;dx+=10)for(const sx of dx?[-1,1]:[1]){if(bc<200&&dx>bc)break X;const x=Math.max(2,Math.min(W_-b.bw-2,ix+sx*dx)),r=[x,y,x+b.bw,y+b.bh];
+    let hard=0,soft=0;for(const o of obs)if(rectHit(r,o.r,3))hard++;const tp=tailPts(b,r);for(const q of placed){if(rectHit(r,q.r,4))hard++;if(q.tp.some(t=>ptIn(t,r,2)))soft++;if(tp.some(t=>ptIn(t,q.r,2)))soft++}
+    const c=hard*1e6+soft*200+Math.hypot(x-ix,y-iy)+(y>b.ay?30:0);if(c<bc){bc=c;best=r}}}}
+  placed.push({b,r:best,tp:tailPts(b,best)})});return placed}
+function drawBubbles(now){if(!BQ.length)return;const seen=new Set(),uq=BQ.filter(b=>!seen.has(b.a.id)&&seen.add(b.a.id));BQ.length=0;BQ.push(...uq);const avs=Object.values(AV),obs=[];
+ avs.forEach(a=>{if(a.lr)obs.push({a,k:'lbl',r:a.lr});if(a.bx!=null){const hw=k*.5;obs.push({a,k:'av',r:[a.bx-hw,a.hY-k*.25,a.bx+hw,a.by+4]})}});
+ const cr=cv.getBoundingClientRect();['#zoom','#legend'].forEach(q=>{const e=document.querySelector(q);if(!e)return;const b=e.getBoundingClientRect();if(b.width)obs.push({a:null,r:[b.left-cr.left,b.top-cr.top,b.right-cr.left,b.bottom-cr.top]})});
+ const pl=layoutBubbles(BQ,obs,cw,ch);window.__bubbles=pl.map(p=>({id:p.b.a.id,r:p.r}));
+ pl.forEach(({b,r})=>{const [x,y,x2,y2]=r,fs=b.fs;ctx.font=`${fs}px system-ui`;ctx.textAlign='center';ctx.lineWidth=1;
+  const tx=Math.max(x+8,Math.min(x2-8,b.ax)),ty=y2,sy=b.ay;
+  ctx.strokeStyle='rgba(0,0,0,.45)';ctx.fillStyle='#fff';
+  if(y2<sy-1){ctx.beginPath();ctx.moveTo(tx-5,ty-1);ctx.lineTo(b.ax,sy-1);ctx.lineTo(tx+5,ty-1);ctx.closePath();ctx.fill();ctx.stroke()}
+  else if(y>sy){ctx.beginPath();ctx.moveTo(tx-5,y+1);ctx.lineTo(b.ax,b.a.by+6);ctx.lineTo(tx+5,y+1);ctx.closePath();ctx.fill();ctx.stroke()}
+  else{const ex=b.ax<x?x:x2;ctx.beginPath();ctx.moveTo(ex,y+bh_(b)/2-5);ctx.lineTo(b.ax,sy+2);ctx.lineTo(ex,y+bh_(b)/2+5);ctx.closePath();ctx.fill();ctx.stroke()}
+  ctx.beginPath();ctx.roundRect(x,y,x2-x,y2-y,8);ctx.fill();ctx.stroke();ctx.fillStyle='#111';
+  b.ls.forEach((l,i)=>ctx.fillText(l,(x+x2)/2,y+fs*1.2*(i+1)+1))});BQ.length=0}
+const bh_=b=>b.bh;
 function step(a,dt){if(!a.cur){if(a.q.length)a.cur=a.q.shift();else if(!a.meet&&(Math.abs(a.x-a.hx)>.05||Math.abs(a.y-a.hy)>.05))a.cur={x:a.hx,y:a.hy,dwell:0};else{a.walk=false;return}a.dw=0}
  const c=a.cur,dx=c.x-a.x,dy=c.y-a.y,d=Math.hypot(dx,dy);if(d>.05){const s=Math.min(d,3.6*dt);a.x+=dx/d*s;a.y+=dy/d*s;a.walk=true}else{a.walk=false;a.dw+=dt;if(a.dw>=(c.dwell||0))a.cur=null}}
 let last=performance.now();
@@ -418,7 +442,7 @@ function frame(now){ambient(now);requestAnimationFrame(frame);if(document.hidden
   for(let i=0;i<4;i++){const x=1.2+i*4.8;poly([P(x,0,1.2),P(x+3,0,1.2),P(x+3,0,2.7),P(x,0,2.7)],C.win);if(NIGHT){const hs=[.7,1.2,.9,1.4,.8,1.1];hs.forEach((hh,j)=>{const bx=x+.1+j*.47,zt=1.2+hh*.9;poly([P(bx,0,1.2),P(bx+.4,0,1.2),P(bx+.4,0,Math.min(zt,2.7)),P(bx,0,Math.min(zt,2.7))],'#0a1226');for(let w=0;w<3;w++)if((i+j+w)%2){const zz=1.35+w*.35;if(zz<zt-.1&&zz<2.55){ctx.fillStyle='rgba(253,224,130,.8)';const [wx,wy]=P(bx+.12,0,zz);ctx.fillRect(wx,wy,Math.max(1.5,k*.1),Math.max(1.5,k*.1))}}})};if(NIGHT){const [wx,wy]=P(x+1.5,0,1.95);glow(wx,wy,k*2.6,'rgba(125,190,255,A)',.22)}}for(let i=0;i<3;i++){const y=1.5+i*5;poly([P(0,y,1.2),P(0,y+3,1.2),P(0,y+3,2.7),P(0,y,2.7)],C.win)}}
  if(flat){ctx.fillStyle=C.lbl;ctx.font=`${Math.max(10,k*.5)}px system-ui`;ctx.textAlign='left';ctx.fillText("Manager's office",...P(14.8,1.1));ctx.fillText('Meeting room',...P(14.2,6.5));ctx.fillText('Pantry',...P(14.8,13));ctx.fillText('Open floor',...P(.7,1.1))}
  const items=scenery(),avs=Object.values(AV);avs.forEach(a=>{step(a,dt);items.push({z:a.x+a.y+.02,f:()=>drawAv(a,now)})});
- items.push({z:21,f:()=>glass()});items.sort((p,q)=>p.z-q.z).forEach(i=>i.f());avs.slice().sort((p,q)=>p.y-q.y).forEach(a=>drawLabel(a,now));
+ items.push({z:21,f:()=>glass()});items.sort((p,q)=>p.z-q.z).forEach(i=>i.f());avs.slice().sort((p,q)=>p.y-q.y).forEach(a=>drawLabel(a,now));drawBubbles(now);
  if(NIGHT){const v=ctx.createRadialGradient(cw/2,ch/2,Math.min(cw,ch)*.35,cw/2,ch/2,Math.max(cw,ch)*.75);v.addColorStop(0,'rgba(5,8,14,0)');v.addColorStop(1,'rgba(5,8,14,.55)');ctx.fillStyle=v;ctx.fillRect(0,0,cw,ch)}}
 /* pan / pinch / click */
 const ptr=new Map();let drag=0,pinch=0;
@@ -496,6 +520,6 @@ _mo.observe(document.body,{childList:true,subtree:true,characterData:true});
 document.addEventListener('click',e=>{if(e.target.closest('#lang'))setLang(LANG==='ar'?'en':'ar')});
 applyLang();
 
-window.__office={AV,D,get live(){return live}};
+window.layoutBubbles=layoutBubbles;window.__office={AV,D,get bubbles(){return window.__bubbles||[]},get live(){return live}};
 resize();requestAnimationFrame(frame);connect();doRefresh();
 </script></body></html>
