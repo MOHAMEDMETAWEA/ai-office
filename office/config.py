@@ -44,6 +44,9 @@ USD_PER_MTOK_OUT = os.getenv("USD_PER_MTOK_OUT")
 WEB_SEARCH = os.getenv("WEB_SEARCH", "1") not in ("0", "false", "off")   # set 0 if your API org lacks the web-search tool
 AUTO_REVISE = _f("AUTO_REVISE_MIN", 0)   # 0 = off. e.g. 0.8: one automatic revision when a task scores below this (costs one extra model call per revised task)
 MOCK_DELAY = _f("MOCK_DELAY", 0.0)   # seconds per mock LLM call (makes demos/animations watchable)
+# Per-IP request budget per minute on /api/*. POST is the expensive one (each POST can start a run).
+RATE_LIMIT_POST = _i("RATE_LIMIT_POST_PER_MIN", 60)
+RATE_LIMIT_GET = _i("RATE_LIMIT_GET_PER_MIN", 1800)
 
 def is_compat(): return LLM_PROVIDER in COMPAT
 def is_free_model(m=None): m = m or LLM_MODEL; return m == "auto-free" or m.endswith(":free")

@@ -159,10 +159,10 @@ kbd{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid
 <div id="toast" role="status" aria-live="assertive"></div>
 <script>
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h){this.rect(x,y,w,h)};
-const TOKEN=new URLSearchParams(location.search).get('token')||'';
+/* The optional access token lives in an HttpOnly cookie set by GET /?token=...: no token in any URL. */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(p,o){const u=p+(TOKEN?(p.includes('?')?'&':'?')+'token='+encodeURIComponent(TOKEN):'');
+async function api(p,o){const u=p;
  const r=await fetch(u,{headers:{'Content-Type':'application/json'},...(o||{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}
 const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b||{})});
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',5000)}
@@ -291,8 +291,8 @@ document.addEventListener('click',async e=>{
  const tk=e.target.closest('[data-task]');if(tk)return openTask(tk.dataset.task);
  const rr=e.target.closest('button[data-rerun]');if(rr){const g=D.goals.find(x=>x.id===rr.dataset.rerun);if(g){$('#goal').value=g.text;$('#run').click()}return}
  const cp=e.target.closest('button[data-copy]');if(cp){const g=D.goals.find(x=>x.id===cp.dataset.copy);navigator.clipboard.writeText(g?g.report:'');return toast('Report copied!')}
- const zp=e.target.closest('button[data-zip]');if(zp){try{const u='/api/goals/'+zp.dataset.zip+'/export.zip'+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');const a=document.createElement('a');a.href=URL.createObjectURL(await (await fetch(u)).blob());a.download='ai-office-'+zp.dataset.zip+'.zip';a.click()}catch(err){toast(err.message)}return}
- const exp=e.target.closest('button[data-export]');if(exp){try{const u='/api/goals/'+exp.dataset.export+'/export'+(TOKEN?'?token='+encodeURIComponent(TOKEN):'');dl('ai-office-'+exp.dataset.export+'.md',await (await fetch(u)).text())}catch(err){toast(err.message)}return}
+ const zp=e.target.closest('button[data-zip]');if(zp){try{const u='/api/goals/'+zp.dataset.zip+'/export.zip';const a=document.createElement('a');a.href=URL.createObjectURL(await (await fetch(u)).blob());a.download='ai-office-'+zp.dataset.zip+'.zip';a.click()}catch(err){toast(err.message)}return}
+ const exp=e.target.closest('button[data-export]');if(exp){try{const u='/api/goals/'+exp.dataset.export+'/export';dl('ai-office-'+exp.dataset.export+'.md',await (await fetch(u)).text())}catch(err){toast(err.message)}return}
  const b=e.target.closest('button[data-ap],button[data-sc]');if(!b)return;b.disabled=true;
  try{if(b.dataset.ap)await post(`/api/approvals/${b.dataset.id}/${b.dataset.ap}`);else await post(`/api/schedules/${b.dataset.id}/${b.dataset.sc}`);}catch(err){toast(err.message)}refresh()});
 /* ---------- live events ---------- */
@@ -317,7 +317,7 @@ function onEvent(ev){if(ev.type==='replay_done'){live=true;return}
   case'message':if(ev.kind==='meeting'){say(A,ev.text,7000);if(ev.meeting_id===curMeeting)addMsg($('#mlog'),'a',(ev.name||'?')+': '+ev.text)}break;
   case'error':toast(ev.message)}
  if(['task_created','task_updated','report','approval_requested','approval_resolved','employee_created','goal_created','meeting_ended'].includes(ev.type))refresh()}
-function connect(){const es=new EventSource('/api/events'+(TOKEN?'?token='+encodeURIComponent(TOKEN):''));
+function connect(){const es=new EventSource('/api/events');
  es.onopen=()=>{$('#conn').classList.add('on');const cl=$('#connlabel');if(cl)cl.textContent='online';live=false;refresh()};
  es.onerror=()=>{$('#conn').classList.remove('on');const cl=$('#connlabel');if(cl)cl.textContent='offline'};
  es.onmessage=m=>{try{onEvent(JSON.parse(m.data))}catch(e){}}}

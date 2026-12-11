@@ -125,7 +125,10 @@ class Auth(unittest.TestCase):
             def get(path, h=None):
                 c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1]); c.request("GET", path, headers=h or {}); r = c.getresponse(); r.read(); return r.status
             self.assertEqual(get("/api/state"), 401); self.assertEqual(get("/api/state", {"Authorization": "Bearer wrong"}), 401)
-            self.assertEqual(get("/api/state", {"Authorization": "Bearer s3cret-token"}), 200); self.assertEqual(get("/api/state?token=s3cret-token"), 200)
+            self.assertEqual(get("/api/state", {"Authorization": "Bearer s3cret-token"}), 200)
+            self.assertEqual(get("/api/state", {"X-Office-Token": "s3cret-token"}), 200)
+            self.assertEqual(get("/api/state", {"Cookie": "office_token=s3cret-token"}), 200)
+            self.assertEqual(get("/api/state?token=s3cret-token"), 401)        # a token in the URL is no longer accepted
             self.assertEqual(get("/"), 200)                                   # static page is public; API is not
         finally: config.TOKEN = ""; srv.shutdown(); srv.server_close()
 

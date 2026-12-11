@@ -1,5 +1,5 @@
 """HTTP + SSE server (stdlib only). Run: python -m office.server"""
-import hmac, io, json, os, queue, re, threading, time, zipfile
+import collections, hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -8,7 +8,30 @@ from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_BODY = 65536
+COOKIE = "office_token"
 _sem = None
+
+# Per-IP request budget (sliding 60s window). 0 disables the limit.
+# POST is the expensive one: every POST can start a goal, a meeting or a chat run.
+_RATE_LOCK = threading.Lock()
+_RATE = {}                      # (ip, method) -> deque[float]
+
+def rate_ok(ip, method):
+    limit = config.RATE_LIMIT_POST if method == "POST" else config.RATE_LIMIT_GET
+    if limit <= 0: return True
+    now = time.time(); key = (ip, method)
+    with _RATE_LOCK:
+        dq = _RATE.get(key)
+        if dq is None: dq = _RATE[key] = collections.deque()
+        while dq and now - dq[0] > 60: dq.popleft()
+        if len(dq) >= limit: return False
+        dq.append(now)
+        if len(_RATE) > 4096:                      # keep the table from growing without bound
+            for k in [k for k, v in _RATE.items() if not v]: _RATE.pop(k, None)
+    return True
+
+def reset_rate():
+    with _RATE_LOCK: _RATE.clear()
 
 def spawn(fn, *a):
     def run():
@@ -83,18 +106,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
         for k, v in (headers or {}).items(): self.send_header(k, v)
         self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("X-Frame-Options", "DENY"); self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         self.end_headers(); self.wfile.write(data)
+
+    def _token(self):
+        """The access token, from a header or the cookie set by GET /?token=...  Never from the URL."""
+        tok = (self.headers.get("X-Office-Token") or "").strip()
+        if not tok:
+            a = self.headers.get("Authorization") or ""
+            if a.lower().startswith("bearer "): tok = a[7:].strip()
+        if not tok:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == COOKIE: tok = v.strip(); break
+        return tok
 
     def _auth(self, qs):
         if not config.TOKEN: return True
-        tok = self.headers.get("Authorization", "").removeprefix("Bearer ").strip() or (qs.get("token") or [""])[0]
-        return hmac.compare_digest(tok.encode(), config.TOKEN.encode())
+        return hmac.compare_digest(self._token().encode(), config.TOKEN.encode())
+
+    def _cross_origin(self):
+        """A browser page on another site must not be able to drive this API, cookie or not."""
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and origin != "null":
+            host = urlparse(origin).netloc
+            if host and host != (self.headers.get("Host") or ""): return True
+        return (self.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site"
 
     def _body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(n) if n > 0 else b"{}"
+        # Refuse an oversized body from its Content-Length, before reading a single byte of it.
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower(): raise Err(411, "length required")
+        try: n = int(self.headers.get("Content-Length") or 0)
+        except ValueError: raise Err(400, "invalid Content-Length")
+        if n < 0: raise Err(400, "invalid Content-Length")
         if n > MAX_BODY: raise Err(413, "body too large")
+        raw = self.rfile.read(n) if n > 0 else b"{}"
         try: b = json.loads(raw)
         except ValueError: raise Err(400, "invalid JSON")
         if not isinstance(b, dict): raise Err(400, "JSON object expected")
@@ -107,8 +154,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", "image/x-icon"); self.send_header("Content-Length", str(len(ico))); self.send_header("Cache-Control", "max-age=86400"); self.end_headers(); self.wfile.write(ico)
             return
         if method == "GET" and p in ("/", "/index.html"):
+            given = (qs.get("token") or [""])[0]
+            if given:
+                # One-time bootstrap: swap the token in the URL for a cookie and redirect to a clean URL.
+                if config.TOKEN and not hmac.compare_digest(given.encode(), config.TOKEN.encode()): raise Err(401, "unauthorized")
+                secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+                return self._send(302, b"", "text/plain; charset=utf-8",
+                                  {"Location": "/", "Set-Cookie": f"{COOKIE}={config.TOKEN}; Path=/; HttpOnly; SameSite=Lax{secure}"})
             return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
         if not p.startswith("/api/"): raise Err(404, "not found")
+        if not rate_ok(self.client_address[0], method): raise Err(429, "too many requests: slow down and try again in a minute")
         if not self._auth(qs): raise Err(401, "unauthorized")
         if method == "GET":
             if p == "/api/health": return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
@@ -204,6 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         events.subscribe(push)
         try:
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Frame-Options", "DENY"); self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
             for ev in events.recent()[-50:]: self.wfile.write(f"data: {json.dumps(ev, default=str)}\n\n".encode())
             self.wfile.write(b'data: {"type": "replay_done"}\n\n'); self.wfile.flush()
@@ -215,8 +271,10 @@ class Handler(BaseHTTPRequestHandler):
         finally: events.unsubscribe(push)
 
     def _handle(self, method):
-        try: self._route(method)
-        except Err as e: self._send(e.code, {"error": e.msg})
+        try:
+            if self._cross_origin(): raise Err(403, "cross-origin request refused")
+            self._route(method)
+        except Err as e: self._send(e.code, {"error": e.msg}, headers={"Retry-After": "60"} if e.code == 429 else None)
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
             try: self._send(500, {"error": f"{type(e).__name__}: {e}"})
@@ -225,14 +283,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self): self._handle("GET")
     def do_POST(self): self._handle("POST")
     def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.end_headers()
+        # No CORS headers on purpose: this API is same-origin only, so a foreign page cannot preflight it.
+        self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
 
 def make_server(host=None, port=None):
     global _sem
+    reset_rate()                      # a fresh server starts with a clean request budget
     _sem = threading.BoundedSemaphore(config.MAX_PARALLEL_GOALS)
     seed.seed()
     return ThreadingHTTPServer((host or config.HOST, config.PORT if port is None else port), Handler)
