@@ -22,6 +22,7 @@ class RunResult:
     input_tokens: int
     output_tokens: int
     goal_id: str | None = None
+    error: str | None = None          # the real reason a run failed, so callers can show it instead of guessing
 
 def _text(blocks): return "\n".join(b.text for b in blocks if b.type == "text").strip()
 
@@ -76,7 +77,7 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
         last_text = last_text or f"Run failed: {err}"
     db.log_run(run_id, emp["id"], task_id, ctx.goal_id, steps, in_tok, out_tok, status, err)
     if announce: events.emit("agent_state", agent_id=emp["id"], name=emp["name"], state="idle", run_status=status)
-    return RunResult(last_text, status, steps, in_tok, out_tok, ctx.goal_id)
+    return RunResult(last_text, status, steps, in_tok, out_tok, ctx.goal_id, err)
 
 def chat(emp_id, text, llm) -> RunResult:
     emp = db.get_employee(emp_id)

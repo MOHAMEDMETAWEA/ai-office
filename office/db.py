@@ -149,6 +149,27 @@ def add_eval(task_id, score, details): x("INSERT INTO evals(task_id,score,detail
 def eval_summary(): return q1("SELECT COUNT(*) n, COALESCE(AVG(score),0) avg FROM evals")
 
 
+def delete_task(tid):
+    with conn() as c:
+        c.execute("DELETE FROM audit_log WHERE run_id IN (SELECT id FROM runs WHERE task_id=?)", (tid,))
+        c.execute("DELETE FROM runs WHERE task_id=?", (tid,))
+        c.execute("DELETE FROM evals WHERE task_id=?", (tid,))
+        c.execute("DELETE FROM tasks WHERE id=?", (tid,))
+
+def delete_goal(gid):
+    """Remove a goal with its tasks, runs, audit rows and evals. Employees, skills and company are untouched."""
+    for t in q("SELECT id FROM tasks WHERE goal_id=?", (gid,)): delete_task(t["id"])
+    with conn() as c:
+        c.execute("DELETE FROM audit_log WHERE run_id IN (SELECT id FROM runs WHERE goal_id=?)", (gid,))
+        c.execute("DELETE FROM runs WHERE goal_id=?", (gid,))
+        c.execute("DELETE FROM goals WHERE id=?", (gid,))
+
+def reset_work():
+    """Clear all work (goals, tasks, runs, reports, approvals, chats, meetings). Keeps the team, skills and company."""
+    with conn() as c:
+        for table in ("audit_log", "evals", "runs", "tasks", "goals", "approvals", "messages", "meetings"):
+            c.execute(f"DELETE FROM {table}")
+
 def search_work(query, n=20):
     """Case-insensitive substring search over task titles/outputs and goal reports."""
     like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"

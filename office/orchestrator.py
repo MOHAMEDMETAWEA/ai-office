@@ -80,14 +80,20 @@ def run_goal(goal_text, llm, goal_id=None):
     if not gm: raise RuntimeError("No General Manager found. Run seed first.")
     events.emit("goal_created", goal_id=goal_id, text=goal_text)
     try:
-        run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
+        plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
     except Exception as e:
         db.update_goal(goal_id, "failed", f"Planning failed: {e}")
         events.emit("report", goal_id=goal_id, text=f"Planning failed: {e}", agent_id=gm["id"])
         return db.get_goal(goal_id)
+    if plan.status != "ok":
+        # The model call itself failed (bad key, quota, network). Say so: "created no tasks" would be a lie.
+        msg = f"Planning failed: {plan.error or plan.text or plan.status}"
+        db.update_goal(goal_id, "failed", msg)
+        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
     if not db.list_tasks(goal_id):
-        db.update_goal(goal_id, "failed", "General Manager created no tasks.")
-        events.emit("report", goal_id=goal_id, text="General Manager created no tasks.", agent_id=gm["id"]); return db.get_goal(goal_id)
+        msg = "The General Manager read the goal but created no tasks." + (f" Model error: {plan.error}" if plan.error else "")
+        db.update_goal(goal_id, "failed", msg)
+        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
     return execute_goal(goal_id, llm)
 
 

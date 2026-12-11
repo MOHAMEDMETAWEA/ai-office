@@ -277,10 +277,14 @@ def _gm_report(p):
     topic = _topic(p)
     done = sum(1 for r in rows if r[2] == "done")
     lines = "\n".join(f"- **{n}**: {t} ({st})" for n, t, st in rows) or "- (no tasks)"
+    # Describe the work that was actually asked for, not a fixed coffee-campaign script.
+    titles = [r[1] for r in rows]
+    results = "\n".join(f"- {t}: {n}" for n, t in ((r[0], r[1]) for r in rows)) or "- (nothing yet)"
     return (f"# CEO report\n\n**Goal:** {topic}\n\n**Status:** {done}/{len(rows)} tasks completed.\n\n## Delivered\n{lines}\n\n"
-            "## Key results\n- Research, messaging, product scope and video plan are ready to review.\n"
-            "- Open any task card to read the full deliverable.\n\n## Decisions needed from you\n"
-            "1. Approve the recommended headline.\n2. Confirm the budget for the first test.\n\n_Mock report generated offline._")
+            f"## What came back\n{results}\n\n## Decisions needed from you\n"
+            "1. Read the deliverables and say what to change; open any card to revise it.\n"
+            "2. Confirm anything that needs your approval before it leaves the office.\n\n"
+            f"_Mock report generated offline for {len(titles)} task(s). No live model was called._")
 
 def _research(t, title):
     return (f"# {title}\n\n**Topic:** {t}\n\n## Key findings\n1. Demand is growing and buyers compare at least three options before choosing. (illustrative)\n"

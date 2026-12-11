@@ -205,7 +205,17 @@ class Handler(BaseHTTPRequestHandler):
                                          "body": body, "files": skills.list_files(m[1])})
             if p == "/api/approvals": return self._send(200, db.list_approvals())
             raise Err(404, "not found")
+        if method == "DELETE":
+            if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
+                if not db.get_goal(m[1]): raise Err(404, "goal not found")
+                db.delete_goal(m[1]); return self._send(200, {"deleted": m[1]})
+            if m := re.fullmatch(r"/api/tasks/([\w-]+)", p):
+                if not db.get_task(m[1]): raise Err(404, "task not found")
+                db.delete_task(m[1]); return self._send(200, {"deleted": m[1]})
+            raise Err(404, "not found")
         b = self._body()
+        if p == "/api/reset":
+            db.reset_work(); events.emit("reset", at=time.time()); return self._send(200, {"ok": True})
         if p == "/api/goals":
             text = need(b, "text", 2000); gid = db.create_goal(text)
             spawn(orchestrator.run_goal, text, get_llm(), gid); return self._send(202, {"goal_id": gid})
@@ -282,6 +292,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self): self._handle("GET")
     def do_POST(self): self._handle("POST")
+    def do_DELETE(self): self._handle("DELETE")
     def do_OPTIONS(self):
         # No CORS headers on purpose: this API is same-origin only, so a foreign page cannot preflight it.
         self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
