@@ -308,7 +308,10 @@ class Handler(BaseHTTPRequestHandler):
                 if (self.headers.get("X-CSRF") or "") != csrf_for(tok, config.TOKEN or "office"):
                     raise Err(403, "missing or wrong CSRF token")
         if method == "GET":
-            if p == "/api/health": return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
+            if p == "/api/health":
+                if DB_DOWN: return self._send(503, {"ok": False, "database": DB_DOWN,
+                                                    "note": "the database is unreachable; the service is up and will answer as soon as it is fixed"})
+                return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics": return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS)})
             if p == "/api/events":
@@ -520,6 +523,9 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method):
         try:
             if self._cross_origin(): raise Err(403, "cross-origin request refused")
+            if DB_DOWN and not self.path.startswith("/api/health"):
+                raise Err(503, "the database is unreachable, so nothing can be read or written yet. This is a "
+                               "configuration problem on our side, not a problem with your work.")
             with self._workspace():
                 self._route(method)
         except Err as e:
@@ -553,13 +559,21 @@ def _demo_reset_loop():
         time.sleep(300)
 
 
+DB_DOWN = ""          # set when the database cannot be reached at startup; the process still serves
+
 def make_server(host=None, port=None):
-    global _sem
+    global _sem, DB_DOWN
     reset_rate()                      # a fresh server starts with a clean request budget
     _sem = threading.BoundedSemaphore(config.MAX_PARALLEL_GOALS)
-    seed.seed()
-    if config.ACCOUNTS:
-        tenancy.ensure_tenant(tenancy.DEMO_TENANT, seed.seed)
+    try:
+        seed.seed()
+        if config.ACCOUNTS: tenancy.ensure_tenant(tenancy.DEMO_TENANT, seed.seed)
+    except Exception as e:
+        # A wrong connection string must not take the service down: a process that is up and says what is
+        # wrong can be fixed by setting one variable, and a crash loop cannot be read at all.
+        DB_DOWN = f"{type(e).__name__}: {e}"
+        print(f"ERROR: the database is unreachable ({DB_DOWN}). Serving 503 until it is fixed.", flush=True)
+    if config.ACCOUNTS and not DB_DOWN:
         threading.Thread(target=_demo_reset_loop, daemon=True).start()
     return ThreadingHTTPServer((host or config.HOST, config.PORT if port is None else port), Handler)
 
@@ -568,7 +582,7 @@ def main():
     if config.LLM_PROVIDER == "mock" and "MOCK_DELAY" not in os.environ: config.MOCK_DELAY = 0.6   # watchable demo pace
     if config.LLM_PROVIDER != "mock" and not config.api_key():
         print("WARNING: no API key set for provider '%s'. Runs will fail; use LLM_PROVIDER=mock for an offline demo." % config.LLM_PROVIDER)
-    scheduler.Scheduler(get_llm).start()
+    if not DB_DOWN: scheduler.Scheduler(get_llm).start()
     port = srv.server_address[1]
     print(f"\n  🏢 AI Office running at http://{config.HOST}:{port}")
     print(f"  Provider: {config.LLM_PROVIDER}  |  Model: {config.LLM_MODEL}  |  Auth: {'on' if config.TOKEN else 'off'}")
