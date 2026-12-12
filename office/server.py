@@ -1,9 +1,9 @@
 """HTTP + SSE server (stdlib only). Run: python -m office.server"""
-import collections, hmac, io, json, os, queue, re, threading, time, zipfile
+import collections, contextlib, hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import agents, approvals, catalog, company, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills
+from . import agents, approvals, catalog, company, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills, tenancy
 from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -33,21 +33,58 @@ def rate_ok(ip, method):
 def reset_rate():
     with _RATE_LOCK: _RATE.clear()
 
-def spawn(fn, *a):
+_accounts = None
+_AUTH_TRIES = {}            # ip -> [timestamps] for sign-in and recovery. In memory: gone on restart, per instance.
+AUTH_WINDOW, AUTH_MAX = 300, 10
+
+def accounts():
+    global _accounts
+    if _accounts is None:
+        from .accounts import Accounts
+        _accounts = Accounts(config.ACCOUNTS_DB)
+    return _accounts
+
+def auth_throttled(ip):
+    now = time.time()
+    with _RATE_LOCK:
+        tries = [t for t in _AUTH_TRIES.get(ip, []) if now - t < AUTH_WINDOW]
+        _AUTH_TRIES[ip] = tries
+        if len(tries) >= AUTH_MAX: return True
+        tries.append(now)
+    return False
+
+def csrf_for(session_token, secret):
+    """Stateless CSRF token bound to the session, so a cross-site form cannot replay a cookie."""
+    return hmac.new(secret.encode(), (session_token or "").encode(), "sha256").hexdigest()[:32]
+
+_slots = {}          # goal id -> "queued" | "running", so the UI can say which instead of "planning" forever
+
+def spawn(fn, *a, key=None):
     def run():
+        if key: _slots[key] = "queued"
         with _sem:
+            if key: _slots[key] = "running"
             try: fn(*a)
             except Exception as e: events.emit("error", message=f"{type(e).__name__}: {e}")
+            finally:
+                if key: _slots.pop(key, None)
     threading.Thread(target=run, daemon=True).start()
 
 def state():
     emps = db.list_employees()
     scores = {r["task_id"]: r["score"] for r in db.q("SELECT task_id, score FROM evals ORDER BY id")}
-    tasks = [{**t, "score": scores.get(t["id"])} for t in db.list_tasks(limit=60)]
+    tasks = []
+    for t in db.list_tasks(limit=60):
+        out = t.pop("output", None) or ""
+        t["preview"] = re.sub(r"\s+", " ", out)[:240]      # the card only needs a preview; the modal fetches the full text
+        t["score"] = scores.get(t["id"])
+        tasks.append(t)
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
-            "approvals": db.list_approvals("pending"), "schedules": db.list_schedules(), "metrics": evals.metrics(),
-            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock"},
-            "can_delete": bool(config.ADMIN_TOKEN)}
+            "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
+            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN),
+            "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
+                      "running": sum(1 for v in _slots.values() if v == "running")},
+            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock"}}
 
 def task_detail(tid):
     t = db.get_task(tid)
@@ -57,6 +94,7 @@ def task_detail(tid):
     ev = db.q1("SELECT score, details FROM evals WHERE task_id=? ORDER BY id DESC LIMIT 1", (tid,))
     runs = db.q1("SELECT COUNT(*) n, COALESCE(SUM(steps),0) steps, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o FROM runs WHERE task_id=?", (tid,))
     return {**t, "owner_name": owner.get("name"), "owner_role": owner.get("role"), "tool_calls": calls, "eval": ev,
+            "versions": db.list_versions(tid), "cost_usd": evals.cost(runs["i"], runs["o"]),
             "usage": runs, "seconds": round((t["updated_at"] or 0) - (t["created_at"] or 0), 1)}
 
 def export_goal(g):
@@ -133,6 +171,18 @@ class Handler(BaseHTTPRequestHandler):
         if not config.ADMIN_TOKEN or not given: return False
         return hmac.compare_digest(given.encode(), config.ADMIN_TOKEN.encode())
 
+    def _cookie(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name: return v.strip()
+        return ""
+
+    def _session_cookies(self, token):
+        secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+        csrf = csrf_for(token, config.TOKEN or "office")
+        return (f"{config.SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600{secure}, "
+                f"{config.CSRF_COOKIE}={csrf}; Path=/; SameSite=Lax; Max-Age=1209600{secure}")
+
     def _cross_origin(self):
         """A browser page on another site must not be able to drive this API, cookie or not."""
         origin = (self.headers.get("Origin") or "").strip()
@@ -160,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
             ico = b'\x00\x00\x01\x00\x01\x00\x10\x10\x00\x00\x01\x00 \x00h\x04\x00\x00\x16\x00\x00\x00'
             self.send_response(200); self.send_header("Content-Type", "image/x-icon"); self.send_header("Content-Length", str(len(ico))); self.send_header("Cache-Control", "max-age=86400"); self.end_headers(); self.wfile.write(ico)
             return
+        if method == "GET" and p == "/verified":
+            return self._send(200, (WEB / "verified.html").read_bytes(), "text/html; charset=utf-8")
         if method == "GET" and p in ("/", "/index.html"):
             given = (qs.get("token") or [""])[0]
             if given:
@@ -172,6 +224,11 @@ class Handler(BaseHTTPRequestHandler):
         if not p.startswith("/api/"): raise Err(404, "not found")
         if not rate_ok(self.client_address[0], method): raise Err(429, "too many requests: slow down and try again in a minute")
         if not self._auth(qs): raise Err(401, "unauthorized")
+        if method in ("POST", "DELETE") and config.ACCOUNTS:
+            tok = self._cookie(config.SESSION_COOKIE)
+            if tok and accounts().session_user(tok):
+                if (self.headers.get("X-CSRF") or "") != csrf_for(tok, config.TOKEN or "office"):
+                    raise Err(403, "missing or wrong CSRF token")
         if method == "GET":
             if p == "/api/health": return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
@@ -202,6 +259,29 @@ class Handler(BaseHTTPRequestHandler):
                 mt = db.get_meeting(m[1])
                 if not mt: raise Err(404, "meeting not found")
                 return self._send(200, mt)
+            if p == "/api/me":
+                if not config.ACCOUNTS: raise Err(404, "accounts are off")
+                u = accounts().session_user(self._cookie(config.SESSION_COOKIE))
+                if not u: raise Err(401, "not signed in")
+                m = tenancy.Memberships()
+                return self._send(200, {"user": u, "csrf": csrf_for(self._cookie(config.SESSION_COOKIE), config.TOKEN or "office"),
+                                        "workspace": tenancy.active(), "role": m.role(u["id"], tenancy.active()),
+                                        "workspaces": tenancy.workspaces_for(u["id"])})
+            if p == "/api/audit": return self._send(200, {"rows": db.audit_rows(int((qs.get("limit") or ["500"])[0]))})
+            if p == "/api/audit.csv":
+                import csv as _csv
+                buf = io.StringIO(); w = _csv.writer(buf)
+                w.writerow(["time", "employee", "role", "tool", "arguments", "result", "goal", "task"])
+                for r in db.audit_rows(10000):
+                    w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["ts"])), r["name"] or r["employee_id"],
+                                r["role"] or "", r["tool"], r["args"], r["result_preview"], r["goal_id"] or "", r["task_id"] or ""])
+                return self._send(200, buf.getvalue().encode(), "text/csv; charset=utf-8",
+                                  {"Content-Disposition": 'attachment; filename="ai-office-audit.csv"'})
+            if m := re.fullmatch(r"/api/invites/([\w-]+)", p):
+                if not config.ACCOUNTS: raise Err(404, "accounts are off")
+                info = tenancy.Memberships().invite_info(m[1])
+                if not info: raise Err(404, "that invite is not valid any more")
+                return self._send(200, {"tenant_id": info["tenant_id"], "role": info["role"], "name": tenancy.company_name(info["tenant_id"])})
             if p == "/api/company": return self._send(200, company.get())
             if p == "/api/catalog": return self._send(200, catalog.listing())
             if p == "/api/skills": return self._send(200, skills.catalog())
@@ -222,12 +302,48 @@ class Handler(BaseHTTPRequestHandler):
                 db.delete_task(m[1]); return self._send(200, {"deleted": m[1]})
             raise Err(404, "not found")
         b = self._body()
+        if p in ("/api/signup", "/api/signin"):
+            if not config.ACCOUNTS: raise Err(404, "accounts are off")
+            if auth_throttled(self.client_address[0]): raise Err(429, "too many attempts: wait five minutes")
+            email, password = str(b.get("email", "")), str(b.get("password", ""))
+            try:
+                if p == "/api/signup":
+                    user, code = accounts().create_user(email, password, str(b.get("name", "")))
+                    tenancy.Memberships().add(user["id"], tenancy.ensure_company(user, str(b.get("company", ""))), "owner")
+                else:
+                    user = accounts().authenticate(email, password)
+                    if not user: raise Err(401, "email or password is wrong")
+                    code = None
+            except ValueError as e: raise Err(400, str(e))
+            token = accounts().new_session(user["id"])
+            return self._send(201 if p == "/api/signup" else 200, {"user": user, "recovery_code": code},
+                              headers={"Set-Cookie": self._session_cookies(token)})
+        if m := re.fullmatch(r"/api/workspaces/([\w-]+)/invites", p):
+            if not config.ACCOUNTS: raise Err(404, "accounts are off")
+            role = tenancy.Memberships().role(tenancy.acting_user(), m[1])
+            if role not in ("owner", "admin"): raise Err(403, "only an owner or admin can invite someone")
+            try:
+                inv = tenancy.Memberships().invite(m[1], str(b.get("email", ""))[:200],
+                                                   str(b.get("role", "member")), created_by=tenancy.acting_user())
+            except ValueError as e: raise Err(400, str(e))
+            return self._send(201, {**inv, "url": f"/verified?invite={inv['token']}"})
+        if m := re.fullmatch(r"/api/invites/([\w-]+)/accept", p):
+            if not config.ACCOUNTS: raise Err(404, "accounts are off")
+            me = accounts().session_user(self._cookie(config.SESSION_COOKIE))
+            if not me: raise Err(401, "sign in first")
+            try: joined = tenancy.Memberships().accept(m[1], me["id"], me.get("email", ""))
+            except ValueError as e: raise Err(409, str(e))
+            return self._send(200, {"joined": joined})
+        if p == "/api/signout":
+            tok = self._cookie(config.SESSION_COOKIE)
+            if tok: accounts().revoke(tok)
+            return self._send(200, {"ok": True}, headers={"Set-Cookie": f"{config.SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
         if p == "/api/reset":
             if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
             db.reset_work(); events.emit("reset", at=time.time()); return self._send(200, {"ok": True})
         if p == "/api/goals":
             text = need(b, "text", 2000); gid = db.create_goal(text)
-            spawn(orchestrator.run_goal, text, get_llm(), gid); return self._send(202, {"goal_id": gid})
+            spawn(orchestrator.run_goal, text, get_llm(), gid, key=gid); return self._send(202, {"goal_id": gid})
         if p == "/api/skills":
             name, desc, body = need(b, "name", 41), need(b, "description", 200), need(b, "body", 20000)
             try: skills.write_skill(name, desc, body)
@@ -263,6 +379,10 @@ class Handler(BaseHTTPRequestHandler):
             fb = need(b, "feedback", 1500) if m[2] == "revise" else ""
             spawn(orchestrator.revise_task, m[1], get_llm(), fb); return self._send(202, {"started": True})
         if m := re.fullmatch(r"/api/approvals/([\w-]+)/(approve|reject)", p):
+            if config.ACCOUNTS:
+                a0 = db.get_approval(m[1])
+                if a0 and not tenancy.Memberships().can_approve(tenancy.acting_user(), tenancy.active(), a0.get("requested_by_user")):
+                    raise Err(403, "your role in this workspace cannot approve that request")
             try: a = approvals.approve(m[1]) if m[2] == "approve" else approvals.reject(m[1], str(b.get("reason", ""))[:300])
             except ValueError as e: raise Err(409, str(e))
             return self._send(200, a)
@@ -289,10 +409,26 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError): pass
         finally: events.unsubscribe(push)
 
+    @contextlib.contextmanager
+    def _workspace(self):
+        """Who is acting, and which company's data this request touches. One place, so no route can forget."""
+        if not config.ACCOUNTS:
+            with tenancy.scoped(None, None): yield
+            return
+        tok = self._cookie(config.SESSION_COOKIE)
+        u = accounts().session_user(tok) if tok else None
+        requested = (self.headers.get("X-Office-Tenant") or "").strip()
+        if not requested:
+            requested = (parse_qs(urlparse(self.path).query).get("tenant") or [""])[0]
+        try: tenant = tenancy.resolve(u["id"] if u else None, requested)
+        except PermissionError as e: raise Err(403, str(e))
+        with tenancy.scoped(tenant, u["id"] if u else None): yield
+
     def _handle(self, method):
         try:
             if self._cross_origin(): raise Err(403, "cross-origin request refused")
-            self._route(method)
+            with self._workspace():
+                self._route(method)
         except Err as e: self._send(e.code, {"error": e.msg}, headers={"Retry-After": "60"} if e.code == 429 else None)
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
@@ -306,11 +442,22 @@ class Handler(BaseHTTPRequestHandler):
         # No CORS headers on purpose: this API is same-origin only, so a foreign page cannot preflight it.
         self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
 
+def _demo_reset_loop():
+    """The open demo tidies itself up on a schedule, so a visitor never inherits someone else's mess."""
+    while True:
+        try: tenancy.demo_reset_if_due()
+        except Exception: pass
+        time.sleep(300)
+
+
 def make_server(host=None, port=None):
     global _sem
     reset_rate()                      # a fresh server starts with a clean request budget
     _sem = threading.BoundedSemaphore(config.MAX_PARALLEL_GOALS)
     seed.seed()
+    if config.ACCOUNTS:
+        tenancy.ensure_tenant(tenancy.DEMO_TENANT, seed.seed)
+        threading.Thread(target=_demo_reset_loop, daemon=True).start()
     return ThreadingHTTPServer((host or config.HOST, config.PORT if port is None else port), Handler)
 
 def main():
