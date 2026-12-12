@@ -3,6 +3,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from office import config, events, seed
 
 def fresh():
+    from office import server as _srv          # tests are not visitors: clear the limiter and lift its limits
+    _srv.reset_goal_rate()
+    config.GOALS_PER_HOUR_ANON, config.GOALS_ANON_DAILY, config.GOALS_PER_HOUR_USER = 10000, 10000, 10000
     d = tempfile.mkdtemp()
     config.DB_PATH, config.DATA_DIR, config.SKILLS_DIR = f"{d}/o.db", f"{d}/data", f"{d}/skills"
     config.LLM_PROVIDER, config.TOKEN = "mock", ""
