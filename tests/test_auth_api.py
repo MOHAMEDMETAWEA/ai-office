@@ -166,6 +166,44 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/me", headers={"Cookie": f"office_session={s1}"})[0].status, 200,
                          "the session that changed the password stays signed in")
 
+    def _owner(self, email):
+        r, _ = self.call("POST", "/api/signup", {"email": email, "password": "a long password"})
+        tok = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        me = self.call("GET", "/api/me", headers={"Cookie": f"office_session={tok}"})[1]
+        return dict({"Cookie": f"office_session={tok}"}, **{"X-CSRF": me["csrf"]}), me
+
+    def _state(self, h):
+        return self.call("GET", "/api/state", headers=h)[1]
+
+    def test_the_two_axes_are_independent(self):
+        """Clear the work and keep the team, or clear the team and keep the work. Each on its own."""
+        h, _ = self._owner("axes@example.com")
+        self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}, h)
+        people = len(self._state(h)["employees"])
+        self.assertGreater(people, 0)
+        r, b = self.call("POST", "/api/reset", {"data": True, "employees": False}, h)
+        self.assertEqual(r.status, 200); self.assertEqual(self._state(h)["goals"], [])
+        self.assertEqual(len(self._state(h)["employees"]), people, "clearing the work must keep the team")
+        r, b = self.call("POST", "/api/reset", {"employees": True, "data": False}, h)
+        self.assertEqual(r.status, 200); self.assertEqual(len(self._state(h)["employees"]), 0)
+        self.assertEqual(self.call("POST", "/api/reset", {}, h)[0].status, 400, "say what to clear")
+
+    def test_a_reset_reaches_only_your_own_company(self):
+        ha, _ = self._owner("mine@example.com")
+        hb, _ = self._owner("theirs@example.com")
+        self.call("POST", "/api/goals", {"text": "Launch a tea brand"}, ha)
+        self.call("POST", "/api/goals", {"text": "Launch a juice brand"}, hb)
+        self.assertEqual(self.call("POST", "/api/reset", {"data": True}, hb)[0].status, 200)
+        self.assertEqual(self._state(hb)["goals"], [])
+        self.assertTrue(self._state(ha)["goals"], "another company's reset must not touch mine")
+
+    def test_deleting_the_workspace_needs_the_id_typed_back(self):
+        h, me = self._owner("bye@example.com")
+        self.assertEqual(self.call("DELETE", "/api/company", {"confirm": "nope"}, h)[0].status, 400)
+        r, b = self.call("DELETE", "/api/company", {"confirm": me["workspace"]}, h)
+        self.assertEqual(r.status, 200); self.assertEqual(b["deleted"], me["workspace"])
+        self.assertNotIn(me["workspace"], [w["tenant_id"] for w in self.call("GET", "/api/me", headers=h)[1].get("workspaces", [])])
+
     def test_accounts_off_means_the_demo_is_unchanged(self):
         config.ACCOUNTS = False
         self.assertEqual(self.call("POST", "/api/signup", {"email": "g@example.com", "password": "a long password"})[0].status, 404)
