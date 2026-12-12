@@ -56,3 +56,19 @@ class TheDialectLivesInOnePlace(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+class TheAddressIsResolvedToIPv4(unittest.TestCase):
+    """A host with no IPv6 route must not read as a bad password: the address is resolved here, and the
+    hostname still does TLS."""
+
+    def test_a_hostname_is_resolved_to_an_address(self):
+        from office import db
+        kw = db._pg_addr("postgresql://u:p@example.invalid:5432/db")
+        self.assertEqual(kw, {}, "an unresolvable host should hand libpq nothing rather than a wrong address")
+
+    def test_a_resolvable_host_gets_an_ipv4_address(self):
+        from office import db
+        kw = db._pg_addr("postgresql://u:p@localhost:5432/db")
+        self.assertIn("hostaddr", kw)
+        self.assertRegex(kw["hostaddr"], r"^\d+\.\d+\.\d+\.\d+$")
