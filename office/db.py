@@ -1,4 +1,4 @@
-import json, sqlite3, time, uuid
+import json, socket, sqlite3, time, uuid
 from contextlib import contextmanager
 from . import config, sql, tenancy
 
@@ -25,13 +25,26 @@ CREATE TABLE IF NOT EXISTS evals(id @PK@, task_id TEXT, score REAL, details TEXT
 """
 JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
 
+def _pg_addr(url):
+    """Some hosts resolve the database's name to IPv6 first and have no IPv6 route, which reads as
+    "connection is bad" and looks like a wrong password. Resolve to IPv4 ourselves and hand libpq the
+    address; it still uses the hostname for TLS, so verification is unchanged."""
+    from urllib.parse import urlparse
+    try:
+        host = urlparse(url or "").hostname
+        if not host: return {}
+        v4 = socket.getaddrinfo(host, 5432, socket.AF_INET)
+        return {"hostaddr": v4[0][4][0]} if v4 else {}
+    except Exception:
+        return {}
+
 @contextmanager
 def _postgres():
     """A Postgres connection, opened only when a connection string is configured, so a SQLite deployment
     never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects."""
     import psycopg                                  # imported here on purpose: not a dependency of the SQLite path
     from psycopg.rows import dict_row
-    with psycopg.connect(config.DATABASE_URL, row_factory=dict_row) as c:
+    with psycopg.connect(config.DATABASE_URL, row_factory=dict_row, **_pg_addr(config.DATABASE_URL)) as c:
         try:
             yield c
             c.commit()
