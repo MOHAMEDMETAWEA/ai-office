@@ -21,10 +21,10 @@ def _f(k, d): return float(os.getenv(k, d))
 DB_PATH = os.getenv("OFFICE_DB", "office.db")
 DATA_DIR = os.getenv("OFFICE_DATA", "data")
 SKILLS_DIR = os.getenv("OFFICE_SKILLS", "skills")
-TENANTS_DIR = os.getenv("OFFICE_TENANTS", "tenants")   # one SQLite file per company
+TENANTS_DIR = os.getenv("OFFICE_TENANTS") or os.path.join(DATA_DIR, "tenants")   # one SQLite file per company; must be writable
 TENANT_BACKEND = os.getenv("TENANT_BACKEND", "sqlite")
 ACCOUNTS = os.getenv("OFFICE_ACCOUNTS", "0") == "1"      # off by default: the public demo stays open
-ACCOUNTS_DB = os.getenv("OFFICE_ACCOUNTS_DB", "accounts.db")
+ACCOUNTS_DB = os.getenv("OFFICE_ACCOUNTS_DB") or os.path.join(os.path.dirname(DB_PATH) or ".", "accounts.db")
 DEMO_RESET_HOURS = _f("DEMO_RESET_HOURS", 6)   # the open demo clears its work on this cadence; 0 disables
 SESSION_COOKIE = "office_session"
 CSRF_COOKIE = "office_csrf"  # sqlite today; a hosted database later, same interface
