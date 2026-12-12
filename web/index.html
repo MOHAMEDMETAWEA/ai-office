@@ -430,7 +430,9 @@ function layoutBubbles(bs,obs,W_,H_){const placed=[];
 function drawBubbles(now){if(!BQ.length)return;const seen=new Set(),uq=BQ.filter(b=>!seen.has(b.a.id)&&seen.add(b.a.id));BQ.length=0;BQ.push(...uq);const avs=Object.values(AV),obs=[];
  avs.forEach(a=>{if(a.lr)obs.push({a,k:'lbl',r:a.lr});if(a.bx!=null){const hw=k*.5;obs.push({a,k:'av',r:[a.bx-hw,a.hY-k*.25,a.bx+hw,a.by+4]})}});
  const cr=cv.getBoundingClientRect();['#zoom','#legend'].forEach(q=>{const e=document.querySelector(q);if(!e)return;const b=e.getBoundingClientRect();if(b.width)obs.push({a:null,r:[b.left-cr.left,b.top-cr.top,b.right-cr.left,b.bottom-cr.top]})});
- const pl=layoutBubbles(BQ,obs,cw,ch);window.__bubbles=pl.map(p=>({id:p.b.a.id,r:p.r}));
+ // Lay out against the canvas as it is right now, not the size captured at the last resize: a bubble
+ // placed against a stale width renders outside the box for a frame after the window changes.
+ const W_=cv.clientWidth||cw,H_=cv.clientHeight||ch;const pl=layoutBubbles(BQ,obs,W_,H_);window.__bubbles=pl.map(p=>({id:p.b.a.id,r:p.r}));
  pl.forEach(({b,r})=>{const [x,y,x2,y2]=r,fs=b.fs;ctx.font=`${fs}px system-ui`;ctx.textAlign='center';ctx.lineWidth=1;
   const tx=Math.max(x+8,Math.min(x2-8,b.ax)),ty=y2,sy=b.ay;
   ctx.strokeStyle='rgba(0,0,0,.45)';ctx.fillStyle='#fff';
