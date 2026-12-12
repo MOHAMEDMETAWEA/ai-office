@@ -88,7 +88,8 @@ def state():
             "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN),
             "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
                       "running": sum(1 for v in _slots.values() if v == "running")},
-            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock"}}
+            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock",
+                     "model": __import__("office.llm", fromlist=["serving_model"]).serving_model()}}
 
 def task_detail(tid):
     t = db.get_task(tid)
