@@ -137,7 +137,7 @@ kbd{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid
 <header><div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-6h6v6"/></svg></div><h1>AI Office<small id="sub">Your team of AI employees</small></h1><span class="sp"></span><span id="score" class="chip" title="Office level: 10 points per finished task plus quality bonus (computed from real stats)" style="display:none"></span><span id="modebadge" class="chip" style="display:none"></span><span id="quota" class="mut" style="display:none;font-size:12px"></span><span id="connlabel" class="mut" style="font-size:12px">connecting...</span><span id="conn" class="dot" title="live connection"></span><button id="help" class="sm" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button><button id="theme" class="sm" aria-label="Toggle theme" title="Theme (T)">◐</button><button id="lang" class="sm" aria-label="Language" title="العربية / English">عربي</button><button id="view" class="sm">Floor plan</button></header>
 <div class="app">
 <nav id="tabs"></nav>
-<div class="left"><div id="box"><canvas id="cv" role="img" aria-label="Isometric view of the AI office: employees at desks, working or idle"></canvas><div id="legend"><span><i class="w"></i><b id="nwork">0</b> working</span><span><i></i><b id="nidle">0</b> idle</span></div><div id="atoast" aria-live="polite"></div><div id="zoom"><button data-z="+" aria-label="Zoom in">＋</button><button data-z="-" aria-label="Zoom out">－</button><button data-z="r" aria-label="Reset view">⟲</button></div></div><div id="ticker" aria-live="polite"></div></div>
+<div class="left"><div id="box"><canvas id="cv" role="img" aria-label="Isometric view of the AI office: employees at desks, working or idle"></canvas><div id="legend"><span><i class="w"></i><b id="nwork">0</b> working</span><span><i></i><b id="nidle">0</b> idle</span></div><div id="speaking" aria-live="polite" style="display:none;position:absolute;right:12px;top:12px;background:var(--card,#151b26);color:var(--fg,#e8edf5);border:1px solid var(--bd,#2a3242);border-radius:999px;padding:3px 10px;font-size:12px"></div><div id="atoast" aria-live="polite"></div><div id="zoom"><button data-z="+" aria-label="Zoom in">＋</button><button data-z="-" aria-label="Zoom out">－</button><button data-z="r" aria-label="Reset view">⟲</button></div></div><div id="ticker" aria-live="polite"></div></div>
 <div class="side">
 <section id="p-goal"><h2>Give the General Manager a goal</h2>
 <div class="row"><input id="goal" placeholder="e.g. Launch a coffee brand campaign" maxlength="2000"><div class="mut" id="gcount" style="font-size:11.5px;text-align:right;flex-basis:100%">0/2000</div><button class="p" id="run">Run goal</button></div>
@@ -427,12 +427,18 @@ function layoutBubbles(bs,obs,W_,H_){const placed=[];
     let hard=0,soft=0;for(const o of obs)if(rectHit(r,o.r,3))hard++;const tp=tailPts(b,r);for(const q of placed){if(rectHit(r,q.r,4))hard++;if(q.tp.some(t=>ptIn(t,r,2)))soft++;if(tp.some(t=>ptIn(t,q.r,2)))soft++}
     const c=hard*1e6+soft*200+Math.hypot(x-ix,y-iy)+(y>b.ay?30:0);if(c<bc){bc=c;best=r}}}}
   placed.push({b,r:best,tp:tailPts(b,best)})});return placed}
-function drawBubbles(now){if(!BQ.length)return;const seen=new Set(),uq=BQ.filter(b=>!seen.has(b.a.id)&&seen.add(b.a.id));BQ.length=0;BQ.push(...uq);const avs=Object.values(AV),obs=[];
+function drawBubbles(now){const seen=new Set(),uq=BQ.filter(b=>!seen.has(b.a.id)&&seen.add(b.a.id));BQ.length=0;BQ.push(...uq);
+ /* Three bubbles is what fits over the floor without covering the people they belong to, so that is what
+    the office shows: the three most recent speakers, and a count of the rest. Nine boxes on top of nine
+    avatars reads as a pile, not as a conversation. */
+ const MAXB=3,all=BQ.slice().sort((p,q)=>(q.a.bt||0)-(p.a.bt||0)),show=all.slice(0,MAXB),hidden=all.length-show.length;
+ const chip=$('#speaking');if(chip){chip.textContent=hidden?all.length+' speaking':'';chip.style.display=hidden?'block':'none'}
+ if(!show.length)return;const avs=Object.values(AV),obs=[];
  avs.forEach(a=>{if(a.lr)obs.push({a,k:'lbl',r:a.lr});if(a.bx!=null){const hw=k*.5;obs.push({a,k:'av',r:[a.bx-hw,a.hY-k*.25,a.bx+hw,a.by+4]})}});
  const cr=cv.getBoundingClientRect();['#zoom','#legend'].forEach(q=>{const e=document.querySelector(q);if(!e)return;const b=e.getBoundingClientRect();if(b.width)obs.push({a:null,r:[b.left-cr.left,b.top-cr.top,b.right-cr.left,b.bottom-cr.top]})});
  // Lay out against the canvas as it is right now, not the size captured at the last resize: a bubble
  // placed against a stale width renders outside the box for a frame after the window changes.
- const W_=cv.clientWidth||cw,H_=cv.clientHeight||ch;const pl=layoutBubbles(BQ,obs,W_,H_);window.__bubbles=pl.map(p=>({id:p.b.a.id,r:p.r}));
+ const W_=cv.clientWidth||cw,H_=cv.clientHeight||ch;const pl=layoutBubbles(show,obs,W_,H_);window.__bubbles=pl.map(p=>({id:p.b.a.id,r:p.r}));
  pl.forEach(({b,r})=>{const [x,y,x2,y2]=r,fs=b.fs;ctx.font=`${fs}px system-ui`;ctx.textAlign='center';ctx.lineWidth=1;
   const tx=Math.max(x+8,Math.min(x2-8,b.ax)),ty=y2,sy=b.ay;
   ctx.strokeStyle='rgba(0,0,0,.45)';ctx.fillStyle='#fff';
