@@ -44,7 +44,7 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
     system = build_system(emp)
     specs, allowed = tools.specs_for(emp), set(emp["tools"])
     messages = list(history or []) + [{"role": "user", "content": prompt}]
-    in_tok = out_tok = steps = 0
+    in_tok = out_tok = steps = segments = 0
     last_text, status, err = "", "max_steps", None
     if announce: events.emit("agent_state", agent_id=emp["id"], name=emp["name"], state="working", task_id=task_id)
     try:
@@ -52,7 +52,10 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
             r = llm.complete(system, messages, specs, emp.get("model") or config.LLM_MODEL)
             in_tok += r.input_tokens; out_tok += r.output_tokens
             messages.append({"role": "assistant", "content": r.raw_content})
-            last_text = _text(r.blocks) or last_text
+            _t = _text(r.blocks)
+            if _t:
+                # After a continuation the new text is a continuation of the same deliverable, not a replacement.
+                last_text = (last_text + "\n" + _t).strip() if (segments and last_text) else _t
             if in_tok + out_tok > config.MAX_TOKENS_PER_RUN: status = "budget_exceeded"; break
             if r.stop_reason == "tool_use":
                 results = []
@@ -69,10 +72,18 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
                     results.append({"type": "tool_result", "tool_use_id": b.id, "content": res})
                 messages.append({"role": "user", "content": results}); continue
             if r.stop_reason == "max_tokens":
-                last_text += ("\n\n---\n**This deliverable was cut short.** The model reached the output limit "
-                               f"({config.MAX_OUTPUT_TOKENS} tokens) before it finished. Ask for changes to continue it, "
-                               "or raise MAX_OUTPUT_TOKENS on the server.")
-                status = "ok"; break
+                # A deliverable longer than the output limit is written in segments rather than cut off: ask for
+                # the continuation and keep going, up to a bounded number of segments. Only then say it was cut.
+                segments += 1
+                if segments >= config.MAX_SEGMENTS:
+                    last_text += ("\n\n---\n**This deliverable was cut short.** The model reached the output limit "
+                                  f"({config.MAX_OUTPUT_TOKENS} tokens) {segments} times and stopped there. Ask for changes "
+                                  "to continue it, or raise MAX_OUTPUT_TOKENS on the server.")
+                    status = "ok"; break
+                messages.append({"role": "user", "content": "Continue from exactly the point you stopped. Do not repeat "
+                                 "anything you have already written, do not restate the heading, and return only the "
+                                 "continuation."})
+                continue
             if r.stop_reason == "pause_turn": continue          # server-side tool loop paused: resume with same history
             status = "ok"; break
     except Exception as e:
