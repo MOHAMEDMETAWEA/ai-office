@@ -334,7 +334,7 @@ function onEvent(ev){if(ev.type==='replay_done'){live=true;return}
 function connect(){const es=new EventSource('/api/events');
  es.onopen=()=>{$('#conn').classList.add('on');const o=$('#offline');if(o)o.style.display='none';const cl=$('#connlabel');if(cl)cl.textContent='online';live=false;refresh()};
  es.onerror=()=>{$('#conn').classList.remove('on');const cl=$('#connlabel');if(cl)cl.textContent='offline';const o=$('#offline');if(o)o.style.display='block'};
- es.onmessage=m=>{try{onEvent(JSON.parse(m.data))}catch(e){}}}
+ es.onmessage=m=>{try{onEvent(JSON.parse(m.data))}catch(e){}};return es}
 /* ---------- canvas renderer (isometric / floor plan) ---------- */
 const cv=$('#cv'),ctx=cv.getContext('2d');let cw=0,ch=0,k=20,ox=0,oy=0,Z=innerWidth<700?1.35:1.2,panX=0,panY=0;
 function layout(){const base=flat?Math.min(cw/W,ch/H)*.96:Math.min(cw*.96/(W+H),ch*.96/((W+H)*.5+WALL*.9));k=base*Z;
@@ -535,10 +535,18 @@ document.addEventListener('click',e=>{if(e.target.closest('#lang'))setLang(LANG=
 applyLang();
 
 window.layoutBubbles=layoutBubbles;window.__office={AV,D,get bubbles(){return window.__bubbles||[]},get live(){return live}};
-resize();requestAnimationFrame(frame);connect();
+resize();requestAnimationFrame(frame);
+/* The stream is a company's own live record, so the server asks for a session. A visitor to the open demo
+   gets no stream and says so, instead of a reconnect loop against a route that will not answer. */
+let STREAM=null;
+function ensureStream(){if(STREAM)return STREAM;
+ if(D.accounts&&!ACCT.user){const cl=$('#connlabel');if(cl)cl.textContent='read-only demo';return null}
+ STREAM=connect();return STREAM}
+function dropStream(){if(STREAM){try{STREAM.close()}catch(_){}STREAM=null}live=false;
+ const cl=$('#connlabel');if(cl)cl.textContent='read-only demo';$('#conn').classList.remove('on')}
 (async()=>{await doRefresh();
- if(D.accounts){await loadMe();await doRefresh();await takeInvite()}
- else{ACCT.off=true;renderAcct()}
+ if(D.accounts){await loadMe();await doRefresh();await takeInvite();ensureStream()}
+ else{ACCT.off=true;renderAcct();ensureStream()}
 })();
 
 /* footer: the one honest link out. Appended, so it never disturbs the panel layout. */
@@ -565,7 +573,7 @@ function renderAcct(){const el=document.querySelector('#acct');if(!el)return;
  const sw=document.querySelector('#aswitch'); if(sw)sw.onclick=e=>{e.preventDefault();switchSheet(others)};
  const so=document.querySelector('#asout'); if(so)so.onclick=async e=>{e.preventDefault();
   try{await post('/api/signout',{})}catch(_){}
-  ACCT={user:null,csrf:'',workspace:null,workspaces:[]};closeModal();renderAcct();toast('Signed out')};
+  ACCT={user:null,csrf:'',workspace:null,workspaces:[]};dropStream();closeModal();renderAcct();toast('Signed out')};
 }
 function authSheet(){const m=$('#modal');
  $('#sheet').innerHTML='<div class="top"><h2>Sign in</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
@@ -602,7 +610,7 @@ function switchSheet(others){const m=$('#modal');
 async function loadMe(){try{const m=await api('/api/me');
   ACCT.off=false;ACCT.user=m.user;ACCT.csrf=m.csrf;ACCT.workspace=m.workspace;ACCT.workspaces=m.workspaces||[]}
  catch(e){ACCT.user=null;ACCT.off=/accounts are off/.test(e.message)}
- renderAcct()}
+ renderAcct();try{ensureStream()}catch(_){}}
 async function takeInvite(){const t=new URLSearchParams(location.search).get('invite');if(!t)return;
  try{const info=await api('/api/invites/'+encodeURIComponent(t)); const m=$('#modal');
   $('#sheet').innerHTML='<div class="top"><h2>You are invited</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
