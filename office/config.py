@@ -19,6 +19,9 @@ def _i(k, d): return int(os.getenv(k, d))
 def _f(k, d): return float(os.getenv(k, d))
 
 DB_PATH = os.getenv("OFFICE_DB", "office.db")
+# A Postgres connection string, when the product runs somewhere its filesystem does not survive a redeploy.
+# Empty means SQLite at DB_PATH, which is what a single machine and the test suite use.
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 DATA_DIR = os.getenv("OFFICE_DATA", "data")
 SKILLS_DIR = os.getenv("OFFICE_SKILLS", "skills")
 TENANTS_DIR = os.getenv("OFFICE_TENANTS") or os.path.join(DATA_DIR, "tenants")   # one SQLite file per company; must be writable
