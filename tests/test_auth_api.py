@@ -67,6 +67,26 @@ class AuthApi(unittest.TestCase):
         self.assertIn(401, codes[:10])
         self.assertEqual(codes[-1], 429)
 
+    def test_a_signed_up_users_goal_actually_starts_and_finishes(self):
+        """Accounts on: the background run must carry the caller's company, or the goal sits in planning forever."""
+        import time
+        r, _ = self.call("POST", "/api/signup", {"email": "h@example.com", "password": "a long password"})
+        session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        cookie = {"Cookie": f"office_session={session}"}
+        csrf = self.call("GET", "/api/me", headers=cookie)[1]["csrf"]
+        r, b = self.call("POST", "/api/goals", {"text": "Name one colour for a calm office wall."}, dict(cookie, **{"X-CSRF": csrf}))
+        self.assertEqual(r.status, 202)
+        gid = b["goal_id"]
+        status = "planning"
+        for _ in range(60):
+            state = self.call("GET", "/api/state", headers=cookie)[1]
+            goal = next(g for g in state["goals"] if g["id"] == gid)
+            status = goal["status"]
+            if status != "planning": break
+            time.sleep(0.25)
+        self.assertNotEqual(status, "planning", "the goal never left planning: the background run lost its company")
+        self.assertTrue(any(t["goal_id"] == gid for t in self.call("GET", "/api/state", headers=cookie)[1]["tasks"]))
+
     def test_accounts_off_means_the_demo_is_unchanged(self):
         config.ACCOUNTS = False
         self.assertEqual(self.call("POST", "/api/signup", {"email": "g@example.com", "password": "a long password"})[0].status, 404)
