@@ -26,7 +26,25 @@ CREATE TABLE IF NOT EXISTS evals(id @PK@, task_id TEXT, score REAL, details TEXT
 JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
 
 @contextmanager
+@contextmanager
+def _postgres():
+    """A Postgres connection, opened only when a connection string is configured, so a SQLite deployment
+    never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects."""
+    import psycopg                                  # imported here on purpose: not a dependency of the SQLite path
+    from psycopg.rows import dict_row
+    with psycopg.connect(config.DATABASE_URL, row_factory=dict_row) as c:
+        try:
+            yield c
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+
+@contextmanager
 def conn():
+    if sql.backend() == "postgres":
+        with _postgres() as c: yield c
+        return
     c = sqlite3.connect(tenancy.db_path(), timeout=30, check_same_thread=False)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
