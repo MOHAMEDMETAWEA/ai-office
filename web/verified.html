@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What is verified, and what is not - AI Office</title>
+<style>
+:root{--bg:#090d14;--fg:#e8eef7;--card:#101722;--mut:#8896aa;--ac:#5eead4;--bd:#1d2838;--warn:#fbbf24;--err:#f87171;--ok:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+ background-image:radial-gradient(1200px 600px at 70% -10%,rgba(94,234,212,.07),transparent 60%),radial-gradient(900px 500px at 0% 100%,rgba(99,102,241,.07),transparent 60%);background-attachment:fixed}
+.wrap{max-width:900px;margin:0 auto;padding:28px 18px 64px}
+a{color:var(--ac)}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 22px}
+h2{font-size:16px;margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%}
+.yes{background:var(--ok)}.no{background:var(--warn)}
+ul{list-style:none;padding:0;margin:0}
+li{border:1px solid var(--bd);background:var(--card);border-radius:12px;padding:12px 14px;margin-bottom:9px}
+li b{display:block;margin-bottom:3px}
+.how{color:var(--mut);font-size:13.5px}
+.tag{font:11.5px ui-monospace,Menlo,monospace;color:var(--ac);border:1px solid var(--bd);border-radius:6px;padding:1px 6px;margin-left:6px}
+.foot{color:var(--mut);font-size:13px;margin-top:26px;border-top:1px solid var(--bd);padding-top:14px}
+</style></head>
+<body><div class="wrap">
+<p><a href="/">&larr; Back to the office</a></p>
+<h1>What is verified, and what is not</h1>
+<p class="sub">This page is part of the product, not a sales page. Everything under "verified" was checked against the running system, and the line says how. Everything under "not verified" is a real limit you should know before you rely on this for anything.</p>
+
+<h2><span class="dot yes"></span>Verified</h2>
+<ul>
+  <li><b>The public URL is hardened<span class="tag">checked from outside</span></b>
+    <span class="how">Reading the response headers from a plain HTTP client: <code>Content-Security-Policy: frame-ancestors 'none'</code>, <code>X-Frame-Options: DENY</code>, <code>Referrer-Policy: no-referrer</code>, no wildcard <code>Access-Control-Allow-Origin</code>. Re-checked after the deploy on 12 December 2026.</span></li>
+  <li><b>A goal runs end to end and produces deliverables</b>
+    <span class="how">The General Manager splits a goal into tasks, assigns them to the team, reviews the work and writes a report. Driven in a real browser at phone width and desktop width, with the office animating as it goes.</span></li>
+  <li><b>255 automated tests pass, and here is exactly how</b>
+    <span class="how">219 of them - backend, HTTP, tenancy, security - run in a single process in under a minute with <code>pytest</code>. The other 36 drive a real browser, live in <code>tests/test_ui.py</code>, and take about two minutes because they wait for the office to animate. The suite includes the four isolation tests: two companies cannot see each other's tasks or versions, a member cannot approve another member's request, a deleted company is gone including its file, and the demo workspace cannot be reached from an account.</span></li>
+  <li><b>Every agent action is recorded, and the record cannot be edited</b>
+    <span class="how">The trail is append-only, each row carries the signed-in user id (the display name is looked up, never typed into the office), and it exports as CSV.</span></li>
+  <li><b>Each task shows its versions and its estimated cost</b>
+    <span class="how">Revisions keep the text they replaced, and the task card and detail show tokens and an estimated dollar cost from the configured prices.</span></li>
+  <li><b>A second person can be brought in, and kept out of other companies<span class="tag">driven in a browser</span></b>
+    <span class="how">An owner or admin invites with a one-use link that expires in seven days; the invitee joins with the role the link names; roles decide who may approve; and a member of one company cannot reach another company's data. Exercised end to end: two accounts, two companies, an invite accepted, and the switcher listing both.</span></li>
+  <li><b>The demo clears itself on a schedule</b>
+    <span class="how">Every 6 hours the open workspace drops its work and keeps the team, so a visitor never inherits the last visitor's mess. The reset time is reported by the API.</span></li>
+</ul>
+
+<h2><span class="dot no"></span>Not verified, or not built</h2>
+<ul>
+  <li><b>The public demo does not call a real model</b>
+    <span class="how">It runs in scripted mock mode on purpose, because the public instance holds no API key. What you see is a faithful script, not intelligence. A real-model run is verified only in development.</span></li>
+  <li><b>Data does not survive a restart</b>
+    <span class="how">The instance runs on a free tier with no persistent disk. A restart or a redeploy wipes accounts and work. Do not put anything in here you would miss.</span></li>
+  <li><b>No payments</b>
+    <span class="how">There is no checkout, no plan, no invoice. Nothing here can take money from anyone.</span></li>
+  <li><b>No email</b>
+    <span class="how">There is no sender, so a forgotten password is recovered with a one-time recovery code shown at sign-up, not an email.</span></li>
+  <li><b>No member management, and invites are sent by hand</b>
+    <span class="how">There is no way to remove someone from a company yet, and no email, so an invite is a link you copy and pass on yourself.</span></li>
+  <li><b>Deployment is manual</b>
+    <span class="how">Deploys have been triggered by hand. The push-triggered path is being wired and is not yet proven end to end.</span></li>
+</ul>
+
+<p class="foot">Last reviewed 12 December 2026. If something here turns out to be wrong, that is a bug in this page and worth reporting.</p>
+</div></body></html>
