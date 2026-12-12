@@ -348,7 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "workspaces": tenancy.workspaces_for(u["id"])})
             if p == "/api/audit":
                 session_required("the audit trail")
-                rows = db.audit_rows(int((qs.get("limit") or ["500"])[0]))
+                raw = (qs.get("limit") or ["500"])[0]
+                rows = db.audit_rows(max(1, min(10000, int(raw) if raw.isdigit() else 500)))
                 _note_audit_read("read_audit_log", len(rows), self)
                 return self._send(200, {"rows": rows})
             if p == "/api/audit.csv":
@@ -531,7 +532,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(e.code, {"error": msg}, headers=hdrs or None)
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
-            try: self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            # The detail goes to the operator's log, not to the caller: an exception message can carry a path,
+            # a query, a provider's reply, or a stack the outside world has no business reading.
+            note_refusal(500, getattr(self, "path", "?"), self.client_address[0], f"{type(e).__name__}: {e}")
+            try: self._send(500, {"error": "something went wrong on our side. It has been logged."})
             except Exception: pass
 
     def do_GET(self): self._handle("GET")
