@@ -83,6 +83,15 @@ def spend_throttled(ip, user):
         tries.append(now); _GOAL_TRIES[key] = tries
 
 
+def session_required(what):
+    """Routes that show a company's own record: the audit trail and the live event stream. The open demo
+    lets a stranger look at the product, not at the work someone else is doing or the trail of it."""
+    if not config.ACCOUNTS:
+        return
+    if not tenancy.acting_user():
+        raise Err(401, "sign in to read " + what)
+
+
 def auth_throttled(ip):
     now = time.time()
     with _RATE_LOCK:
@@ -172,6 +181,19 @@ def export_zip(g):
             z.writestr(f"{i:02d}-{re.sub(r'[^a-z0-9]+', '-', t['title'].lower()).strip('-')[:40] or 'task'}.md",
                        f"# {t['title']}\n\nOwner: {o.get('name', '?')} ({o.get('role', '?')})  \nStatus: {t['status']}\n\n{t.get('output') or '(no output)'}\n")
     return buf.getvalue()
+
+def _note_audit_read(tool, rows, handler):
+    """Reading the trail is itself an event in the trail. An audit log that does not say who read it cannot
+    answer "did someone look at this", which is the half of the question that matters when work leaks."""
+    try:
+        who = ""
+        if config.ACCOUNTS:
+            me = accounts().session_user(handler._cookie(config.SESSION_COOKIE))
+            who = (me or {}).get("email") or (me or {}).get("id") or ""
+        db.log_tool("audit-read", None, tool, {"rows": rows, "by": who or "operator"}, "ok")
+    except Exception:
+        pass          # a failed note must never fail the read it is describing
+
 
 class Err(Exception):
     def __init__(self, code, msg): self.code, self.msg = code, msg
@@ -277,7 +299,8 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/health": return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics": return self._send(200, evals.metrics())
-            if p == "/api/events": return self._sse()
+            if p == "/api/events":
+                session_required("the live stream"); return self._sse()
             if p == "/api/chat": return self._send(200, db.history((qs.get("employee_id") or [""])[0], 40))
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
                 g = db.get_goal(m[1]); 
@@ -311,14 +334,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"user": u, "csrf": csrf_for(self._cookie(config.SESSION_COOKIE), config.TOKEN or "office"),
                                         "workspace": tenancy.active(), "role": m.role(u["id"], tenancy.active()),
                                         "workspaces": tenancy.workspaces_for(u["id"])})
-            if p == "/api/audit": return self._send(200, {"rows": db.audit_rows(int((qs.get("limit") or ["500"])[0]))})
+            if p == "/api/audit":
+                session_required("the audit trail")
+                rows = db.audit_rows(int((qs.get("limit") or ["500"])[0]))
+                _note_audit_read("read_audit_log", len(rows), self)
+                return self._send(200, {"rows": rows})
             if p == "/api/audit.csv":
+                session_required("the audit trail")
                 import csv as _csv
                 buf = io.StringIO(); w = _csv.writer(buf)
-                w.writerow(["time", "employee", "role", "tool", "arguments", "result", "goal", "task"])
-                for r in db.audit_rows(10000):
+                w.writerow(["time", "employee", "role", "tool", "arguments", "result", "goal", "task", "who"])
+                rows = db.audit_rows(10000)
+                _note_audit_read("export_audit_csv", len(rows), self)
+                for r in rows:
                     w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["ts"])), r["name"] or r["employee_id"],
-                                r["role"] or "", r["tool"], r["args"], r["result_preview"], r["goal_id"] or "", r["task_id"] or ""])
+                                r["role"] or "", r["tool"], r["args"], r["result_preview"], r["goal_id"] or "", r["task_id"] or "",
+                                r["user_id"] or ""])
                 return self._send(200, buf.getvalue().encode(), "text/csv; charset=utf-8",
                                   {"Content-Disposition": 'attachment; filename="ai-office-audit.csv"'})
             if m := re.fullmatch(r"/api/invites/([\w-]+)", p):
