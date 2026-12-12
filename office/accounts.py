@@ -91,6 +91,21 @@ class Accounts:
         if not r or not verify_password(password or "", r["pw"]): return None
         return {"id": r["id"], "email": r["email"], "name": r["name"]}
 
+    def change_password(self, user_id, current, new, keep_token=None):
+        """Change your own password. Every other session of that account is revoked, and the session that made
+        the change keeps working: a password change should not throw the person out of the tab they are in."""
+        problem = password_problem(new)
+        if problem: raise ValueError(problem)
+        with self._conn() as c:
+            r = c.execute("SELECT pw FROM users WHERE id=?", (user_id,)).fetchone()
+            if not r or not verify_password(current or "", r["pw"]):
+                raise ValueError("that is not your current password")
+            if verify_password(new, r["pw"]):
+                raise ValueError("the new password is the same as the old one")
+            c.execute("UPDATE users SET pw=? WHERE id=?", (_hash(new), user_id))
+            c.execute("UPDATE sessions SET revoked=1 WHERE user_id=? AND token<>?", (user_id, keep_token or ""))
+        return True
+
     def use_recovery_code(self, email, code, new_password):
         """Single-use: a correct code sets a new password and burns the code."""
         problem = password_problem(new_password)
