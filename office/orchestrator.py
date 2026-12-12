@@ -57,8 +57,18 @@ def work_task(task, llm, context="", feedback="", previous=""):
         return work_task(db.get_task(task["id"]), llm, context, evals.feedback_for(checks), out)   # one pass only: feedback is now set
     events.emit("task_updated", task_id=task["id"], status=status, owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
 
+def _in_company(tenant, user, llm, ctx):
+    """Pool threads start with no tenant context, so every task runs inside the company that owns it."""
+    from . import tenancy
+    def run(task):
+        with tenancy.scoped(tenant, user): return work_task(task, llm, ctx)
+    return run
+
+
 def execute_goal(goal_id, llm):
     """Run all backlog tasks of a goal in parallel, then have the GM review and report."""
+    from . import tenancy
+    tenant, user = tenancy.active(), tenancy.acting_user()
     goal, gm = db.get_goal(goal_id), db.employee_by_role("General Manager")
     backlog = [t for t in db.list_tasks(goal_id) if t["status"] == "backlog"]
     if not backlog: return goal
@@ -68,7 +78,7 @@ def execute_goal(goal_id, llm):
         batch = [t for t in backlog if wave_of(t) == w]
         if not batch: continue
         ctx = upstream_text(None, finished)
-        with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(lambda t: work_task(t, llm, ctx), batch))
+        with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(_in_company(tenant, user, llm, ctx), batch))
         if not db.get_goal(goal_id): return db.get_goal(goal_id)      # deleted or reset while the wave ran
         finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
     tasks = db.list_tasks(goal_id)
