@@ -144,6 +144,28 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(r.status, 200, "a bad limit should fall back to the default, not crash")
         self.assertIn("rows", b)
 
+    def test_a_person_can_change_their_password_and_other_sessions_end(self):
+        """An account you cannot secure is an account nobody puts a team into. Changing the password must end
+        every other session, and must not end the one making the change."""
+        r, _ = self.call("POST", "/api/signup", {"email": "pw@example.com", "password": "the old password"})
+        s1 = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        r2, _ = self.call("POST", "/api/signin", {"email": "pw@example.com", "password": "the old password"})
+        s2 = (r2.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        csrf = self.call("GET", "/api/me", headers={"Cookie": f"office_session={s1}"})[1]["csrf"]
+        # a wrong current password changes nothing
+        bad = self.call("POST", "/api/password", {"current": "wrong", "new": "a brand new password"},
+                        {"Cookie": f"office_session={s1}", "X-CSRF": csrf})
+        self.assertEqual(bad[0].status, 400)
+        ok = self.call("POST", "/api/password", {"current": "the old password", "new": "a brand new password"},
+                       {"Cookie": f"office_session={s1}", "X-CSRF": csrf})
+        self.assertEqual(ok[0].status, 200)
+        self.assertEqual(self.call("POST", "/api/signin", {"email": "pw@example.com", "password": "the old password"})[0].status, 401)
+        self.assertEqual(self.call("POST", "/api/signin", {"email": "pw@example.com", "password": "a brand new password"})[0].status, 200)
+        self.assertEqual(self.call("GET", "/api/me", headers={"Cookie": f"office_session={s2}"})[0].status, 401,
+                         "the other session should be signed out by the change")
+        self.assertEqual(self.call("GET", "/api/me", headers={"Cookie": f"office_session={s1}"})[0].status, 200,
+                         "the session that changed the password stays signed in")
+
     def test_accounts_off_means_the_demo_is_unchanged(self):
         config.ACCOUNTS = False
         self.assertEqual(self.call("POST", "/api/signup", {"email": "g@example.com", "password": "a long password"})[0].status, 404)
