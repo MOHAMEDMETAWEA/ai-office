@@ -133,8 +133,19 @@ class UI(unittest.TestCase):
             A.forEach(a=>{if(a.lr&&hit(B[i].r,a.lr))cov++;if(hit(B[i].r,[a.bx-6,a.hY,a.bx+6,a.by]))cov++})}
           return {n:B.length,bb,cov,inside:B.every(b=>b.r[0]>=0&&b.r[1]>=0&&b.r[2]<=document.getElementById('cv').clientWidth&&b.r[3]<=document.getElementById('cv').clientHeight)}})()""")
         pg.screenshot(path=f"{SHOTS}/7b_bubbles.png")
-        self.assertEqual(out["n"], pg.evaluate("Object.keys(__office.AV).length")); self.assertEqual(out["bb"], 0); self.assertEqual(out["cov"], 0); self.assertTrue(out["inside"])
+        # The office shows three bubbles, not one per speaker: nine boxes over nine avatars is a pile, not a
+        # conversation, and it covers the people it is describing. The rest are counted, not drawn.
+        self.assertEqual(out["n"], 3, "the office should show the three most recent speakers")
+        self.assertEqual(out["bb"], 0); self.assertEqual(out["cov"], 0); self.assertTrue(out["inside"])
+        self.assertIn("speaking", pg.inner_text("#speaking"), "nine speaking should say how many are hidden")
+        self.assertIn("9", pg.inner_text("#speaking"))
         # phone-sized canvas: three speakers at once
+        # three speakers is under the cap: all three are drawn and nothing is counted as hidden
+        pg.evaluate("""(async()=>{const A=Object.values(__office.AV);A.forEach((a,i)=>{a.bub=i<3?'A fairly long line from one of the employees':'';a.bt=i<3?performance.now()+60000:0});
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()""")
+        time.sleep(0.4); pg.screenshot(path=f"{SHOTS}/7c_three_bubbles.png")
+        self.assertEqual(pg.evaluate("__office.bubbles.length"), 3)
+        self.assertEqual(pg.inner_text("#speaking").strip(), "")
         pg.set_viewport_size({"width": 390, "height": 844}); time.sleep(0.5)
         three = pg.evaluate("""(async()=>{const A=Object.values(__office.AV);A.forEach((a,i)=>{a.bub=i%4===0?'A fairly long line from one of the employees in the meeting':'';a.bt=i%4===0?performance.now()+60000:0});
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const B=__office.bubbles;const hit=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];let n=0;
