@@ -39,6 +39,7 @@ def upstream_text(task, done_tasks):
     return "\n\n".join(parts)
 
 def work_task(task, llm, context="", feedback="", previous=""):
+    if not db.get_goal(task["goal_id"]): return          # the goal was deleted or reset mid-run: write nothing
     emp = db.get_employee(task["owner_id"])
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
@@ -47,6 +48,8 @@ def work_task(task, llm, context="", feedback="", previous=""):
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
     except Exception as e:
         status, out = "blocked", f"Run failed: {e}"
+    if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
+    db.add_version(task["id"], task.get("output"))       # keep what this replaces
     db.update_task(task["id"], status, out)
     score, checks = evals.check_task(db.get_task(task["id"]), emp)
     if status == "done" and not feedback and config.AUTO_REVISE and score < config.AUTO_REVISE:
@@ -66,6 +69,7 @@ def execute_goal(goal_id, llm):
         if not batch: continue
         ctx = upstream_text(None, finished)
         with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(lambda t: work_task(t, llm, ctx), batch))
+        if not db.get_goal(goal_id): return db.get_goal(goal_id)      # deleted or reset while the wave ran
         finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
     tasks = db.list_tasks(goal_id)
     outs = "\n\n".join(f"## {db.get_employee(t['owner_id'])['name']} — {t['title']} [{t['status']}]\n{t['output']}" for t in tasks)
@@ -85,6 +89,7 @@ def run_goal(goal_text, llm, goal_id=None):
         db.update_goal(goal_id, "failed", f"Planning failed: {e}")
         events.emit("report", goal_id=goal_id, text=f"Planning failed: {e}", agent_id=gm["id"])
         return db.get_goal(goal_id)
+    if not db.get_goal(goal_id): return db.get_goal(goal_id)
     if plan.status != "ok":
         # The model call itself failed (bad key, quota, network). Say so: "created no tasks" would be a lie.
         msg = f"Planning failed: {plan.error or plan.text or plan.status}"
