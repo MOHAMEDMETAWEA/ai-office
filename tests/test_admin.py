@@ -3,14 +3,19 @@ import http.client, json, threading, time, unittest
 from office import config, db, server
 from tests.helpers import fresh
 
+ADMIN = "test-admin-token"
+
 class Base(unittest.TestCase):
     def setUp(self):
-        fresh(); self.srv = server.make_server("127.0.0.1", 0); self.port = self.srv.server_address[1]
+        # Clean-up is behind a token now: a stranger may use the demo, not wipe it. These tests are the operator.
+        fresh(); config.ADMIN_TOKEN = ADMIN
+        self.srv = server.make_server("127.0.0.1", 0); self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-    def tearDown(self): self.srv.shutdown(); self.srv.server_close()
+    def tearDown(self): self.srv.shutdown(); self.srv.server_close(); config.ADMIN_TOKEN = ""
     def call(self, method, path, body=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
-        c.request(method, path, json.dumps(body) if body is not None else None, {"Content-Type": "application/json"})
+        c.request(method, path, json.dumps(body) if body is not None else None,
+                  {"Content-Type": "application/json", "X-Office-Admin": ADMIN})
         r = c.getresponse(); b = r.read(); c.close()
         try: return r.status, json.loads(b)
         except ValueError: return r.status, b
