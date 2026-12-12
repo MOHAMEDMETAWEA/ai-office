@@ -41,7 +41,10 @@ MAX_RPM = _i("LLM_MAX_RPM", -1)                              # -1 = auto (18/min
 DAILY_REQUEST_LIMIT = _i("DAILY_REQUEST_LIMIT", -1)          # -1 = auto (50 for OpenRouter free models)
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
-MAX_OUTPUT_TOKENS = _i("MAX_OUTPUT_TOKENS", 4096)   # a real deliverable needs more than 2048; below this they get cut
+MAX_OUTPUT_TOKENS = _i("MAX_OUTPUT_TOKENS", 4096)
+# How many times one run may continue itself when a deliverable is longer than the output limit. Each
+# continuation is another model call, so this is the ceiling on a runaway writer.
+MAX_SEGMENTS = _i("MAX_SEGMENTS", 4)   # a real deliverable needs more than 2048; below this they get cut
 MAX_STEPS = _i("MAX_STEPS", 8)
 MAX_TOKENS_PER_RUN = _i("MAX_TOKENS_PER_RUN", 40000)
 MAX_TASKS_PER_GOAL = _i("MAX_TASKS_PER_GOAL", 6)
