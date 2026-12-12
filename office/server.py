@@ -46,7 +46,8 @@ def state():
     tasks = [{**t, "score": scores.get(t["id"])} for t in db.list_tasks(limit=60)]
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
             "approvals": db.list_approvals("pending"), "schedules": db.list_schedules(), "metrics": evals.metrics(),
-            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock"}}
+            "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock"},
+            "can_delete": bool(config.ADMIN_TOKEN)}
 
 def task_detail(tid):
     t = db.get_task(tid)
@@ -125,6 +126,12 @@ class Handler(BaseHTTPRequestHandler):
     def _auth(self, qs):
         if not config.TOKEN: return True
         return hmac.compare_digest(self._token().encode(), config.TOKEN.encode())
+
+    def _admin(self):
+        """Destructive endpoints need a token of their own: a stranger may use the demo, not wipe it."""
+        given = (self.headers.get("X-Office-Admin") or "").strip()
+        if not config.ADMIN_TOKEN or not given: return False
+        return hmac.compare_digest(given.encode(), config.ADMIN_TOKEN.encode())
 
     def _cross_origin(self):
         """A browser page on another site must not be able to drive this API, cookie or not."""
@@ -206,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/approvals": return self._send(200, db.list_approvals())
             raise Err(404, "not found")
         if method == "DELETE":
+            if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
                 if not db.get_goal(m[1]): raise Err(404, "goal not found")
                 db.delete_goal(m[1]); return self._send(200, {"deleted": m[1]})
@@ -215,6 +223,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Err(404, "not found")
         b = self._body()
         if p == "/api/reset":
+            if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
             db.reset_work(); events.emit("reset", at=time.time()); return self._send(200, {"ok": True})
         if p == "/api/goals":
             text = need(b, "text", 2000); gid = db.create_goal(text)
