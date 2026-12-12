@@ -384,6 +384,21 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/approvals": return self._send(200, db.list_approvals())
             raise Err(404, "not found")
         if method == "DELETE":
+            if p == "/api/company":
+                """Delete the workspace itself. It asks for the workspace id back, because a wrong click here
+                cannot be undone and a confirmation that is a button is not a confirmation."""
+                if not config.ACCOUNTS: raise Err(403, "accounts are off")
+                me = accounts().session_user(self._cookie(config.SESSION_COOKIE))
+                if not me: raise Err(401, "sign in first")
+                tenant = tenancy.active()
+                if tenancy.Memberships().role(me["id"], tenant) != "owner":
+                    raise Err(403, "only the owner of this workspace can delete it")
+                body = self._body()
+                if str(body.get("confirm", "")) != tenant:
+                    raise Err(400, "type the workspace id to confirm: " + tenant)
+                if tenant == tenancy.DEMO_TENANT: raise Err(403, "the demo workspace cannot be deleted")
+                tenancy.Memberships().delete_tenant(tenant)
+                return self._send(200, {"deleted": tenant})
             if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
                 if not db.get_goal(m[1]): raise Err(404, "goal not found")
@@ -440,8 +455,24 @@ class Handler(BaseHTTPRequestHandler):
             if tok: accounts().revoke(tok)
             return self._send(200, {"ok": True}, headers={"Set-Cookie": f"{config.SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
         if p == "/api/reset":
-            if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
-            db.reset_work(); events.emit("reset", at=time.time()); return self._send(200, {"ok": True})
+            """Two independent axes: the work, and the people. Clearing one keeps the other, and both are
+            scoped to the caller's own company, so a reset can never reach another company's data."""
+            if config.ACCOUNTS:
+                me = accounts().session_user(self._cookie(config.SESSION_COOKIE))
+                if not me: raise Err(401, "sign in first")
+                if tenancy.Memberships().role(me["id"], tenancy.active()) != "owner":
+                    raise Err(403, "only the owner of this workspace can reset it")
+            elif not self._admin():
+                raise Err(403, "clean-up is disabled on this demo")
+            people = bool(b.get("employees")); data = bool(b.get("data"))
+            if not (people or data):
+                if config.ACCOUNTS: raise Err(400, "say what to clear: employees, data, or both")
+                data = True        # single-tenant operator clean-up keeps its old meaning: clear the work
+            if data: db.reset_work()
+            if people: db.reset_team()
+            events.emit("reset", at=time.time(), employees=people, data=data)
+            return self._send(200, {"ok": True, "cleared": {"employees": people, "data": data}})
+
         if not free_post(p):
             spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
