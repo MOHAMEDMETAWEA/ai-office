@@ -9,7 +9,7 @@ Job Description / skills / tools, he reviews and reports back. Everything is vis
 **Zero third-party runtime dependencies** (Python 3.11+ stdlib only). Talks to the Anthropic Messages API over HTTPS.
 
 ## Live demo and video
-- **Live demo (mock AI mode, no API key):** https://ai-office-zi0k.onrender.com (free hosting: the first load after idle can take about a minute)
+- **Live demo:** https://ai-office-zi0k.onrender.com (free hosting: the first load after idle can take about a minute). Whether that instance is on a real model or on the scripted mock is reported by the service itself, in the header badge and at /verified. This file does not assert it.
 - **Demo video (2m25s, real screen capture of the deployed demo):**
 
 https://github.com/user-attachments/assets/36202c8f-6474-4c68-9bd5-55a803915bb6
@@ -33,8 +33,8 @@ https://github.com/user-attachments/assets/36202c8f-6474-4c68-9bd5-55a803915bb6
 - **Task board** (Backlog / In progress / Done / Blocked). Click any card to open the **deliverable** as a formatted document (headings, lists, tables), with the brief, the tool activity, quality checks, time and token use. Copy it or download it as Markdown.
 - **Goals** show a progress bar and the General Manager's report. **Download all (.md)** exports the report and every deliverable in one file.
 - **Chat** with any employee (profile card shows job description, skills and tools), **Meeting**, **Approvals**, **Stats** (KPIs, per-employee usage) and a light/dark theme switch.
-- Demo goals to try in mock mode: "Launch a campaign for a new coffee brand" (research, product brief, headlines, storyboard), "Hire a social media manager" (HR drafts a job description and you approve it), "Prepare my morning brief" (assistant plus priorities).
-- Mock deliverables are role-specific and clearly labelled as offline demo output. They are illustrative, not real research.
+- Demo goals to try: "Launch a campaign for a new coffee brand" (research, product brief, headlines, storyboard), "Hire a social media manager" (HR drafts a job description and you approve it), "Prepare my morning brief" (assistant plus priorities).
+- On an instance running the mock, deliverables are role-specific and labelled as offline demo output: illustrative, not real research.
 
 ## Run
 ```bash
@@ -69,7 +69,7 @@ docker compose up --build        # then open http://localhost:8000
 Default is the offline **mock mode**: no key, no cost. For real free models, copy `.env.example` to `.env`, set `LLM_PROVIDER=openrouter` and `OPENROUTER_API_KEY=...`, and run the same command. `.env` is git-ignored and excluded from the image, and the port is bound to localhost only. The Docker files were written without a Docker daemon in the build sandbox; CI runs the tests, but the same Dockerfile is what builds the online demo on Render, so the image build is verified there.
 
 ## Online demo
-**Try it live: https://ai-office-zi0k.onrender.com** (free Render instance, built from this repo's Dockerfile). It runs in **mock mode only**: no API key exists on the server, so it is a scripted demo of the office, not real AI output. The free instance sleeps when idle, so the first load can take about 50 seconds. Real-model output is shown in `docs/real-run-sample.md` and the portfolio video.
+**Try it live: https://ai-office-zi0k.onrender.com** (free Render instance, built from this repo's Dockerfile). The mode is a property of the deployment, not of this repository: the service reports it at `/api/health` and `/api/state`, the header badge shows it, and /verified states it in words on load. It has run both ways - scripted mock with no key, and a real free model - so read the badge rather than assume. The free instance sleeps when idle, so the first load can take about 50 seconds. A real-model transcript is kept in `docs/real-run-sample.md`.
 
 ## No Claude API key? Use OpenRouter (free models)
 ```bash
