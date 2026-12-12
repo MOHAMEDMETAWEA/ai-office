@@ -36,7 +36,7 @@ class Delete(Base):
         st = self.call("GET", "/api/state")[1]
         self.assertEqual(st["goals"], []); self.assertEqual(st["tasks"], [])
         self.assertEqual(db.q("SELECT * FROM runs"), [])                 # usage rows went too
-        self.assertEqual(db.q("SELECT * FROM audit_log"), [])
+        self.assertGreater(len(db.q("SELECT * FROM audit_log")), 0)     # the trail survives: it records what happened
         self.assertEqual(self.call("DELETE", "/api/goals/" + gid)[0], 404)
 
     def test_delete_task_leaves_the_goal(self):
@@ -60,6 +60,129 @@ class Delete(Base):
         self.assertEqual(self.call("DELETE", "/api/goals/nope")[0], 404)
         self.assertEqual(self.call("DELETE", "/api/tasks/nope")[0], 404)
         self.assertEqual(self.call("DELETE", "/api/employees/emp_1")[0], 404)
+
+class RacesWithARunningGoal(Base):
+    """Reset or delete while a goal is mid-run must leave nothing behind, not even an orphan row."""
+
+    def test_reset_during_a_running_goal_leaves_no_orphans(self):
+        config.MOCK_DELAY = 0.05                       # slow enough that the run is still going when we reset
+        try:
+            s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); self.assertEqual(s, 202)
+            time.sleep(0.25)                           # planning under way, tasks being created
+            self.assertEqual(self.call("POST", "/api/reset")[0], 200)
+            time.sleep(2.0)                            # give the in-flight run every chance to write again
+            st = self.call("GET", "/api/state")[1]
+            self.assertEqual(st["goals"], [])
+            self.assertEqual(st["tasks"], [])
+            self.assertEqual(db.q("SELECT * FROM tasks"), [])
+            self.assertEqual(db.q("SELECT * FROM runs"), [])
+            self.assertEqual(db.q("SELECT * FROM evals"), [])
+        finally:
+            config.MOCK_DELAY = 0
+
+    def test_delete_during_a_running_goal_leaves_no_orphans(self):
+        config.MOCK_DELAY = 0.05
+        try:
+            s, r = self.call("POST", "/api/goals", {"text": "Launch a tea brand"}); gid = r["goal_id"]
+            time.sleep(0.25)
+            self.assertEqual(self.call("DELETE", "/api/goals/" + gid)[0], 200)
+            time.sleep(2.0)
+            st = self.call("GET", "/api/state")[1]
+            self.assertEqual(st["goals"], [])
+            self.assertEqual(st["tasks"], [])
+            self.assertEqual(db.q("SELECT * FROM tasks"), [])
+        finally:
+            config.MOCK_DELAY = 0
+
+class ApprovalHistory(Base):
+    """An approval that has been decided must stay visible: the whole promise is that nothing happens without it."""
+
+    def test_approved_and_rejected_stay_listed(self):
+        s, a = self.call("POST", "/api/catalog/hire", {"key": "sales-rep"}); self.assertEqual(s, 202)
+        self.assertEqual(self.call("POST", f"/api/approvals/{a['id']}/approve")[0], 200)
+        s, b = self.call("POST", "/api/catalog/hire", {"key": "accountant"}); self.assertEqual(s, 202)
+        self.assertEqual(self.call("POST", f"/api/approvals/{b['id']}/reject", {"reason": "not now"})[0], 200)
+        st = self.call("GET", "/api/state")[1]
+        self.assertEqual(st["approvals"], [])                       # nothing pending
+        decided = {d["id"]: d for d in st["decided"]}
+        self.assertEqual(len(decided), 2)
+        self.assertEqual(decided[a["id"]]["status"], "approved")
+        self.assertIn("Employee Hany created", decided[a["id"]]["result"])
+        self.assertEqual(decided[b["id"]]["status"], "rejected")
+        self.assertEqual(decided[b["id"]]["result"], "not now")
+        self.assertTrue(all(d["resolved_at"] for d in st["decided"]))
+
+    def test_a_failed_approval_is_recorded_as_failed(self):
+        from office import approvals
+        a = db.create_approval("create_employee", "Hire a duplicate", {"name": "Layla", "role": "HR Manager",
+              "job_description": "x" * 40, "tools": [], "skills": []}, db.employee_by_role("General Manager")["id"])
+        with self.assertRaises(ValueError): approvals.approve(a["id"])      # name already exists
+        st = self.call("GET", "/api/state")[1]
+        failed = [d for d in st["decided"] if d["id"] == a["id"]]
+        self.assertEqual(len(failed), 1); self.assertEqual(failed[0]["status"], "failed")
+
+class Versions(Base):
+    """A revision must keep the text it replaced: 'what did it say before we fixed it' is the buyer's question."""
+
+    def test_a_revision_keeps_the_previous_deliverable(self):
+        from office import orchestrator
+        from office.llm import get_llm
+        gid = db.create_goal("Launch a coffee brand"); e = db.employee_by_role("Copywriter")
+        t = db.create_task(gid, "Draft headline options", "x", e["id"], db.employee_by_role("General Manager")["id"])
+        orchestrator.work_task(t, get_llm())
+        first = db.get_task(t["id"])["output"]
+        self.assertTrue(first)
+        orchestrator.work_task(db.get_task(t["id"]), get_llm(), feedback="make it shorter")
+        vs = db.list_versions(t["id"])
+        self.assertEqual(len(vs), 1); self.assertEqual(vs[0]["output"], first)
+        self.assertNotEqual(db.get_task(t["id"])["output"], first)
+        s, d = self.call("GET", f"/api/tasks/{t['id']}"); self.assertEqual(s, 200)
+        self.assertEqual(len(d["versions"]), 1); self.assertIn("headline", d["versions"][0]["output"].lower())
+
+    def test_versions_die_with_the_goal(self):
+        from office import orchestrator
+        from office.llm import get_llm
+        gid = db.create_goal("g2"); e = db.employee_by_role("Copywriter")
+        t = db.create_task(gid, "Draft headline options", "x", e["id"], db.employee_by_role("General Manager")["id"])
+        orchestrator.work_task(t, get_llm()); orchestrator.work_task(db.get_task(t["id"]), get_llm(), feedback="shorter")
+        self.call("DELETE", "/api/goals/" + gid)
+        self.assertEqual(db.q("SELECT * FROM task_versions"), [])
+
+class CostPerTask(Base):
+    def test_the_task_detail_states_what_it_cost_in_money(self):
+        s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); gid = r["goal_id"]
+        g = self.wait_goal(gid)
+        for t in g["tasks"]:
+            s, d = self.call("GET", "/api/tasks/" + t["id"])
+            self.assertIn("cost_usd", d)
+            self.assertGreaterEqual(d["cost_usd"], 0)
+            self.assertEqual(d["cost_usd"], round(d["usage"]["i"]/1e6*config.price_in() + d["usage"]["o"]/1e6*config.price_out(), 4))
+
+class AuditTrail(Base):
+    def test_the_trail_survives_deleting_the_work_it_describes(self):
+        s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); gid = r["goal_id"]
+        self.wait_goal(gid)
+        before = len(db.q("SELECT * FROM audit_log"))
+        self.assertGreater(before, 0)
+        self.call("DELETE", "/api/goals/" + gid)
+        self.assertEqual(len(db.q("SELECT * FROM audit_log")), before)
+        self.assertEqual(self.call("POST", "/api/reset")[0], 200)
+        self.assertEqual(len(db.q("SELECT * FROM audit_log")), before)
+
+    def test_the_export_names_who_did_what_and_when(self):
+        s, r = self.call("POST", "/api/goals", {"text": "Launch a tea brand"})
+        self.wait_goal(r["goal_id"])
+        s, body = self.call("GET", "/api/audit.csv")
+        self.assertEqual(s, 200)
+        text = body.decode() if isinstance(body, bytes) else body
+        lines = text.strip().splitlines()
+        self.assertEqual(lines[0].split(",")[:4], ["time", "employee", "role", "tool"])
+        self.assertGreater(len(lines), 2)
+        self.assertIn("create_task", text)
+        self.assertIn("General Manager", text)
+        s, js = self.call("GET", "/api/audit?limit=5")
+        self.assertEqual(s, 200); self.assertLessEqual(len(js["rows"]), 5)
+        self.assertTrue(all("tool" in r and "ts" in r for r in js["rows"]))
 
 class RealErrors(Base):
     def test_a_failed_model_call_is_reported_as_itself(self):
