@@ -1,6 +1,6 @@
 import json, sqlite3, time, uuid
 from contextlib import contextmanager
-from . import config, tenancy
+from . import config, sql, tenancy
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY, name TEXT, role TEXT, job_description TEXT,
@@ -10,18 +10,18 @@ CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, goal_id TEXT, title TEXT, 
   creator_id TEXT, status TEXT, output TEXT, created_at REAL, updated_at REAL);
 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, employee_id TEXT, task_id TEXT, goal_id TEXT, steps INTEGER,
   input_tokens INTEGER, output_tokens INTEGER, status TEXT, error TEXT, created_at REAL);
-CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, employee_id TEXT,
+CREATE TABLE IF NOT EXISTS audit_log(id @PK@, run_id TEXT, employee_id TEXT,
   tool TEXT, args TEXT, result_preview TEXT, ts REAL, goal_id TEXT, task_id TEXT, user_id TEXT);
 CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, kind TEXT, summary TEXT, payload TEXT, requested_by TEXT,
   status TEXT, result TEXT, created_at REAL, resolved_at REAL, requested_by_user TEXT);
-CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id TEXT, role TEXT, content TEXT, ts REAL);
-CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id TEXT, text TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS messages(id @PK@, employee_id TEXT, role TEXT, content TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS notes(id @PK@, employee_id TEXT, text TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY, name TEXT, employee_id TEXT, prompt TEXT,
   interval_s INTEGER, next_run REAL, enabled INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY, topic TEXT, participants TEXT, transcript TEXT,
   summary TEXT, status TEXT, goal_id TEXT, created_at REAL);
-CREATE TABLE IF NOT EXISTS task_versions(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, output TEXT, ts REAL);
-CREATE TABLE IF NOT EXISTS evals(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, score REAL, details TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS task_versions(id @PK@, task_id TEXT, output TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS evals(id @PK@, task_id TEXT, score REAL, details TEXT, ts REAL);
 """
 JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
 
@@ -37,7 +37,8 @@ def conn():
         c.close()
 
 def init():
-    with conn() as c: c.executescript(SCHEMA)
+    with conn() as c:
+        for stmt in sql.statements(SCHEMA): c.execute(stmt)
 
 def new_id(p): return f"{p}_{uuid.uuid4().hex[:8]}"
 
@@ -50,14 +51,14 @@ def _row(r):
             except ValueError: pass
     return d
 
-def q(sql, args=()):
-    with conn() as c: return [_row(r) for r in c.execute(sql, args)]
+def q(query, args=()):
+    with conn() as c: return [_row(r) for r in c.execute(sql.adapt(query), args)]
 
-def q1(sql, args=()):
-    r = q(sql, args); return r[0] if r else None
+def q1(query, args=()):
+    r = q(query, args); return r[0] if r else None
 
-def x(sql, args=()):
-    with conn() as c: c.execute(sql, args)
+def x(query, args=()):
+    with conn() as c: c.execute(sql.adapt(query), args)
 
 def _j(v): return json.dumps(v) if isinstance(v, (dict, list)) else v
 
@@ -112,7 +113,9 @@ def list_tasks(goal_id=None, limit=200):
 
 # runs / audit / usage
 def log_run(run_id, emp_id, task_id, goal_id, steps, i, o, status, error=None):
-    x("INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?,?,?)", (run_id, emp_id, task_id, goal_id, steps, i, o, status, error, time.time()))
+    x(sql.insert_or_replace("runs", ["id", "employee_id", "task_id", "goal_id", "steps", "input_tokens",
+                                     "output_tokens", "status", "error", "created_at"]),
+      (run_id, emp_id, task_id, goal_id, steps, i, o, status, error, time.time()))
 def log_tool(run_id, emp_id, tool, args, result, goal_id=None, task_id=None):
     """Append-only: this row is the record of what an agent did, so nothing in the app deletes it."""
     x("INSERT INTO audit_log(run_id,employee_id,tool,args,result_preview,ts,goal_id,task_id,user_id) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -207,11 +210,8 @@ def audit_rows(limit=500):
 def migrate_audit_columns():
     """Older databases have an audit_log without the goal/task/user columns."""
     with conn() as c:
-        cols = {r[1] for r in c.execute("PRAGMA table_info(audit_log)")}
-        for col in ("goal_id", "task_id", "user_id"):
-            if col not in cols: c.execute(f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
-        acols = {r[1] for r in c.execute("PRAGMA table_info(approvals)")}
-        if "requested_by_user" not in acols: c.execute("ALTER TABLE approvals ADD COLUMN requested_by_user TEXT")
+        for col in ("goal_id", "task_id", "user_id"): sql.add_column(c, "audit_log", col)
+        sql.add_column(c, "approvals", "requested_by_user")
 
 def search_work(query, n=20):
     """Case-insensitive substring search over task titles/outputs and goal reports."""
