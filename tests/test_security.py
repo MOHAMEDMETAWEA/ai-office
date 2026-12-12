@@ -9,6 +9,9 @@ class Base(unittest.TestCase):
     token = ""
 
     def setUp(self):
+        # These tests lower the request budget on purpose. Save the originals: config is module state
+        # shared by every file in the process, so leaving a budget of 1 behind breaks whatever runs next.
+        self._limits = (config.RATE_LIMIT_POST, config.RATE_LIMIT_GET)
         fresh(); config.TOKEN = self.token; server.reset_rate()
         config.RATE_LIMIT_POST, config.RATE_LIMIT_GET = 60, 1800
         self.srv = server.make_server("127.0.0.1", 0)
@@ -17,6 +20,7 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         self.srv.shutdown(); self.srv.server_close(); config.TOKEN = ""; server.reset_rate()
+        config.RATE_LIMIT_POST, config.RATE_LIMIT_GET = self._limits
 
     def call(self, method, path, body=None, headers=None, raw=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
