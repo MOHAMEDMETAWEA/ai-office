@@ -9,6 +9,10 @@ ENV PYTHONUNBUFFERED=1 \
     OFFICE_DATA=/data/files
 RUN useradd -m -u 1000 office && mkdir -p /data && chown office /data
 WORKDIR /app
+# The one runtime dependency (psycopg, only used when DATABASE_URL is a Postgres URL). It was stdlib-only
+# until the database moved off the container's own filesystem.
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=office office ./office
 COPY --chown=office web ./web
 COPY --chown=office skills ./skills
