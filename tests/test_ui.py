@@ -137,8 +137,10 @@ class UI(unittest.TestCase):
         # conversation, and it covers the people it is describing. The rest are counted, not drawn.
         self.assertEqual(out["n"], 3, "the office should show the three most recent speakers")
         self.assertEqual(out["bb"], 0); self.assertEqual(out["cov"], 0); self.assertTrue(out["inside"])
-        self.assertIn("speaking", pg.inner_text("#speaking"), "nine speaking should say how many are hidden")
-        self.assertIn("9", pg.inner_text("#speaking"))
+        # the chip counts the speakers in the room, so it is compared with the room rather than with a literal:
+        # the seed decides how many employees there are, and a hardcoded number asserts the seed, not the chip.
+        self.assertEqual(pg.inner_text("#speaking").strip(),
+                         f"{pg.evaluate('Object.keys(__office.AV).length')} speaking")
         # phone-sized canvas: three speakers at once
         # three speakers is under the cap: all three are drawn and nothing is counted as hidden
         pg.evaluate("""(async()=>{const A=Object.values(__office.AV);A.forEach((a,i)=>{a.bub=i<3?'A fairly long line from one of the employees':'';a.bt=i<3?performance.now()+60000:0});
