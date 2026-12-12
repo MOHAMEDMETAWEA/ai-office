@@ -26,7 +26,6 @@ CREATE TABLE IF NOT EXISTS evals(id @PK@, task_id TEXT, score REAL, details TEXT
 JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
 
 @contextmanager
-@contextmanager
 def _postgres():
     """A Postgres connection, opened only when a connection string is configured, so a SQLite deployment
     never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects."""
