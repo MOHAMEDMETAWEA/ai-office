@@ -540,7 +540,9 @@ resize();requestAnimationFrame(frame);
    gets no stream and says so, instead of a reconnect loop against a route that will not answer. */
 let STREAM=null;
 function ensureStream(){if(STREAM)return STREAM;
- if(D.accounts&&!ACCT.user){const cl=$('#connlabel');if(cl)cl.textContent='read-only demo';return null}
+ if(D.accounts&&!ACCT.user){const cl=$('#connlabel');if(cl)cl.textContent='read-only demo';
+  const dt=$('#conn');if(dt){dt.style.display='none';dt.title='no live stream: this is the read-only demo'}
+  return null}
  STREAM=connect();return STREAM}
 function dropStream(){if(STREAM){try{STREAM.close()}catch(_){}STREAM=null}live=false;
  const cl=$('#connlabel');if(cl)cl.textContent='read-only demo';$('#conn').classList.remove('on')}
