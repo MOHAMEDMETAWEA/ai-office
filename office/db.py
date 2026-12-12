@@ -1,6 +1,6 @@
 import json, sqlite3, time, uuid
 from contextlib import contextmanager
-from . import config
+from . import config, tenancy
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY, name TEXT, role TEXT, job_description TEXT,
@@ -11,22 +11,23 @@ CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, goal_id TEXT, title TEXT, 
 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, employee_id TEXT, task_id TEXT, goal_id TEXT, steps INTEGER,
   input_tokens INTEGER, output_tokens INTEGER, status TEXT, error TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS audit_log(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, employee_id TEXT,
-  tool TEXT, args TEXT, result_preview TEXT, ts REAL);
+  tool TEXT, args TEXT, result_preview TEXT, ts REAL, goal_id TEXT, task_id TEXT, user_id TEXT);
 CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, kind TEXT, summary TEXT, payload TEXT, requested_by TEXT,
-  status TEXT, result TEXT, created_at REAL, resolved_at REAL);
+  status TEXT, result TEXT, created_at REAL, resolved_at REAL, requested_by_user TEXT);
 CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id TEXT, role TEXT, content TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT, employee_id TEXT, text TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS schedules(id TEXT PRIMARY KEY, name TEXT, employee_id TEXT, prompt TEXT,
   interval_s INTEGER, next_run REAL, enabled INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY, topic TEXT, participants TEXT, transcript TEXT,
   summary TEXT, status TEXT, goal_id TEXT, created_at REAL);
+CREATE TABLE IF NOT EXISTS task_versions(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, output TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS evals(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, score REAL, details TEXT, ts REAL);
 """
 JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
 
 @contextmanager
 def conn():
-    c = sqlite3.connect(config.DB_PATH, timeout=30, check_same_thread=False)
+    c = sqlite3.connect(tenancy.db_path(), timeout=30, check_same_thread=False)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     try:
@@ -87,10 +88,22 @@ def list_goals(n=10): return q("SELECT * FROM goals ORDER BY created_at DESC LIM
 
 # tasks
 def create_task(goal_id, title, description, owner_id, creator_id):
+    """Returns None when the goal was deleted between the check and the insert (reset/delete racing a run)."""
     tid, now = new_id("task"), time.time()
-    x("INSERT INTO tasks VALUES(?,?,?,?,?,?,?,?,?,?)",
-      (tid, goal_id, title, description, owner_id, creator_id, "backlog", None, now, now)); return get_task(tid)
+    with conn() as c:
+        cur = c.execute("INSERT INTO tasks SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM goals WHERE id=?)",
+                        (tid, goal_id, title, description, owner_id, creator_id, "backlog", None, now, now, goal_id))
+        if cur.rowcount == 0: return None
+    return get_task(tid)
 def get_task(tid): return q1("SELECT * FROM tasks WHERE id=?", (tid,))
+def add_version(tid, output):
+    """Keep the text a revision is about to replace, so 'what did it say before we fixed it' has an answer."""
+    if output and str(output).strip():
+        x("INSERT INTO task_versions(task_id,output,ts) VALUES(?,?,?)", (tid, output, time.time()))
+
+def list_versions(tid):
+    return q("SELECT id, ts, LENGTH(output) chars, output FROM task_versions WHERE task_id=? ORDER BY id DESC", (tid,))
+
 def update_task(tid, status, output=None):
     x("UPDATE tasks SET status=?, output=COALESCE(?,output), updated_at=? WHERE id=?", (status, output, time.time(), tid))
 def list_tasks(goal_id=None, limit=200):
@@ -100,9 +113,10 @@ def list_tasks(goal_id=None, limit=200):
 # runs / audit / usage
 def log_run(run_id, emp_id, task_id, goal_id, steps, i, o, status, error=None):
     x("INSERT OR REPLACE INTO runs VALUES(?,?,?,?,?,?,?,?,?,?)", (run_id, emp_id, task_id, goal_id, steps, i, o, status, error, time.time()))
-def log_tool(run_id, emp_id, tool, args, result):
-    x("INSERT INTO audit_log(run_id,employee_id,tool,args,result_preview,ts) VALUES(?,?,?,?,?,?)",
-      (run_id, emp_id, tool, json.dumps(args)[:2000], str(result)[:300], time.time()))
+def log_tool(run_id, emp_id, tool, args, result, goal_id=None, task_id=None):
+    """Append-only: this row is the record of what an agent did, so nothing in the app deletes it."""
+    x("INSERT INTO audit_log(run_id,employee_id,tool,args,result_preview,ts,goal_id,task_id,user_id) VALUES(?,?,?,?,?,?,?,?,?)",
+      (run_id, emp_id, tool, json.dumps(args)[:2000], str(result)[:300], time.time(), goal_id, task_id, tenancy.acting_user()))
 def usage_summary(goal_id):
     return q1("SELECT COUNT(*) n, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o FROM runs WHERE goal_id=?", (goal_id,))
 def usage_by_employee():
@@ -112,12 +126,17 @@ def usage_by_employee():
 # approvals
 def create_approval(kind, summary, payload, requested_by):
     aid = new_id("apr")
-    x("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?)", (aid, kind, summary, json.dumps(payload), requested_by, "pending", None, time.time(), None))
+    x("INSERT INTO approvals VALUES(?,?,?,?,?,?,?,?,?,?)",
+      (aid, kind, summary, json.dumps(payload), requested_by, "pending", None, time.time(), None, tenancy.acting_user()))
     return get_approval(aid)
 def get_approval(aid): return q1("SELECT * FROM approvals WHERE id=?", (aid,))
 def list_approvals(status=None):
     if status: return q("SELECT * FROM approvals WHERE status=? ORDER BY created_at", (status,))
     return q("SELECT * FROM approvals ORDER BY created_at DESC LIMIT 50")
+def list_decided(limit=20):
+    """Approvals that are already approved, rejected or failed: the decision record the user cannot currently see."""
+    return q("SELECT * FROM approvals WHERE status!='pending' ORDER BY resolved_at DESC LIMIT ?", (limit,))
+
 def resolve_approval(aid, status, result=None):
     x("UPDATE approvals SET status=?, result=?, resolved_at=? WHERE id=?", (status, result, time.time(), aid))
 
@@ -149,26 +168,50 @@ def add_eval(task_id, score, details): x("INSERT INTO evals(task_id,score,detail
 def eval_summary(): return q1("SELECT COUNT(*) n, COALESCE(AVG(score),0) avg FROM evals")
 
 
+def prune_orphans():
+    """Drop rows whose goal or task no longer exists: a run that was in flight when work was deleted."""
+    with conn() as c:
+        c.execute("DELETE FROM tasks WHERE goal_id NOT IN (SELECT id FROM goals)")
+        c.execute("DELETE FROM runs WHERE task_id IS NOT NULL AND task_id NOT IN (SELECT id FROM tasks)")
+        c.execute("DELETE FROM runs WHERE goal_id IS NOT NULL AND goal_id NOT IN (SELECT id FROM goals)")
+        c.execute("DELETE FROM evals WHERE task_id NOT IN (SELECT id FROM tasks)")
+        c.execute("DELETE FROM task_versions WHERE task_id NOT IN (SELECT id FROM tasks)")
+        # audit_log is append-only on purpose: it records what happened, including work later deleted
+
 def delete_task(tid):
     with conn() as c:
-        c.execute("DELETE FROM audit_log WHERE run_id IN (SELECT id FROM runs WHERE task_id=?)", (tid,))
         c.execute("DELETE FROM runs WHERE task_id=?", (tid,))
         c.execute("DELETE FROM evals WHERE task_id=?", (tid,))
+        c.execute("DELETE FROM task_versions WHERE task_id=?", (tid,))
         c.execute("DELETE FROM tasks WHERE id=?", (tid,))
 
 def delete_goal(gid):
     """Remove a goal with its tasks, runs, audit rows and evals. Employees, skills and company are untouched."""
     for t in q("SELECT id FROM tasks WHERE goal_id=?", (gid,)): delete_task(t["id"])
     with conn() as c:
-        c.execute("DELETE FROM audit_log WHERE run_id IN (SELECT id FROM runs WHERE goal_id=?)", (gid,))
         c.execute("DELETE FROM runs WHERE goal_id=?", (gid,))
         c.execute("DELETE FROM goals WHERE id=?", (gid,))
+    prune_orphans()
 
 def reset_work():
     """Clear all work (goals, tasks, runs, reports, approvals, chats, meetings). Keeps the team, skills and company."""
     with conn() as c:
-        for table in ("audit_log", "evals", "runs", "tasks", "goals", "approvals", "messages", "meetings"):
+        for table in ("evals", "task_versions", "runs", "tasks", "goals", "approvals", "messages", "meetings"):
             c.execute(f"DELETE FROM {table}")
+    prune_orphans()
+
+def audit_rows(limit=500):
+    return q("SELECT a.id, a.ts, a.employee_id, e.name, e.role, a.tool, a.args, a.result_preview, a.goal_id, a.task_id, a.user_id "
+             "FROM audit_log a LEFT JOIN employees e ON e.id=a.employee_id ORDER BY a.id DESC LIMIT ?", (limit,))
+
+def migrate_audit_columns():
+    """Older databases have an audit_log without the goal/task/user columns."""
+    with conn() as c:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(audit_log)")}
+        for col in ("goal_id", "task_id", "user_id"):
+            if col not in cols: c.execute(f"ALTER TABLE audit_log ADD COLUMN {col} TEXT")
+        acols = {r[1] for r in c.execute("PRAGMA table_info(approvals)")}
+        if "requested_by_user" not in acols: c.execute("ALTER TABLE approvals ADD COLUMN requested_by_user TEXT")
 
 def search_work(query, n=20):
     """Case-insensitive substring search over task titles/outputs and goal reports."""
