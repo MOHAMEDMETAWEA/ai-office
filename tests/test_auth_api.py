@@ -87,6 +87,37 @@ class AuthApi(unittest.TestCase):
         self.assertNotEqual(status, "planning", "the goal never left planning: the background run lost its company")
         self.assertTrue(any(t["goal_id"] == gid for t in self.call("GET", "/api/state", headers=cookie)[1]["tasks"]))
 
+    def test_a_visitor_cannot_drain_the_demo(self):
+        """The open front door stays open, but a stranger cannot spend the account's daily model budget."""
+        from office import server as srv_mod
+        saved = config.GOALS_PER_HOUR_ANON, config.GOALS_ANON_DAILY
+        config.GOALS_PER_HOUR_ANON, config.GOALS_ANON_DAILY = 1, 5
+        self.addCleanup(setattr, config, "GOALS_PER_HOUR_ANON", saved[0])
+        self.addCleanup(setattr, config, "GOALS_ANON_DAILY", saved[1])
+        srv_mod.reset_goal_rate()
+        self.assertEqual(self.call("POST", "/api/goals", {"text": "a visitor's first try"})[0].status, 202)
+        second = self.call("POST", "/api/goals", {"text": "a visitor's second try"})
+        self.assertEqual(second[0].status, 429)
+        self.assertIn("too many requests", second[1]["error"])
+        r, _ = self.call("POST", "/api/signup", {"email": "limit@example.com", "password": "a long password"})
+        session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        cookie = {"Cookie": f"office_session={session}"}
+        csrf = self.call("GET", "/api/me", headers=cookie)[1]["csrf"]
+        self.assertEqual(self.call("POST", "/api/goals", {"text": "an account's goal"}, dict(cookie, **{"X-CSRF": csrf}))[0].status, 202)
+
+    def test_the_open_demo_has_a_daily_ceiling_across_all_visitors(self):
+        from office import server as srv_mod
+        saved = config.GOALS_PER_HOUR_ANON, config.GOALS_ANON_DAILY
+        config.GOALS_PER_HOUR_ANON, config.GOALS_ANON_DAILY = 100, 2
+        self.addCleanup(setattr, config, "GOALS_PER_HOUR_ANON", saved[0])
+        self.addCleanup(setattr, config, "GOALS_ANON_DAILY", saved[1])
+        srv_mod.reset_goal_rate()
+        self.assertEqual(self.call("POST", "/api/goals", {"text": "one"})[0].status, 202)
+        self.assertEqual(self.call("POST", "/api/goals", {"text": "two"})[0].status, 202)
+        third = self.call("POST", "/api/goals", {"text": "three"})
+        self.assertEqual(third[0].status, 429)
+        self.assertIn("used its allowance for today", third[1]["error"])
+
     def test_accounts_off_means_the_demo_is_unchanged(self):
         config.ACCOUNTS = False
         self.assertEqual(self.call("POST", "/api/signup", {"email": "g@example.com", "password": "a long password"})[0].status, 404)
