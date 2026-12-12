@@ -5,10 +5,16 @@ from tests.helpers import fresh
 class Api(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from office import config as cfg
+        cls._limits = (cfg.GOALS_PER_HOUR_ANON, cfg.GOALS_ANON_DAILY)
+        cfg.GOALS_PER_HOUR_ANON, cfg.GOALS_ANON_DAILY = 1000, 1000   # these tests are not visitors
         fresh(); cls.srv = server.make_server("127.0.0.1", 0); cls.port = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
     @classmethod
-    def tearDownClass(cls): cls.srv.shutdown(); cls.srv.server_close()
+    def tearDownClass(cls):
+        from office import config as cfg
+        cfg.GOALS_PER_HOUR_ANON, cfg.GOALS_ANON_DAILY = cls._limits
+        cls.srv.shutdown(); cls.srv.server_close()
 
     def call(self, method, path, body=None, headers=None, raw=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=15)
