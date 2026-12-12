@@ -210,6 +210,15 @@ class MockLLM:
                 if "hire" in p.lower():
                     return [("create_task", {"owner": "HR Manager", "title": "Hire a Social Media Manager",
                                              "description": "Draft a JD and request the new employee for CEO approval."})]
+                if "okr" in p.lower():
+                    return [("create_task", {"owner": "Product Manager", "title": "Draft Q1 objectives and key results", "description": "Three objectives, three measurable key results each, with the metric and the target."}),
+                            ("create_task", {"owner": "AI Researcher", "title": "Research benchmarks for the targets", "description": "What comparable shops achieve. Cite sources; separate confirmed facts from assumptions."})]
+                if "social post" in p.lower():
+                    return [("create_task", {"owner": "Copywriter", "title": "Write a month of social posts", "description": "Four weeks, platform per post, one hook and one CTA each."}),
+                            ("create_task", {"owner": "Video Editor", "title": "Plan two short videos for the month", "description": "Two 15-second vertical scripts with a shot list."})]
+                if "competitor" in p.lower():
+                    return [("create_task", {"owner": "AI Researcher", "title": "Write a competitor analysis", "description": "Three competitors, strengths, gaps and what to do about it. Cite sources."}),
+                            ("create_task", {"owner": "Product Manager", "title": "Turn the analysis into product scope", "description": "Scope, out of scope and acceptance criteria for the next release."})]
                 if any(w in p.lower() for w in ("morning brief", "calendar", "inbox")):
                     return [("create_task", {"owner": "Executive Assistant", "title": "Prepare the morning brief", "description": "Today's calendar, emails needing a reply, suggested drafts."}),
                             ("create_task", {"owner": "Product Manager", "title": "Propose today's top 3 priorities", "description": "Rank by impact and deadline."})]
@@ -236,12 +245,10 @@ class MockLLM:
             if p.startswith("MEETING_SUMMARY:"): return "Meeting summary: aligned on priorities; one follow-up task created."
             return "Hello CEO, tell me the goal and I will plan and assign it."
         if p.startswith("Overall goal:") or p.startswith("Task:"):
-            fn = DELIVERABLES.get(role)
-            if fn:
-                fb = re.search(r"CEO feedback on your previous version[^\n]*\n(.+?)\n\n", p, re.S)
-                note = f"\n\n## Revision\nApplied CEO feedback: _{fb.group(1).strip()[:200]}_\n" if fb else ""
-                return MOCK_BANNER + fn(topic, _task_title(p)) + note
-            return MOCK_BANNER + f"# {_task_title(p)}\n\nDone by {role} for: {topic}.\n\n- Scope understood\n- Work completed\n- Ready for review\n"
+            title = _task_title(p)
+            fb = re.search(r"CEO feedback on your previous version[^\n]*\n(.+?)\n\n", p, re.S)
+            note = f"\n\n## Revision\nApplied CEO feedback: _{fb.group(1).strip()[:200]}_\n" if fb else ""
+            return MOCK_BANNER + task_doc(title, topic, role) + note
         return f"[mock] Hi, I'm your {role}. Give me a task or ask me anything about my work. (offline demo reply to: {p[:60]})"
 
 MOCK_BANNER = "_Offline demo output (mock model). Content is illustrative, not real research or real model output._\n\n"
@@ -318,6 +325,85 @@ def _assistant(t, title):
 
 def _hr(t, title):
     return f"# {title}\n\nJob description drafted and sent to the CEO for approval. See the Approvals tab.\n"
+
+def _priorities(t, title, role):
+    body = (f"# {title}\n\n**For:** {t}\n\n## The three priorities\n"
+            "1. **Fix the thing customers already complain about.** It is the cheapest win and it stops the bleeding.\n"
+            "2. **Finish the one offer that is closest to selling.** Half-built options earn nothing.\n"
+            "3. **Set up one number to watch daily.** Without it, the next three weeks are guesswork.\n\n"
+            "## Why this order\n- The first two are reversible and cost no money.\n- The third makes everything after it measurable.\n\n"
+            "## Next step\n- Put each priority on the task board with one owner and a date.\n")
+    if role == "Product Manager":
+        body += ("\n## Scope\n- This week covers the three priorities above and nothing else.\n\n"
+                 "## Acceptance criteria\n- [ ] Each priority has one owner and a date\n"
+                 "- [ ] The first priority is finished before the second starts\n"
+                 "- [ ] The daily number is visible somewhere the team checks\n")
+    return body
+
+def _brief(t, title):
+    return (f"# {title}\n\n**For:** {t}\n\n## Calendar today\n- Checked the calendar for today; the events that need preparation are listed in the Calendar tab.\n\n"
+            "## Inbox\n- Two messages need a reply. Drafts are ready and waiting in Approvals; nothing was sent.\n\n"
+            "## Suggested order of the day\n1. Clear the two replies first; they unblock other people.\n"
+            "2. Then the one task that needs a clear head.\n3. Leave admin for after lunch.\n\n"
+            "_Mock output: the calendar and inbox are the local demo files, not a real mailbox._\n")
+
+def _followup(t, title):
+    return (f"# {title}\n\n**Meeting:** {t}\n\n## What was agreed\n- One owner per deliverable, and a review checkpoint before anything goes to the CEO.\n\n"
+            "## Next steps\n1. Each owner confirms their date.\n2. The follow-up note goes out after approval.\n3. Review at the next checkpoint.\n\n"
+            "## Open questions\n- Who signs off on the budget, and by when?\n")
+
+def _competitors(t, title):
+    return (f"# {title}\n\n**Topic:** {t}\n\n## Snapshot\n| Competitor | Strength | Gap |\n|---|---|---|\n"
+            "| Brand A | Wide reach | Generic message |\n| Brand B | Low price | Weak reviews |\n| Brand C | Strong design | Slow delivery |\n\n"
+            "## What it means for us\n- Compete on trust and speed, not on price.\n- The generic message of Brand A is the opening.\n\n"
+            "## Sources\n- Example Source 1: https://example.com/a (placeholder)\n\n## Confidence\nUnverified: mock data. Confirm each row before using it.\n")
+
+def _okr(t, title):
+    return (f"# {title}\n\n**For:** {t}\n\n## Objective 1: Make the shop easy to buy from\n"
+            "- KR1: checkout completes in under 2 minutes for 90% of buyers\n- KR2: cart abandonment below 60%\n- KR3: zero payment failures reported\n\n"
+            "## Objective 2: Build a repeat audience\n- KR1: 500 email subscribers\n- KR2: 20% of orders from returning buyers\n- KR3: one post per week published\n\n"
+            "## Objective 3: Know the numbers\n- KR1: a daily dashboard exists and is checked\n- KR2: cost per order known within 5%\n- KR3: monthly review done on time\n\n"
+            "_Mock output: targets are illustrative; set them from your own baseline._\n")
+
+def _social(t, title):
+    return (f"# {title}\n\n**For:** {t}\n\n## Week 1\n1. **Instagram:** the problem, in one sentence. CTA: save this.\n"
+            "2. **TikTok:** 15 seconds of the product in use. CTA: follow.\n3. **LinkedIn:** the story behind the change. CTA: comment.\n\n"
+            "## Week 2\n1. **Instagram:** a customer question answered. CTA: ask yours.\n2. **TikTok:** before and after. CTA: try it.\n3. **LinkedIn:** one lesson from the week. CTA: share.\n\n"
+            "## Recommendation\nStart with the TikTok cut; short video reaches new people fastest.\n")
+
+def _placeholder(t, title, role):
+    return (f"# {title}\n\n**For:** {t}\n\n> **Demo output only.** The scripted mock model has no real work for this task, "
+            f"so this card is deliberately short instead of showing an unrelated document. Run the same goal with a real model "
+            f"to see what the {role} would actually produce.\n\n"
+            f"## What this task asked for\n{title}, for: {t}\n\n"
+            f"## What a real run would produce\nA finished document with its own structure, checked against this task's acceptance criteria.\n")
+
+# Longest, most specific needles first: "product brief" must win over "brief".
+INTENTS = [("priorit", "priorities"), ("morning brief", "brief"), ("product brief", "spec"), ("spec", "spec"),
+           ("follow", "followup"), ("competitor", "competitors"), ("okr", "okr"), ("social post", "social"),
+           ("headline", "copy"), ("copy", "copy"), ("storyboard", "video"), ("video", "video"),
+           ("research", "research"), ("market", "research"), ("hire", "hr"), ("job description", "hr"),
+           ("review", "ads"), ("brief", "brief")]
+
+def task_doc(title, topic, role):
+    """The mock document is chosen by the TASK TITLE, not by the role, so a card never answers a different question."""
+    t = (title or "").lower()
+    for needle, kind in INTENTS:
+        if needle in t: break
+    else: kind = "placeholder"
+    if kind == "priorities": return _priorities(topic, title, role)
+    if kind == "brief": return _brief(topic, title)
+    if kind == "followup": return _followup(topic, title)
+    if kind == "competitors": return _competitors(topic, title)
+    if kind == "okr": return _okr(topic, title)
+    if kind == "social": return _social(topic, title)
+    if kind == "copy": return _copy(topic, title)
+    if kind == "video": return _video(topic, title)
+    if kind == "research": return _research(topic, title)
+    if kind == "spec": return _spec(topic, title)
+    if kind == "hr": return _hr(topic, title)
+    if kind == "ads": return _ads(topic, title)
+    return _placeholder(topic, title, role)
 
 DELIVERABLES = {"AI Researcher": _research, "Copywriter": _copy, "Video Editor": _video, "Product Manager": _spec,
                 "Ads Reviewer": _ads, "Executive Assistant": _assistant, "HR Manager": _hr}
