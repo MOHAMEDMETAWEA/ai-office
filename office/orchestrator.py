@@ -83,9 +83,19 @@ def execute_goal(goal_id, llm):
         finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
     tasks = db.list_tasks(goal_id)
     outs = "\n\n".join(f"## {db.get_employee(t['owner_id'])['name']} — {t['title']} [{t['status']}]\n{t['output']}" for t in tasks)
-    rep = run_agent(gm, REVIEW.format(goal=goal["text"], outputs=outs), llm, goal_id)
-    db.update_goal(goal_id, "done" if all(t["status"] == "done" for t in tasks) else "needs_attention", rep.text)
-    events.emit("report", goal_id=goal_id, text=rep.text, agent_id=gm["id"])
+    try:
+        rep = run_agent(gm, REVIEW.format(goal=goal["text"], outputs=outs), llm, goal_id)
+        text = rep.text
+    except Exception as e:
+        # The work is finished; the report is not. Saying so closes the goal. Letting the exception out
+        # leaves it "in_progress" for ever, which is the worst of both: the user waits, and nothing says why.
+        text = (f"The work is in the office, but the General Manager could not write the report: "
+                f"{type(e).__name__}: {e}")
+        db.update_goal(goal_id, "needs_attention", text)
+        events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
+        return db.get_goal(goal_id)
+    db.update_goal(goal_id, "done" if all(t["status"] == "done" for t in tasks) else "needs_attention", text)
+    events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
     return db.get_goal(goal_id)
 
 def run_goal(goal_text, llm, goal_id=None):
