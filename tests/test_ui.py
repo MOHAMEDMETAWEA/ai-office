@@ -322,5 +322,15 @@ class FirstRunUI(unittest.TestCase):
         self.assertRegex(pg.text_content("#setup"), "planning the work now|tasks done")
         # and the run must be real: the goal exists in the office and the board is live
         pg.wait_for_function("window.__office.D.goals.length>=1", timeout=15000)
-        pg.screenshot(path=f"{SHOTS}/first_run.png")
+        # one thing to do on the first screen: the normal composer waits its turn
+        self.assertFalse(pg.is_visible("#goal"))
+        self.assertFalse(pg.is_visible("#run"))
+        # and nothing runs off the side of a phone
+        for width in (390, 320):
+            pg.set_viewport_size({"width": width, "height": 844})
+            fits = pg.evaluate("""(()=>{const d=document.documentElement,c=document.querySelector('#setup .setup').getBoundingClientRect();
+                return {sw:d.scrollWidth,iw:window.innerWidth,right:Math.round(c.right)}})()""")
+            self.assertLessEqual(fits["sw"], fits["iw"], f"page scrolls sideways at {width}px")
+            self.assertLessEqual(fits["right"], fits["iw"], f"the setup card runs past the screen at {width}px")
+            pg.screenshot(path=f"{SHOTS}/first_run_{width}.png")
         self.assertEqual(self.errors, [])
