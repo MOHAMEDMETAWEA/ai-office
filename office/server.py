@@ -44,6 +44,47 @@ def accounts():
         _accounts = Accounts(config.ACCOUNTS_DB)
     return _accounts
 
+_GOAL_TRIES = {}          # who -> [timestamps], so one visitor cannot spend the account's daily model budget
+_GOAL_LOCK = threading.Lock()
+_ANON_DAY = {"day": None, "n": 0}
+
+
+def reset_goal_rate():
+    with _GOAL_LOCK:
+        _GOAL_TRIES.clear(); _ANON_DAY.update(day=None, n=0)
+
+
+FREE_POSTS = ("/api/signup", "/api/signin", "/api/signout", "/api/reset")
+
+
+def free_post(path):
+    """The only POSTs that may run without an allowance. Everything else is treated as work that can spend
+    the model, so a route added tomorrow is gated by default rather than by remembering to add a check."""
+    return path in FREE_POSTS or path.startswith("/api/skills/") \
+        or bool(re.fullmatch(r"/api/invites/[\w-]+/accept", path)) \
+        or bool(re.fullmatch(r"/api/approvals/[\w-]+/(approve|reject)", path))
+
+
+def spend_throttled(ip, user):
+    """Every route that reaches the model goes through here: a visitor gets a taste, an account gets an allowance."""
+    now = time.time()
+    with _GOAL_LOCK:
+        if user:
+            key, window, limit = "u:" + str(user), 3600, config.GOALS_PER_HOUR_USER
+        else:
+            day = int(now // 86400)
+            if _ANON_DAY["day"] != day: _ANON_DAY.update(day=day, n=0)
+            if _ANON_DAY["n"] >= config.GOALS_ANON_DAILY:
+                raise Err(429, "the open demo has used its allowance for today. Create an account to keep working.")
+            key, window, limit = "ip:" + ip, 3600, config.GOALS_PER_HOUR_ANON
+        tries = [t for t in _GOAL_TRIES.get(key, []) if now - t < window]
+        if len(tries) >= limit:
+            _GOAL_TRIES[key] = tries
+            raise Err(429, "too many requests from here this hour. Create an account for a working allowance.")
+        tries.append(now); _GOAL_TRIES[key] = tries
+        if not user: _ANON_DAY["n"] += 1
+
+
 def auth_throttled(ip):
     now = time.time()
     with _RATE_LOCK:
@@ -346,8 +387,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/reset":
             if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
             db.reset_work(); events.emit("reset", at=time.time()); return self._send(200, {"ok": True})
+        if not free_post(p):
+            spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
-            text = need(b, "text", 2000); gid = db.create_goal(text)
+            text = need(b, "text", 2000)
+            gid = db.create_goal(text)
             spawn(orchestrator.run_goal, text, get_llm(), gid, key=gid); return self._send(202, {"goal_id": gid})
         if p == "/api/skills":
             name, desc, body = need(b, "name", 41), need(b, "description", 200), need(b, "body", 20000)
