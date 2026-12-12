@@ -60,11 +60,15 @@ def csrf_for(session_token, secret):
 _slots = {}          # goal id -> "queued" | "running", so the UI can say which instead of "planning" forever
 
 def spawn(fn, *a, key=None):
+    # A thread starts with no tenant context, so carry the caller's company and user into it.
+    # Without this every background run reads the default database and a company's goal never starts.
+    tenant, user = tenancy.active(), tenancy.acting_user()
     def run():
         if key: _slots[key] = "queued"
         with _sem:
             if key: _slots[key] = "running"
-            try: fn(*a)
+            try:
+                with tenancy.scoped(tenant, user): fn(*a)
             except Exception as e: events.emit("error", message=f"{type(e).__name__}: {e}")
             finally:
                 if key: _slots.pop(key, None)
