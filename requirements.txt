@@ -1,2 +1,4 @@
-# Runtime has NO third-party dependencies (stdlib only). Dev/test UI only:
+# Runtime is stdlib-only on SQLite. psycopg is the one runtime dependency, and only a Postgres
+# deployment needs it (DATABASE_URL set); SQLite installs nothing.
 # playwright   (only for tests/test_ui.py)
+psycopg[binary]>=3.1   # only used when DATABASE_URL is a postgres:// URL
