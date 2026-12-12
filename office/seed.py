@@ -54,7 +54,7 @@ def migrate_owner_name():
     db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('owner_name_migration',?)", (str(OWNER_NAME_MIGRATION),))
 
 def seed():
-    db.init(); skills.install_defaults(); providers.seed_demo()
+    db.init(); db.migrate_audit_columns(); skills.install_defaults(); providers.seed_demo()
     # a restart kills in-flight work: never leave it looking "in progress" forever
     db.x("UPDATE tasks SET status='blocked', output=COALESCE(output,'Interrupted by a restart') WHERE status='in_progress'")
     db.x("UPDATE goals SET status='needs_attention' WHERE status IN ('planning','in_progress')")
