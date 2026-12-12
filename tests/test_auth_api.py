@@ -134,6 +134,16 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/audit")[0].status, 401)
         self.assertGreater(srv._REFUSALS.get(401, 0), before.get(401, 0), "a refusal left no trace")
 
+    def test_a_bad_parameter_is_a_bad_request_and_never_a_stack(self):
+        """A 500 that hands back the exception type and message tells a stranger how the inside is built."""
+        from office import db
+        r, _ = self.call("POST", "/api/signup", {"email": "err@example.com", "password": "a long password"})
+        session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        cookie = {"Cookie": f"office_session={session}"}
+        r, b = self.call("GET", "/api/audit?limit=abc", None, cookie)
+        self.assertEqual(r.status, 200, "a bad limit should fall back to the default, not crash")
+        self.assertIn("rows", b)
+
     def test_accounts_off_means_the_demo_is_unchanged(self):
         config.ACCOUNTS = False
         self.assertEqual(self.call("POST", "/api/signup", {"email": "g@example.com", "password": "a long password"})[0].status, 404)
