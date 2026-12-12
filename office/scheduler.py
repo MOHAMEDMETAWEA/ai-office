@@ -8,6 +8,7 @@ def run_schedule(s, llm):
     if not emp: return None
     gid = db.create_goal(f"Scheduled: {s['name']}", "in_progress")
     t = db.create_task(gid, s["name"], s["prompt"], emp["id"], emp["id"])
+    if t is None: return
     events.emit("task_created", task=t, owner=emp["name"], owner_id=emp["id"], creator_id=emp["id"], scheduled=True)
     return execute_goal(gid, llm)
 
