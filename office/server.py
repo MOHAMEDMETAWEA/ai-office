@@ -473,12 +473,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _sse(self):
         q = queue.Queue(maxsize=500); push = lambda ev: q.put_nowait(ev) if not q.full() else None
-        events.subscribe(push)
+        scope = events.ANY if not config.ACCOUNTS else tenancy.active()
+        events.subscribe(push, scope)      # one company's stream, never the whole process's
         try:
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Frame-Options", "DENY"); self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
-            for ev in events.recent()[-50:]: self.wfile.write(f"data: {json.dumps(ev, default=str)}\n\n".encode())
+            for ev in events.recent(scope)[-50:]: self.wfile.write(f"data: {json.dumps(ev, default=str)}\n\n".encode())
             self.wfile.write(b'data: {"type": "replay_done"}\n\n'); self.wfile.flush()
             while True:
                 try: self.wfile.write(f"data: {json.dumps(q.get(timeout=15), default=str)}\n\n".encode())
