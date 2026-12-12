@@ -75,6 +75,11 @@ class _RateLimiter:
 
 _limiter = {"rpm": None, "obj": None}
 _sticky = {"model": None}
+
+
+def serving_model():
+    """Which model is answering right now: the sticky free pick, or the configured one."""
+    return _sticky.get("model") or config.LLM_MODEL
 _catalog = {"t": 0.0, "ids": []}
 PREFER = ("gpt-oss", "llama-3.3", "qwen", "glm", "deepseek", "gemma")      # heuristic preference among free tool-capable models
 
