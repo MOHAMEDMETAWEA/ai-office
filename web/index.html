@@ -18,6 +18,10 @@ canvas{width:100%;height:100%;display:block;touch-action:none}#zoom{position:abs
 #legend{position:absolute;left:10px;top:10px;background:rgba(20,20,19,.72);color:#fff;border-radius:10px;padding:6px 10px;font-size:12px;display:flex;gap:10px;align-items:center;backdrop-filter:blur(4px)}
 #legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:#9ca3af}#legend i.w{background:#f59e0b}
 #ticker{margin-top:8px;font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:18px}
+.setup{border:1px solid var(--ac);border-radius:12px;padding:12px;margin:0 0 14px;background:color-mix(in srgb,var(--ac) 7%,transparent)}
+.setup .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.setup input{flex:1 1 100%;min-width:0}
+.setup button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
 #tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;position:sticky;top:0;background:var(--bg);z-index:3}
 #tabs button{flex:0 0 auto;border-radius:99px;padding:7px 14px}#tabs .on{background:var(--ac);color:#fff;border-color:var(--ac)}
 .badge{background:var(--err);color:#fff;border-radius:99px;font-size:11px;padding:0 6px;margin-left:4px}
@@ -139,7 +143,7 @@ kbd{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid
 <nav id="tabs"></nav>
 <div class="left"><div id="box"><canvas id="cv" role="img" aria-label="Isometric view of the AI office: employees at desks, working or idle"></canvas><div id="legend"><span><i class="w"></i><b id="nwork">0</b> working</span><span><i></i><b id="nidle">0</b> idle</span></div><div id="speaking" aria-live="polite" style="display:none;position:absolute;right:12px;top:12px;background:var(--card,#151b26);color:var(--fg,#e8edf5);border:1px solid var(--bd,#2a3242);border-radius:999px;padding:3px 10px;font-size:12px"></div><div id="atoast" aria-live="polite"></div><div id="zoom"><button data-z="+" aria-label="Zoom in">＋</button><button data-z="-" aria-label="Zoom out">－</button><button data-z="r" aria-label="Reset view">⟲</button></div></div><div id="ticker" aria-live="polite"></div></div>
 <div class="side">
-<section id="p-goal"><h2>Give the General Manager a goal</h2>
+<section id="p-goal"><div id="setup"></div><h2>Give the General Manager a goal</h2>
 <div class="row"><input id="goal" placeholder="e.g. Launch a coffee brand campaign" maxlength="2000"><div class="mut" id="gcount" style="font-size:11.5px;text-align:right;flex-basis:100%">0/2000</div><button class="p" id="run">Run goal</button></div>
 <div class="ex" id="examples"></div>
 <h2>Goals</h2><div id="goals"></div><div class="row" style="margin-top:8px"><button class="sm d" id="reset" style="display:none" title="Delete every goal, task and report. The team and skills stay.">Reset demo</button></div><h2>Live activity</h2><div id="feed"></div></section>
@@ -222,7 +226,7 @@ function renderGoals(){$('#goals').innerHTML=D.goals.map(g=>{const ts=D.tasks.fi
   ${busy?'':`<div class="act"><button class="sm" data-rerun="${esc(g.id)}" title="Run this goal again as a new goal">↻ Run again</button>${D.can_delete?`<button class="sm d" data-del-goal="${esc(g.id)}" title="Delete this goal and its tasks">✕ Delete</button>`:''}</div>`}${g.report?`<details open><summary class="mut" style="cursor:pointer;margin-top:8px">CEO report</summary><div class="md doc">${md(g.report)}</div><div class="act"><button class="sm" data-copy="${esc(g.id)}">Copy report</button><button class="sm" data-export="${esc(g.id)}">⬇ Download all (.md)</button><button class="sm" data-zip="${esc(g.id)}">⬇ Download .zip</button></div></details>`:''}</div>`}).join('')||'<div class="welcome"><b>Welcome. How this works</b><ol><li>Type a goal (or tap an example above) and press Run goal.</li><li>The General Manager splits it into tasks for the right employees.</li><li>Open any card on the Tasks tab to read, revise or download the work.</li><li>Anything with side effects, like hiring, waits for your approval.</li></ol></div>'}
 let TF='';function renderTasks(){const cols=[['backlog','Backlog'],['in_progress','In progress'],['done','Done'],['blocked','Blocked']];
  $('#tasks').innerHTML=D.tasks.length?`<div class="row" style="margin-bottom:10px"><select id="tf"><option value="">All employees</option>${D.employees.map(e=>`<option value="${esc(e.id)}" ${TF===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select></div><div class="kan">${cols.map(([k,l])=>{const ts=D.tasks.filter(t=>t.status===k&&(!TF||t.owner_id===TF));return `<div class="col"><h3>${l}<span>${ts.length}</span></h3>${ts.map(t=>`<button class="card item" data-task="${esc(t.id)}"><div class="who">${avatar(emp(t.owner_id))}<span>${esc(nameOf(t.owner_id))} · ${esc((emp(t.owner_id)||{}).role||'')}</span></div><div class="ttl">${esc(t.title)}</div>${t.preview?`<div class="pv">${esc(t.preview)}</div>`:''}<div style="margin-top:6px">${chip(t.status)}${t.score!=null?` <span class="chip">quality ${Math.round(t.score*100)}%</span>`:''}</div></button>`).join('')||'<div class="mut" style="font-size:12px;padding:4px">Empty</div>'}</div>`}).join('')}</div>`:'<div class="mut">No tasks yet. Run a goal and the team will fill this board.</div>'}
-function renderAll(){renderTabs();const _rs=$('#reset');if(_rs)_rs.style.display=D.can_delete?'':'none';const mq=D.metrics||{},ql=$('#quota');if(mq.daily_limit>0){ql.style.display='inline';ql.textContent=`LLM calls today ≈ ${mq.llm_calls_today}/${mq.daily_limit}`;ql.style.color=mq.llm_calls_today>=mq.daily_limit*.8?'var(--warn)':''}else ql.style.display='none';
+function renderAll(){renderTabs();if(typeof renderSetup==='function')renderSetup();const _rs=$('#reset');if(_rs)_rs.style.display=D.can_delete?'':'none';const mq=D.metrics||{},ql=$('#quota');if(mq.daily_limit>0){ql.style.display='inline';ql.textContent=`LLM calls today ≈ ${mq.llm_calls_today}/${mq.daily_limit}`;ql.style.color=mq.llm_calls_today>=mq.daily_limit*.8?'var(--warn)':''}else ql.style.display='none';
  $('#examples').innerHTML=EXAMPLES.map(x=>`<button data-ex="${esc(x)}">${esc(x)}</button>`).join('');
  const md_=D.mode||{},mb=$('#modebadge');if(md_.provider){mb.style.display='inline-block';mb.innerHTML=md_.mock?'<span class="bf">Demo: scripted mock AI</span><span class="bs">Mock AI</span>':'<span class="bf">Live model: '+esc(md_.provider)+'</span><span class="bs">Live AI</span>';mb.style.color=md_.mock?'var(--warn)':'var(--ok)';mb.style.borderColor=md_.mock?'var(--warn)':'var(--ok)';mb.title=md_.mock?'Offline mock mode: outputs are illustrative, not real AI output':'Real model calls'}
  {const m=D.metrics||{},dn=(m.tasks_by_status||{}).done||0,pts=dn*10+Math.round((m.eval_avg||0)*dn*5),sc=$('#score');sc.style.display='inline-block';sc.textContent='Level '+(Math.floor(pts/100)+1)+' · '+pts+' pts'}renderGoals();renderTasks();if(tab==='skills')renderSkills();if(tab==='time')renderTimeline();
@@ -252,6 +256,55 @@ document.addEventListener('click',async e=>{
  if(e.target.closest('#reset')){if(!confirm('Delete every goal, task, report and approval? The team, skills and company stay.'))return;try{await post('/api/reset');toast('Demo reset');SK=[];refresh();renderSkills()}catch(err){toast(err.message)}return}
  const b=e.target.closest('#cosave,#coteam');if(!b)return;b.disabled=true;try{if(b.id==='cosave'){await post('/api/company',{name:$('#coname').value,type:$('#cotype').value,owner:$('#coowner').value});CODIRTY=null;toast('Company saved')}else{const r=await post('/api/company/team');toast(r.requested.length+' hire requests waiting in Approvals')}}catch(err){toast(err.message)}await renderCompany();await renderTeam();refresh()});
 renderCompany();
+
+// ---- first run: from a brand-new account to a working office, on one screen ----
+let SU={type:'',busy:'',err:''};
+const isHire=a=>a&&a.kind==='create_employee';
+function pendingHires(){return (D.approvals||[]).filter(isHire)}
+function renderSetup(){
+ const box=$('#setup');if(!box)return;
+ if(!D.accounts){box.innerHTML='';return}                     // the open demo has nothing to set up
+ const co=CO||{},hires=pendingHires();
+ const running=(D.goals||[]).find(g=>g.status!=='done');
+ if(!co.type){
+  box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Set up your office <span class="mut" style="text-transform:none;letter-spacing:0">(one minute)</span></h2>
+   <div class="mut">Your office comes with ${(D.employees||[]).length} teammates already. Name it, say what the business does, and add the roles that business usually needs.</div>
+   <div class="row"><input id="su-name" placeholder="Company name" maxlength="60" value="${esc(co.name||'')}" aria-label="Company name" style="max-width:220px"><input id="su-owner" placeholder="Your name" maxlength="40" value="${esc(co.owner||'')}" aria-label="Owner name" style="max-width:140px"></div>
+   <div class="row">${(co.types||[]).map(t=>`<button class="sm ${SU.type===t.key?'on':''}" data-su-type="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>
+   <div class="row"><button class="p" id="su-go" ${SU.type&&!SU.busy?'':'disabled'}>${SU.busy||'Set up my office'}</button></div>
+   <div class="mut" id="su-msg" style="margin-top:8px">${SU.err?esc(SU.err):SU.type?'Ready when you are.':(SU.busy||'Pick a business type to continue.')}</div></div>`;
+  return}
+ if(hires.length){
+  box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Approve your team <span class="mut" style="text-transform:none;letter-spacing:0">(${hires.length} waiting)</span></h2>
+   <div class="mut">${hires.map(h=>esc(h.summary)).join(' · ')}</div>
+   <div class="row"><button class="p" id="su-approve" ${SU.busy?'disabled':''}>${SU.busy||('Approve all '+hires.length)}</button><button class="sm" id="su-skip">Decide later</button></div>
+   <div class="mut" id="su-msg" style="margin-top:8px">Each one is a real decision, and each one puts a person on your floor.</div></div>`;
+  return}
+ const g=running,ts=g?D.tasks.filter(t=>t.goal_id===g.id):[],dn=ts.filter(t=>t.status==='done').length;
+ box.innerHTML=`<div class="setup"><h2 style="margin-top:0">${g?'Your office is working':'Your office is ready'}</h2>
+  <div class="mut">${g?(ts.length?`${dn} of ${ts.length} tasks done. The manager writes the report last, so give it about a minute.`:'The manager is planning the work now. The board fills as each task is handed out.')
+                     :`${(D.employees||[]).length} teammates on the floor. Give them one job and watch it get done.`}</div>
+  <div class="row"><input id="su-goal" placeholder="e.g. Write a reply to a customer asking about delivery time" maxlength="2000" style="min-width:200px" ${g?'disabled':''}><button class="p" id="su-run" ${g?'disabled':''}>Run my first goal</button></div>
+  <div class="mut" id="su-msg" style="margin-top:8px">${g?'Live: the board fills as each task finishes.':'A short goal finishes in about a minute.'}</div></div>`;
+}
+document.addEventListener('click',async e=>{
+ const t=e.target.closest('[data-su-type]');
+ if(t){SU.type=t.dataset.suType;renderSetup();return}
+ if(e.target.closest('#su-go')){const nm=($('#su-name')||{}).value||'',ow=($('#su-owner')||{}).value||'';
+  SU.err='';SU.busy='Setting up…';renderSetup();
+  try{await post('/api/company',{name:nm,type:SU.type,owner:ow});
+      const r=await post('/api/company/team');CODIRTY=null;toast((r.requested.length||0)+' teammate suggestions waiting for your approval')}
+  catch(err){SU.err=err.message}
+  SU.busy='';await renderCompany();refresh();return}
+ if(e.target.closest('#su-approve')){const hs=pendingHires();
+  for(let i=0;i<hs.length;i++){SU.busy=`Approving ${i+1} of ${hs.length}…`;renderSetup();
+   try{await post('/api/approvals/'+hs[i].id+'/approve')}catch(err){toast(err.message)}}
+  SU.busy='';refresh();return}
+ if(e.target.closest('#su-skip')){const b=$('#setup');b.innerHTML='<div class="setup"><div class="mut">Approvals are waiting in the Approvals tab whenever you want them.</div></div>';return}
+ if(e.target.closest('#su-run')){const v=($('#su-goal').value||'').trim();if(!v)return toast('Write the job first');
+  try{await post('/api/goals',{text:v});toast('Started: the office is working on it')}catch(err){toast(err.message)}
+  refresh();return}
+});
 let CAT=[];async function renderTeam(){try{CAT=await api('/api/catalog')}catch(e){return toast(e.message,'err')}
  $('#catalog').innerHTML=CAT.map(c=>`<div class="item"><div><b>${esc(c.name)}</b> · ${esc(c.role)} ${c.hired?`<span class="chip done">hired</span>`:c.pending?chip("pending"):""}</div><div class="mut">${esc(c.job_description)}</div><div class="mut">Skills: ${c.skills.map(esc).join(', ')}</div><div class="row" style="margin-top:6px"><button class="p" data-hire="${esc(c.key)}" ${c.hired||c.pending?'disabled':''}>${c.hired?'On the team':c.pending?'Waiting for approval':'Request hire'}</button></div></div>`).join('')}
 document.addEventListener('click',async e=>{const b=e.target.closest('button[data-hire]');if(!b)return;b.disabled=true;try{await post('/api/catalog/hire',{key:b.dataset.hire});toast('Hire requested. Approve it in the Approvals tab.')}catch(err){toast(err.message)}await renderTeam();refresh()});
