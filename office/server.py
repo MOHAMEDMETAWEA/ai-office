@@ -66,23 +66,21 @@ def free_post(path):
 
 
 def spend_throttled(ip, user):
-    """Every route that reaches the model goes through here: a visitor gets a taste, an account gets an allowance."""
+    """Every POST that can spend the model passes here. With accounts on, the open demo is read-only:
+    a visitor may look, and only a session may start work. A signed-in caller gets an hourly allowance,
+    so one account with a script cannot spend the whole daily budget either."""
+    if not config.ACCOUNTS:
+        return                       # single-tenant deployment: protected by its token or its network, not by a session
+    if not user:
+        raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
     now = time.time()
     with _GOAL_LOCK:
-        if user:
-            key, window, limit = "u:" + str(user), 3600, config.GOALS_PER_HOUR_USER
-        else:
-            day = int(now // 86400)
-            if _ANON_DAY["day"] != day: _ANON_DAY.update(day=day, n=0)
-            if _ANON_DAY["n"] >= config.GOALS_ANON_DAILY:
-                raise Err(429, "the open demo has used its allowance for today. Create an account to keep working.")
-            key, window, limit = "ip:" + ip, 3600, config.GOALS_PER_HOUR_ANON
+        key, window, limit = "u:" + str(user), 3600, config.GOALS_PER_HOUR_USER
         tries = [t for t in _GOAL_TRIES.get(key, []) if now - t < window]
         if len(tries) >= limit:
             _GOAL_TRIES[key] = tries
-            raise Err(429, "too many requests from here this hour. Create an account for a working allowance.")
+            raise Err(429, "too many requests this hour. Your allowance resets within the hour.")
         tries.append(now); _GOAL_TRIES[key] = tries
-        if not user: _ANON_DAY["n"] += 1
 
 
 def auth_throttled(ip):
