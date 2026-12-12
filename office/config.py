@@ -21,6 +21,13 @@ def _f(k, d): return float(os.getenv(k, d))
 DB_PATH = os.getenv("OFFICE_DB", "office.db")
 DATA_DIR = os.getenv("OFFICE_DATA", "data")
 SKILLS_DIR = os.getenv("OFFICE_SKILLS", "skills")
+TENANTS_DIR = os.getenv("OFFICE_TENANTS", "tenants")   # one SQLite file per company
+TENANT_BACKEND = os.getenv("TENANT_BACKEND", "sqlite")
+ACCOUNTS = os.getenv("OFFICE_ACCOUNTS", "0") == "1"      # off by default: the public demo stays open
+ACCOUNTS_DB = os.getenv("OFFICE_ACCOUNTS_DB", "accounts.db")
+DEMO_RESET_HOURS = _f("DEMO_RESET_HOURS", 6)   # the open demo clears its work on this cadence; 0 disables
+SESSION_COOKIE = "office_session"
+CSRF_COOKIE = "office_csrf"  # sqlite today; a hosted database later, same interface
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "anthropic")      # anthropic | openrouter | openai_compat | mock
 COMPAT = ("openrouter", "openai_compat")
 LLM_MODEL = os.getenv("LLM_MODEL") or ("auto-free" if LLM_PROVIDER in COMPAT else "claude-sonnet-5-5")
@@ -31,7 +38,7 @@ MAX_RPM = _i("LLM_MAX_RPM", -1)                              # -1 = auto (18/min
 DAILY_REQUEST_LIMIT = _i("DAILY_REQUEST_LIMIT", -1)          # -1 = auto (50 for OpenRouter free models)
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
-MAX_OUTPUT_TOKENS = _i("MAX_OUTPUT_TOKENS", 2048)
+MAX_OUTPUT_TOKENS = _i("MAX_OUTPUT_TOKENS", 4096)   # a real deliverable needs more than 2048; below this they get cut
 MAX_STEPS = _i("MAX_STEPS", 8)
 MAX_TOKENS_PER_RUN = _i("MAX_TOKENS_PER_RUN", 40000)
 MAX_TASKS_PER_GOAL = _i("MAX_TASKS_PER_GOAL", 6)
