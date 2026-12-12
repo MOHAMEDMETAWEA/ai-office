@@ -116,6 +116,24 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(third[0].status, 429)
         self.assertIn("allowance", third[1]["error"])
 
+    def test_a_dead_session_cookie_says_the_session_ended(self):
+        """A cookie that names no session is not a visitor: it is someone whose sign-in ran out, and telling
+        them so is the difference between a product that respects them and one that quietly logs them out."""
+        dead = {"Cookie": "office_session=not-a-real-session"}
+        r, b = self.call("GET", "/api/audit", headers=dead)
+        self.assertEqual(r.status, 401)
+        self.assertIn("session has ended", b["error"])
+        self.assertIn("Max-Age=0", (r.getheader("Set-Cookie") or ""), "the dead cookie should be cleared")
+        r2, b2 = self.call("POST", "/api/goals", {"text": "x"}, dead)
+        self.assertEqual(r2.status, 401)
+        self.assertIn("session has ended", b2["error"])
+
+    def test_a_refusal_is_counted_and_logged(self):
+        from office import server as srv
+        before = dict(srv._REFUSALS)
+        self.assertEqual(self.call("GET", "/api/audit")[0].status, 401)
+        self.assertGreater(srv._REFUSALS.get(401, 0), before.get(401, 0), "a refusal left no trace")
+
     def test_accounts_off_means_the_demo_is_unchanged(self):
         config.ACCOUNTS = False
         self.assertEqual(self.call("POST", "/api/signup", {"email": "g@example.com", "password": "a long password"})[0].status, 404)
