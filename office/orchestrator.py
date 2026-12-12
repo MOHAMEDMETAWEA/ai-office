@@ -106,7 +106,13 @@ def run_goal(goal_text, llm, goal_id=None):
         db.update_goal(goal_id, "failed", msg)
         events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
     if not db.list_tasks(goal_id):
-        msg = "The General Manager read the goal but created no tasks." + (f" Model error: {plan.error}" if plan.error else "")
+        # A model that answers a planning prompt in prose has not planned. Ask once more, plainly, for tool calls only.
+        strict = PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL) + \
+            "\n\nYou did not call create_task. Reply now by calling the create_task tool once per task, with no prose."
+        try: run_agent(gm, strict, llm, goal_id)
+        except Exception as e: events.emit("error", message=f"planning retry: {type(e).__name__}: {e}")
+        if db.list_tasks(goal_id): return execute_goal(goal_id, llm)
+        msg = "The General Manager read the goal but created no tasks, twice: once as asked, and once when told to reply only with create_task calls." + (f" Model error: {plan.error}" if plan.error else "")
         db.update_goal(goal_id, "failed", msg)
         events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
     return execute_goal(goal_id, llm)
