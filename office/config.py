@@ -57,6 +57,9 @@ MOCK_DELAY = _f("MOCK_DELAY", 0.0)   # seconds per mock LLM call (makes demos/an
 # Per-IP request budget per minute on /api/*. POST is the expensive one (each POST can start a run).
 RATE_LIMIT_POST = _i("RATE_LIMIT_POST_PER_MIN", 60)
 RATE_LIMIT_GET = _i("RATE_LIMIT_GET_PER_MIN", 1800)
+GOALS_PER_HOUR_ANON = _i("GOALS_PER_HOUR_ANON", 2)      # a visitor may try the demo, not drain it
+GOALS_PER_HOUR_USER = _i("GOALS_PER_HOUR_USER", 10)     # an account gets a working allowance
+GOALS_ANON_DAILY = _i("GOALS_ANON_DAILY", 5)            # the whole open demo, per day, across all visitors
 
 def is_compat(): return LLM_PROVIDER in COMPAT
 def is_free_model(m=None): m = m or LLM_MODEL; return m == "auto-free" or m.endswith(":free")
