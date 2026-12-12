@@ -19,8 +19,11 @@ canvas{width:100%;height:100%;display:block;touch-action:none}#zoom{position:abs
 #legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;background:#9ca3af}#legend i.w{background:#f59e0b}
 #ticker{margin-top:8px;font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:18px}
 .setup{border:1px solid var(--ac);border-radius:12px;padding:12px;margin:0 0 14px;background:color-mix(in srgb,var(--ac) 7%,transparent)}
-.setup .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
-.setup input{flex:1 1 100%;min-width:0}
+.setup .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;max-width:100%;min-width:0}
+.setup input{flex:1 1 100%;min-width:0;max-width:100%}
+.setup button{max-width:100%}
+.setup,.setup *{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#p-goal.firstrun>*:not(#setup){display:none!important}
 .setup button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
 #tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;position:sticky;top:0;background:var(--bg);z-index:3}
 #tabs button{flex:0 0 auto;border-radius:99px;padding:7px 14px}#tabs .on{background:var(--ac);color:#fff;border-color:var(--ac)}
@@ -123,6 +126,7 @@ h2{font-size:11px;font-weight:650;letter-spacing:.09em;margin:20px 0 10px}
 #p-goal>.row{flex-direction:column}#goal{flex:1 1 auto;width:100%;font-size:15px}#run{width:100%;padding:11px 14px}
 .ex{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ex button{border-radius:12px;text-align:left;white-space:normal;line-height:1.35;padding:10px 13px;border:1px solid var(--bd)}
 @media(max-width:700px){.ex{grid-template-columns:1fr}.app{padding-bottom:130px}#box{height:56vh}}
+@media(max-width:700px){.app{grid-template-columns:minmax(0,1fr)}.left,#box{max-width:100%;overflow:hidden}#cv{max-width:100%}}
 .card,.sk,.goal button,.act button{white-space:normal}.card,.sk{overflow-wrap:anywhere}
 @media(max-width:700px){#goal{font-size:14px}}
 #p-goal>.row{gap:10px}.ex{margin:14px 0 4px}
@@ -263,7 +267,11 @@ const isHire=a=>a&&a.kind==='create_employee';
 function pendingHires(){return (D.approvals||[]).filter(isHire)}
 function renderSetup(){
  const box=$('#setup');if(!box)return;
- if(!D.accounts){box.innerHTML='';return}                     // the open demo has nothing to set up
+ const section=document.getElementById('p-goal');
+ const firstDone=(D.goals||[]).some(g=>g.status==='done');
+ const on=!!D.accounts&&!firstDone&&!box.dataset.skip;        // one thing to do on the first screen, and only one
+ if(section)section.classList.toggle('firstrun',on);
+ if(!D.accounts||firstDone){box.innerHTML='';return}          // the open demo has nothing to set up; a finished goal means setup is over
  const co=CO||{},hires=pendingHires();
  const running=(D.goals||[]).find(g=>g.status!=='done');
  if(!co.type){
@@ -300,7 +308,8 @@ document.addEventListener('click',async e=>{
   for(let i=0;i<hs.length;i++){SU.busy=`Approving ${i+1} of ${hs.length}…`;renderSetup();
    try{await post('/api/approvals/'+hs[i].id+'/approve')}catch(err){toast(err.message)}}
   SU.busy='';refresh();return}
- if(e.target.closest('#su-skip')){const b=$('#setup');b.innerHTML='<div class="setup"><div class="mut">Approvals are waiting in the Approvals tab whenever you want them.</div></div>';return}
+ if(e.target.closest('#su-skip')){const b=$('#setup');b.dataset.skip='1';b.innerHTML='<div class="setup"><div class="mut">Approvals are waiting in the Approvals tab whenever you want them.</div></div>';
+  const sec=document.getElementById('p-goal');if(sec)sec.classList.remove('firstrun');return}
  if(e.target.closest('#su-run')){const v=($('#su-goal').value||'').trim();if(!v)return toast('Write the job first');
   try{await post('/api/goals',{text:v});toast('Started: the office is working on it')}catch(err){toast(err.message)}
   refresh();return}
