@@ -65,17 +65,23 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
                         except KeyError as e: res = f"Error: missing argument {e}"
                         except Exception as e: res = f"Error: {e}"
                     res = str(res)[:tools.MAX_RESULT]
-                    db.log_tool(run_id, emp["id"], b.name, b.input, res)
+                    db.log_tool(run_id, emp["id"], b.name, b.input, res, ctx.goal_id, task_id)
                     results.append({"type": "tool_result", "tool_use_id": b.id, "content": res})
                 messages.append({"role": "user", "content": results}); continue
             if r.stop_reason == "max_tokens":
-                last_text += "\n[output truncated: raise MAX_OUTPUT_TOKENS]"; status = "ok"; break
+                last_text += ("\n\n---\n**This deliverable was cut short.** The model reached the output limit "
+                               f"({config.MAX_OUTPUT_TOKENS} tokens) before it finished. Ask for changes to continue it, "
+                               "or raise MAX_OUTPUT_TOKENS on the server.")
+                status = "ok"; break
             if r.stop_reason == "pause_turn": continue          # server-side tool loop paused: resume with same history
             status = "ok"; break
     except Exception as e:
         status, err = "error", f"{type(e).__name__}: {e}"
         last_text = last_text or f"Run failed: {err}"
-    db.log_run(run_id, emp["id"], task_id, ctx.goal_id, steps, in_tok, out_tok, status, err)
+    if ctx.goal_id and not db.get_goal(ctx.goal_id):
+        db.prune_orphans()          # the goal was deleted or reset while this run was in flight: leave nothing behind
+    else:
+        db.log_run(run_id, emp["id"], task_id, ctx.goal_id, steps, in_tok, out_tok, status, err)
     if announce: events.emit("agent_state", agent_id=emp["id"], name=emp["name"], state="idle", run_status=status)
     return RunResult(last_text, status, steps, in_tok, out_tok, ctx.goal_id, err)
 
