@@ -60,7 +60,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 .meta{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:12.5px;color:var(--mut)}
 .doc{border:1px solid var(--bd);border-radius:12px;padding:6px 16px 12px;background:var(--bg)}
 pre{white-space:pre-wrap;word-break:break-word;font:12.5px/1.4 ui-monospace,Menlo,monospace;margin:6px 0 0}
-#toast{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));background:var(--err);color:#fff;padding:10px 12px;border-radius:10px;display:none;z-index:30}
+#toast{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));background:var(--ac);color:#04211d;font-weight:500;padding:10px 12px;border-radius:10px;display:none;z-index:30}#toast.err{background:var(--err);color:#fff;font-weight:400}
 label.pk{display:inline-flex;gap:5px;align-items:center;margin:0 10px 6px 0;font-size:13.5px}
 
 /* ui-sleeker: layout and polish */
@@ -140,7 +140,7 @@ kbd{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid
 <div class="left"><div id="box"><canvas id="cv" role="img" aria-label="Isometric view of the AI office: employees at desks, working or idle"></canvas><div id="legend"><span><i class="w"></i><b id="nwork">0</b> working</span><span><i></i><b id="nidle">0</b> idle</span></div><div id="atoast" aria-live="polite"></div><div id="zoom"><button data-z="+" aria-label="Zoom in">＋</button><button data-z="-" aria-label="Zoom out">－</button><button data-z="r" aria-label="Reset view">⟲</button></div></div><div id="ticker" aria-live="polite"></div></div>
 <div class="side">
 <section id="p-goal"><h2>Give the General Manager a goal</h2>
-<div class="row"><input id="goal" placeholder="e.g. Launch a coffee brand campaign" maxlength="2000"><button class="p" id="run">Run goal</button></div>
+<div class="row"><input id="goal" placeholder="e.g. Launch a coffee brand campaign" maxlength="2000"><div class="mut" id="gcount" style="font-size:11.5px;text-align:right;flex-basis:100%">0/2000</div><button class="p" id="run">Run goal</button></div>
 <div class="ex" id="examples"></div>
 <h2>Goals</h2><div id="goals"></div><div class="row" style="margin-top:8px"><button class="sm d" id="reset" style="display:none" title="Delete every goal, task and report. The team and skills stay.">Reset demo</button></div><h2>Live activity</h2><div id="feed"></div></section>
 <section id="p-tasks"><h2>Task board <span class="mut" style="text-transform:none;letter-spacing:0">(click a card to open the deliverable)</span></h2><div class="row" style="margin-bottom:10px"><input id="q" placeholder="Search all work…" maxlength="100" aria-label="Search all work"><button class="sm" id="qgo">Search</button></div><div id="qres"></div><div id="tasks"></div></section>
@@ -150,24 +150,28 @@ kbd{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid
 <h2>Transcript</h2><div id="mlog"></div></section>
 <section id="p-skills"><h2>Skills library <span class="mut" style="text-transform:none;letter-spacing:0">(loaded on demand by employees)</span></h2><div class="row"><input id="skfilter" placeholder="Filter skills…" maxlength="60"></div><details id="skadd" style="margin:10px 0"><summary class="mut" style="cursor:pointer">+ Add your own skill</summary><div class="col" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"><input id="skn" placeholder="name-in-lowercase-with-dashes" maxlength="40"><input id="skd" placeholder="One-line description" maxlength="200"><textarea id="skb" rows="7" placeholder="# Skill title&#10;1. Steps&#10;2. Rules (state honest limits)"></textarea><div><button class="sm" id="sksave">Save skill</button></div></div></details><div id="skills" class="skgrid"></div></section>
 <section id="p-team"><h2>Your company <span class="mut" style="text-transform:none;letter-spacing:0">(owner, company, business type)</span></h2><div id="co"></div><h2>Hire from the role catalog <span class="mut" style="text-transform:none;letter-spacing:0">(each hire waits for your approval first)</span></h2><div id="catalog"></div></section>
-<section id="p-appr"><h2>Waiting for your approval</h2><div id="appr"></div></section>
+<section id="p-appr"><h2>Waiting for your approval</h2><div id="appr"></div><h2>Decided</h2><div id="decided"></div></section>
 <section id="p-time"><h2>Timeline</h2><div class="row" style="margin-bottom:8px"><select id="tlgoal"></select><button id="tlplay" class="sm">&#9654; Replay</button></div><div id="tl"></div></section>
-<section id="p-stats"><h2>Cost and quality</h2><div id="kpis" class="kpis"></div><div id="stats"></div><h2>Schedules</h2><div id="sched"></div></section>
+<section id="p-stats"><h2>Audit trail <span class="mut" style="text-transform:none;letter-spacing:0">(every tool call an agent made, append-only)</span></h2><div class="row" style="margin-bottom:8px"><button class="sm" id="auditdl">⬇ Download audit (.csv)</button></div><h2>Cost and quality</h2><div id="kpis" class="kpis"></div><div id="stats"></div><h2>Schedules</h2><div id="sched"></div></section>
 </div></div>
 <div id="pal" role="dialog" aria-label="Command palette"><div class="bx"><input id="palq" placeholder="Type a command, skill or goal..." aria-label="Command"><div id="palr"></div></div></div>
 <div id="modal"><div id="sheet"></div></div>
-<div id="toast" role="status" aria-live="assertive"></div>
+<div id="toast" role="status" aria-live="assertive"></div><div id="offline" role="status" style="display:none;position:fixed;left:50%;transform:translateX(-50%);top:10px;z-index:60;background:var(--err);color:#fff;padding:8px 14px;border-radius:10px;font-size:13px">Connection lost. Reconnecting; this page may be out of date.</div>
 <script>
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h){this.rect(x,y,w,h)};
 /* The optional access token lives in an HttpOnly cookie set by GET /?token=...: no token in any URL. */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let ACCT={user:null,csrf:'',workspace:null,workspaces:[]};
 async function api(p,o){const u=p;
- const r=await fetch(u,{headers:{'Content-Type':'application/json'},...(o||{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}
+ const h={'Content-Type':'application/json'};
+ if(ACCT.csrf)h['X-CSRF']=ACCT.csrf;
+ if(ACCT.workspace)h['X-Office-Tenant']=ACCT.workspace;
+ const r=await fetch(u,{headers:h,...(o||{})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}
 const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b||{})});
 function adminTok(){try{return sessionStorage.getItem('office_admin')||''}catch(_){return ''}}
 function askAdmin(){let t=adminTok();if(!t){t=prompt('Operator token for clean-up (leave empty to cancel)')||'';if(!t)return '';try{sessionStorage.setItem('office_admin',t)}catch(_){}}return t}
-let tt;function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',5000)}
+let tt;function toast(m,kind){const t=$('#toast');t.textContent=m;t.className=kind==='err'?'err':'';t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',5000)}
 const chip=s=>`<span class="chip ${esc(s)}">${esc(String(s).replace('_',' '))}</span>`;
 /* ---------- safe markdown (input is escaped first, only http(s) links allowed) ---------- */
 function inl(t){t=esc(t);t=t.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:]|$)/g,'$1<em>$2</em>');
@@ -201,7 +205,7 @@ const avatar=e=>e?`<span class="av" style="background:${hue(e.role)}">${esc(e.na
 function ensureAv(e,i,spawn){let a=AV[e.id];const d=slotOf(e,i),hx=d.x+1.5,hy=d.y-.5;
  if(!a){a=AV[e.id]={id:e.id,x:spawn?.5:hx,y:spawn?H-1:hy,hx,hy,q:[],cur:null,st:'idle',bub:'',bt:0,meet:false,col:hue(e.role),dw:0}}
  a.hx=hx;a.hy=hy;a.skin=SKIN[hsh(e.id)%4];a.hair=HAIR[hsh(e.id+'h')%5];a.long=hsh(e.id+'l')%3===0;a.name=e.name;a.role=e.role;return a}
-async function doRefresh(){try{Object.assign(D,await api('/api/state'))}catch(e){return toast(e.message)}
+async function doRefresh(){try{Object.assign(D,await api('/api/state'))}catch(e){return toast(e.message,'err')}
  const fresh=Object.keys(AV).length>0;D.employees.forEach((e,i)=>ensureAv(e,i,fresh&&!AV[e.id]));
  renderAll()}
 let rt;const refresh=()=>{clearTimeout(rt);rt=setTimeout(doRefresh,150)};
@@ -214,19 +218,20 @@ const emp=id=>D.employees.find(e=>e.id===id);const nameOf=id=>(emp(id)||{}).name
 const prev=t=>String(t||'').replace(/^_Offline demo.*$/m,'').replace(/^#.*$/m,'').replace(/[#*|_>`-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,110);
 function renderGoals(){$('#goals').innerHTML=D.goals.map(g=>{const ts=D.tasks.filter(t=>t.goal_id===g.id),dn=ts.filter(t=>t.status==='done').length,pc=ts.length?Math.round(dn/ts.length*100):(g.status==='planning'?8:0),busy=g.status==='planning'||g.status==='in_progress';
   return `<div class="goal"><div>${chip(g.status)} ${busy?'':''}<span class="t">${esc(g.text)}</span></div>
-  <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.status==='done'?100:pc}"><b style="width:${g.status==='done'?100:pc}%"></b></div><div class="mut" style="font-size:12px">${ts.length?`${dn} of ${ts.length} tasks done`:(busy?'General Manager is planning…':'No tasks')}</div>
+  <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.status==='done'?100:pc}"><b style="width:${g.status==='done'?100:pc}%"></b></div><div class="mut" style="font-size:12px">${ts.length?`${dn} of ${ts.length} tasks done`:(busy?(D.slots&&D.slots.goals&&D.slots.goals[g.id]==='queued'?`Waiting for a free slot (${D.slots.running} of ${D.slots.limit} running)`:'General Manager is planning…'):'No tasks')}</div>
   ${busy?'':`<div class="act"><button class="sm" data-rerun="${esc(g.id)}" title="Run this goal again as a new goal">↻ Run again</button>${D.can_delete?`<button class="sm d" data-del-goal="${esc(g.id)}" title="Delete this goal and its tasks">✕ Delete</button>`:''}</div>`}${g.report?`<details open><summary class="mut" style="cursor:pointer;margin-top:8px">CEO report</summary><div class="md doc">${md(g.report)}</div><div class="act"><button class="sm" data-copy="${esc(g.id)}">Copy report</button><button class="sm" data-export="${esc(g.id)}">⬇ Download all (.md)</button><button class="sm" data-zip="${esc(g.id)}">⬇ Download .zip</button></div></details>`:''}</div>`}).join('')||'<div class="welcome"><b>Welcome. How this works</b><ol><li>Type a goal (or tap an example above) and press Run goal.</li><li>The General Manager splits it into tasks for the right employees.</li><li>Open any card on the Tasks tab to read, revise or download the work.</li><li>Anything with side effects, like hiring, waits for your approval.</li></ol></div>'}
 let TF='';function renderTasks(){const cols=[['backlog','Backlog'],['in_progress','In progress'],['done','Done'],['blocked','Blocked']];
- $('#tasks').innerHTML=D.tasks.length?`<div class="row" style="margin-bottom:10px"><select id="tf"><option value="">All employees</option>${D.employees.map(e=>`<option value="${esc(e.id)}" ${TF===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select></div><div class="kan">${cols.map(([k,l])=>{const ts=D.tasks.filter(t=>t.status===k&&(!TF||t.owner_id===TF));return `<div class="col"><h3>${l}<span>${ts.length}</span></h3>${ts.map(t=>`<button class="card item" data-task="${esc(t.id)}"><div class="who">${avatar(emp(t.owner_id))}<span>${esc(nameOf(t.owner_id))} · ${esc((emp(t.owner_id)||{}).role||'')}</span></div><div class="ttl">${esc(t.title)}</div>${t.output?`<div class="pv">${esc(prev(t.output))}</div>`:''}<div style="margin-top:6px">${chip(t.status)}${t.score!=null?` <span class="chip">quality ${Math.round(t.score*100)}%</span>`:''}</div></button>`).join('')||'<div class="mut" style="font-size:12px;padding:4px">Empty</div>'}</div>`}).join('')}</div>`:'<div class="mut">No tasks yet. Run a goal and the team will fill this board.</div>'}
+ $('#tasks').innerHTML=D.tasks.length?`<div class="row" style="margin-bottom:10px"><select id="tf"><option value="">All employees</option>${D.employees.map(e=>`<option value="${esc(e.id)}" ${TF===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select></div><div class="kan">${cols.map(([k,l])=>{const ts=D.tasks.filter(t=>t.status===k&&(!TF||t.owner_id===TF));return `<div class="col"><h3>${l}<span>${ts.length}</span></h3>${ts.map(t=>`<button class="card item" data-task="${esc(t.id)}"><div class="who">${avatar(emp(t.owner_id))}<span>${esc(nameOf(t.owner_id))} · ${esc((emp(t.owner_id)||{}).role||'')}</span></div><div class="ttl">${esc(t.title)}</div>${t.preview?`<div class="pv">${esc(t.preview)}</div>`:''}<div style="margin-top:6px">${chip(t.status)}${t.score!=null?` <span class="chip">quality ${Math.round(t.score*100)}%</span>`:''}</div></button>`).join('')||'<div class="mut" style="font-size:12px;padding:4px">Empty</div>'}</div>`}).join('')}</div>`:'<div class="mut">No tasks yet. Run a goal and the team will fill this board.</div>'}
 function renderAll(){renderTabs();const _rs=$('#reset');if(_rs)_rs.style.display=D.can_delete?'':'none';const mq=D.metrics||{},ql=$('#quota');if(mq.daily_limit>0){ql.style.display='inline';ql.textContent=`LLM calls today ≈ ${mq.llm_calls_today}/${mq.daily_limit}`;ql.style.color=mq.llm_calls_today>=mq.daily_limit*.8?'var(--warn)':''}else ql.style.display='none';
  $('#examples').innerHTML=EXAMPLES.map(x=>`<button data-ex="${esc(x)}">${esc(x)}</button>`).join('');
  const md_=D.mode||{},mb=$('#modebadge');if(md_.provider){mb.style.display='inline-block';mb.innerHTML=md_.mock?'<span class="bf">Demo: scripted mock AI</span><span class="bs">Mock AI</span>':'<span class="bf">Live model: '+esc(md_.provider)+'</span><span class="bs">Live AI</span>';mb.style.color=md_.mock?'var(--warn)':'var(--ok)';mb.style.borderColor=md_.mock?'var(--warn)':'var(--ok)';mb.title=md_.mock?'Offline mock mode: outputs are illustrative, not real AI output':'Real model calls'}
  {const m=D.metrics||{},dn=(m.tasks_by_status||{}).done||0,pts=dn*10+Math.round((m.eval_avg||0)*dn*5),sc=$('#score');sc.style.display='inline-block';sc.textContent='Level '+(Math.floor(pts/100)+1)+' · '+pts+' pts'}renderGoals();renderTasks();if(tab==='skills')renderSkills();if(tab==='time')renderTimeline();
  const w=$('#who'),cur=w.value;w.innerHTML=D.employees.map(e=>`<option value="${esc(e.id)}">${esc(e.name)} — ${esc(e.role)}</option>`).join('');if(cur&&D.employees.some(e=>e.id===cur))w.value=cur;showWho();
  const pl=$('#plist'),checked=new Set([...pl.querySelectorAll('input:checked')].map(i=>i.value));pl.innerHTML=D.employees.map(e=>`<label class="pk"><input type="checkbox" style="flex:none" value="${esc(e.id)}" ${checked.has(e.id)?'checked':''}>${esc(e.name)}</label>`).join('');
+ $('#decided').innerHTML=(D.decided||[]).length?(D.decided||[]).map(a=>`<div class="item"><div>${chip(a.status)} <b>${esc(a.summary)}</b></div><div class="mut">requested by ${esc(nameOf(a.requested_by))}${a.resolved_at?' · '+new Date(a.resolved_at*1000).toLocaleString():''}</div>${a.result?`<div class="mut" style="font-size:12px">→ ${esc(String(a.result).slice(0,200))}</div>`:''}</div>`).join(''):'<div class="mut">Nothing decided yet. Approvals you approve or reject will stay listed here.</div>';
  $('#appr').innerHTML=D.approvals.map(a=>`<div class="item"><div>${chip('pending')} <b>${esc(a.summary)}</b></div><div class="mut">requested by ${esc(nameOf(a.requested_by))}</div><details><summary class="mut">Details</summary><pre>${esc(JSON.stringify(a.payload,null,1))}</pre></details><div class="row" style="margin-top:6px"><button class="p" data-ap="approve" data-id="${esc(a.id)}">Approve</button><button class="d" data-ap="reject" data-id="${esc(a.id)}">Reject</button></div></div>`).join('')||'<div class="mut">Nothing waiting.</div>';
  const m=D.metrics||{},ts=m.tasks_by_status||{},maxT=Math.max(1,...(m.employees||[]).map(e=>e.i+e.o));
- $('#kpis').innerHTML=`<div class="kpi"><b>${ts.done||0}</b><span>tasks done</span></div><div class="kpi"><b>${Math.round((m.eval_avg||0)*100)}%</b><span>quality (${m.evals||0} checks)</span></div><div class="kpi"><b>$${m.total_cost_usd??0}</b><span>assumed cost</span></div><div class="kpi"><b>${D.employees.length}</b><span>employees</span></div><div class="kpi"><b>${D.goals.filter(g=>g.status==='done').length}</b><span>goals done</span></div><div class="kpi"><b>${D.approvals.length}</b><span>waiting for you</span></div>`;
+ $('#kpis').innerHTML=`<div class="kpi"><b>${ts.done||0}</b><span>tasks done</span></div><div class="kpi"><b>${Math.round((m.eval_avg||0)*100)}%</b><span>quality (${m.evals||0} ${(m.evals||0)===1?'check':'checks'})</span></div><div class="kpi"><b>$${m.total_cost_usd??0}</b><span><span title="Estimated from the token counts and the USD_PER_MTOK_* assumptions on the server">estimated cost</span></span></div><div class="kpi"><b>${D.employees.length}</b><span>employees</span></div><div class="kpi"><b>${D.goals.filter(g=>g.status==='done').length}</b><span>goals done</span></div><div class="kpi"><b>${D.approvals.length}</b><span>waiting for you</span></div>`;
  $('#stats').innerHTML=`<table><tr><th>Employee</th><th>Runs</th><th>Tokens</th><th>USD</th></tr>${(m.employees||[]).map(e=>`<tr><td>${esc(e.name)}<div class="mut" style="font-size:11.5px">${esc(e.role)}</div></td><td>${e.runs}${e.failed?` (${e.failed} failed)`:''}</td><td>${e.i+e.o}<div class="bar" style="width:${Math.round((e.i+e.o)/maxT*100)}%"></div></td><td>${e.cost_usd}</td></tr>`).join('')}<tr><th>Total</th><th></th><th></th><th>${m.total_cost_usd??0}</th></tr></table><p class="mut" style="font-size:12px">Cost uses assumed token prices.</p>`;
  $('#sched').innerHTML=D.schedules.map(s=>`<div class="item"><b>${esc(s.name)}</b> <span class="mut">every ${Math.round(s.interval_s/3600)}h · ${esc(nameOf(s.employee_id))}</span><div class="row" style="margin-top:6px"><button data-sc="toggle" data-id="${esc(s.id)}">${s.enabled?'Disable':'Enable'}</button><button data-sc="run" data-id="${esc(s.id)}">Run now</button></div></div>`).join('');
  const wk=Object.values(AV).filter(a=>a.st==='working').length;$('#nwork').textContent=wk;$('#nidle').textContent=Object.keys(AV).length-wk}
@@ -236,61 +241,64 @@ function showWho(){const e=emp($('#who').value);if(!e){$('#who-info').innerHTML=
 async function loadChat(){const id=$('#who').value;if(!id)return;const h=await api('/api/chat?employee_id='+encodeURIComponent(id)).catch(()=>[]);
  $('#log').innerHTML=h.map(m=>m.role==='user'?`<div class="msg u">${esc(m.content)}</div>`:`<div class="msg a md">${md(m.content)}</div>`).join('');$('#log').scrollTop=1e9}
 function addMsg(box,cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;box.appendChild(d);box.scrollTop=1e9;return d}
-let CO=null,CODIRTY=null;var OWNER='Mohamed';async function renderCompany(){try{CO=await api('/api/company')}catch(e){return toast(e.message)}
+let CO=null,CODIRTY=null;var OWNER='Mohamed';async function renderCompany(){try{CO=await api('/api/company')}catch(e){return toast(e.message,'err')}
  OWNER=CO.owner||'Mohamed';const keep=CODIRTY||{name:CO.name,type:CO.type,owner:OWNER};
  const sub=$('#sub');if(sub&&CO.name&&!sub.dataset.o){sub.dataset.o=sub.textContent}if(sub&&sub.dataset.o)sub.textContent=CO.name||sub.dataset.o;
  $('#co').innerHTML=`<div class="row"><input id="coowner" placeholder="Owner name" maxlength="40" value="${esc(keep.owner)}" aria-label="Owner name" style="max-width:130px"><input id="coname" placeholder="Company name" maxlength="60" value="${esc(keep.name)}" aria-label="Company name"><select id="cotype" aria-label="Business type"><option value="">Business type...</option>${CO.types.map(t=>`<option value="${esc(t.key)}" ${t.key===keep.type?'selected':''}>${esc(t.label)}</option>`).join('')}</select><button class="p" id="cosave">Save</button></div>`+(CO.type?`<div class="mut" style="margin:8px 0">Suggested starter team for this business (suggestions only, each hire still waits for your approval): ${CO.recommended.map(r=>esc(r.role)+(r.hired?' (hired)':r.pending?' (waiting)':'')).join(', ')}.</div><button class="p" id="coteam" ${CO.recommended.every(r=>r.hired||r.pending)?'disabled':''}>Request the starter team</button>`:'<div class="mut" style="margin-top:8px">Pick a business type to get a suggested starter team.</div>')}
 document.addEventListener('input',e=>{if(e.target.id==='coname'||e.target.id==='cotype'||e.target.id==='coowner')CODIRTY={name:$('#coname').value,type:$('#cotype').value,owner:$('#coowner').value}});
 document.addEventListener('click',async e=>{
  const dg=e.target.closest('button[data-del-goal]');
- if(dg){if(!confirm('Delete this goal, its tasks and its report?'))return;const at=askAdmin();if(!at)return;try{await fetch('/api/goals/'+encodeURIComponent(dg.dataset.delGoal),{method:'DELETE',headers:{'X-Office-Admin':at}});toast('Goal deleted');refresh()}catch(err){toast(err.message)}return}
- if(e.target.closest('#reset')){if(!confirm('Delete every goal, task, report and approval? The team, skills and company stay.'))return;const at=askAdmin();if(!at)return;try{await fetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Office-Admin':at}});toast('Demo reset');SK=[];refresh();renderSkills()}catch(err){toast(err.message)}return}
+ if(dg){if(!confirm('Delete this goal, its tasks and its report?'))return;try{await fetch('/api/goals/'+encodeURIComponent(dg.dataset.delGoal),{method:'DELETE'});toast('Goal deleted');refresh()}catch(err){toast(err.message)}return}
+ if(e.target.closest('#reset')){if(!confirm('Delete every goal, task, report and approval? The team, skills and company stay.'))return;try{await post('/api/reset');toast('Demo reset');SK=[];refresh();renderSkills()}catch(err){toast(err.message)}return}
  const b=e.target.closest('#cosave,#coteam');if(!b)return;b.disabled=true;try{if(b.id==='cosave'){await post('/api/company',{name:$('#coname').value,type:$('#cotype').value,owner:$('#coowner').value});CODIRTY=null;toast('Company saved')}else{const r=await post('/api/company/team');toast(r.requested.length+' hire requests waiting in Approvals')}}catch(err){toast(err.message)}await renderCompany();await renderTeam();refresh()});
 renderCompany();
-let CAT=[];async function renderTeam(){try{CAT=await api('/api/catalog')}catch(e){return toast(e.message)}
+let CAT=[];async function renderTeam(){try{CAT=await api('/api/catalog')}catch(e){return toast(e.message,'err')}
  $('#catalog').innerHTML=CAT.map(c=>`<div class="item"><div><b>${esc(c.name)}</b> · ${esc(c.role)} ${c.hired?`<span class="chip done">hired</span>`:c.pending?chip("pending"):""}</div><div class="mut">${esc(c.job_description)}</div><div class="mut">Skills: ${c.skills.map(esc).join(', ')}</div><div class="row" style="margin-top:6px"><button class="p" data-hire="${esc(c.key)}" ${c.hired||c.pending?'disabled':''}>${c.hired?'On the team':c.pending?'Waiting for approval':'Request hire'}</button></div></div>`).join('')}
 document.addEventListener('click',async e=>{const b=e.target.closest('button[data-hire]');if(!b)return;b.disabled=true;try{await post('/api/catalog/hire',{key:b.dataset.hire});toast('Hire requested. Approve it in the Approvals tab.')}catch(err){toast(err.message)}await renderTeam();refresh()});
 let SK=[];async function renderSkills(){if(!SK.length)SK=await api('/api/skills').catch(()=>[]);const f=($('#skfilter').value||'').toLowerCase();
  $('#skills').innerHTML=SK.filter(k=>!f||(k.name+' '+k.description).toLowerCase().includes(f)).map(k=>`<button class="sk" data-sk="${esc(k.name)}"><b>${esc(k.name)}</b><div class="d">${esc(k.description)}</div><div class="tags">${k.used_by.map(n=>`<span>${esc(n)}</span>`).join('')||'<span>unassigned</span>'}</div></button>`).join('')||'<div class="mut">No skills match.</div>'}
-async function openSkill(n){const d=await api('/api/skills/'+encodeURIComponent(n)).catch(e=>(toast(e.message),null));if(!d)return;
+async function openSkill(n){const d=await api('/api/skills/'+encodeURIComponent(n)).catch(e=>(toast(e.message,'err'),null));if(!d)return;
  $('#sheet').innerHTML=`<div class="top"><div style="flex:1;min-width:0"><h2>${esc(d.name)}</h2><div class="mut">${esc(d.description)}</div></div><button id="mclose" aria-label="Close">✕</button></div><div class="meta">Used by: ${esc(d.used_by.join(', ')||'nobody yet')}</div>${(d.files&&d.files.length)?`<div class="meta">Files: ${esc(d.files.join(', '))}</div>`:''}<div class="doc md">${md(d.body)}</div><div class="act"><button class="sm" id="skdl">⬇ Download SKILL.md</button></div>`;
  $('#modal').classList.add('on');$('#mclose').onclick=closeModal;$('#skdl').onclick=()=>dl('SKILL.md','---\nname: '+d.name+'\ndescription: '+d.description+'\n---\n'+d.body+'\n')}
 /* ---------- task sheet ---------- */
-async function openTask(id){const d=await api('/api/tasks/'+encodeURIComponent(id)).catch(e=>(toast(e.message),null));if(!d)return;const e=emp(d.owner_id);
- const ev=d.eval&&d.eval.details?Object.entries(d.eval.details).map(([k,v])=>`<span class="chip ${v?'done':'blocked'}">${v?'✓':'✗'} ${esc(k.replace('_',' '))}</span>`).join(' '):'';
+async function openTask(id){const d=await api('/api/tasks/'+encodeURIComponent(id)).catch(e=>(toast(e.message,'err'),null));if(!d)return;const e=emp(d.owner_id);
+ const cut=/cut short/i.test(d.output||'');const ev=d.eval&&d.eval.details?Object.entries(d.eval.details).map(([k,v])=>`<span class="chip ${v?'done':'blocked'}">${v?'✓':'✗'} ${esc(k.replace('_',' '))}</span>`).join(' '):'';
  const calls=(d.tool_calls||[]).map(c=>`<div class="item"><b>${esc(c.tool)}</b><pre>${esc(c.args)}</pre><div class="mut" style="font-size:12px">→ ${esc(c.result_preview)}</div></div>`).join('')||'<div class="mut">No tools were needed for this task.</div>';
  $('#sheet').innerHTML=`<div class="top">${avatar(e)}<div style="flex:1;min-width:0"><h2>${esc(d.title)}</h2><div class="mut">${esc(d.owner_name)} · ${esc(d.owner_role)}</div></div><button id="mclose" aria-label="Close">✕</button></div>
- <div class="meta">${chip(d.status)}<span>${d.seconds}s</span><span>${d.usage.steps} steps</span><span>${d.usage.i+d.usage.o} tokens</span>${d.eval?`<span>quality ${Math.round(d.eval.score*100)}%</span>`:''}</div><div class="meta">${ev}</div>
- <div class="mtabs"><button class="on" data-mt="out">Deliverable</button><button data-mt="brief">Brief</button><button data-mt="act">Activity (${(d.tool_calls||[]).length})</button></div>
+ <div class="meta">${chip(d.status)}${cut?'<span class="chip blocked" title="The model hit its output limit before finishing">cut short</span>':''}<span>${d.seconds}s</span><span>${d.usage.steps} ${d.usage.steps===1?'step':'steps'}</span><span>${d.usage.i+d.usage.o} tokens</span><span title="Estimated from the token counts and the USD_PER_MTOK_* assumptions on the server">$${(d.cost_usd??0).toFixed(4)}</span>${d.eval?`<span>quality ${Math.round(d.eval.score*100)}%</span>`:''}</div><div class="meta">${ev}</div>
+ <div class="mtabs"><button class="on" data-mt="out">Deliverable</button><button data-mt="brief">Brief</button><button data-mt="act">Activity (${(d.tool_calls||[]).length})</button>${(d.versions||[]).length?`<button data-mt="ver">Versions (${(d.versions||[]).length})</button>`:''}</div><div id="mt-ver" style="display:none">${(d.versions||[]).map(v=>`<div class="item"><div class="mut">${new Date(v.ts*1000).toLocaleString()} · ${v.chars} characters</div><div class="doc md">${md((v.output||'').slice(0,6000))}</div></div>`).join('')||'<div class="mut">No earlier versions.</div>'}</div>
  <div id="mt-out"><div class="doc md">${d.output?md(d.output):'<p class="mut">No output yet.</p>'}</div><div class="act"><button class="sm" id="mcopy">Copy</button><button class="sm" id="mdl">⬇ Download .md</button>${d.status==='blocked'?'<button class="sm p" id="mretry">Retry task</button>':''}</div>
  ${d.status==='done'?'<h2>Ask for changes</h2><textarea class="fb" id="mfb" maxlength="1500" placeholder="e.g. Make it shorter and more formal"></textarea><div class="act"><button class="sm p" id="mrev">Request revision</button></div>':''}</div>
  <div id="mt-brief" style="display:none"><div class="doc md"><p>${esc(d.description)}</p></div></div><div id="mt-act" style="display:none">${calls}</div>`;
  $('#modal').classList.add('on');$('#mclose').onclick=closeModal;
- const rv=async(u,b,msg)=>{try{await post(u,b);toast(msg);closeModal();refresh()}catch(e){toast(e.message)}};
+ const rv=async(u,b,msg)=>{try{await post(u,b);toast(msg);closeModal();refresh()}catch(e){toast(e.message,'err')}};
  if($('#mrev'))$('#mrev').onclick=()=>{const f=$('#mfb').value.trim();if(!f)return toast('Write what to change first');rv('/api/tasks/'+d.id+'/revise',{feedback:f},'Revision requested')};
  if($('#mretry'))$('#mretry').onclick=()=>rv('/api/tasks/'+d.id+'/retry',{},'Retrying');
  $('#mcopy').onclick=()=>{navigator.clipboard.writeText(d.output||'');toast('Copied')};$('#mdl').onclick=()=>dl(slug(d.title)+'.md','# '+d.title+'\n\n'+(d.output||''));
- document.querySelectorAll('[data-mt]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-mt]').forEach(x=>x.classList.toggle('on',x===b));['out','brief','act'].forEach(k=>$('#mt-'+k).style.display=k===b.dataset.mt?'block':'none')})}
+ document.querySelectorAll('[data-mt]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-mt]').forEach(x=>x.classList.toggle('on',x===b));['out','brief','act','ver'].forEach(k=>{const el=$('#mt-'+k);if(el)el.style.display=k===b.dataset.mt?'block':'none'})})}
 function closeModal(){$('#modal').classList.remove('on')}
 $('#modal').onclick=e=>{if(e.target.id==='modal')closeModal()};addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 /* ---------- actions ---------- */
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;renderTabs();if(tab==='skills')renderSkills();if(tab==='team'){renderCompany();renderTeam()}if(tab==='chat')loadChat();if(tab==='time')renderTimeline()};
 $('#skfilter').oninput=renderSkills;
-$('#sksave').onclick=async()=>{try{const n=$('#skn').value.trim();await post('/api/skills',{name:n,description:$('#skd').value.trim(),body:$('#skb').value});SK=[];['#skn','#skd','#skb'].forEach(i=>$(i).value='');$('#skadd').open=false;toast('Skill saved: '+n);refresh();renderSkills()}catch(e){toast(e.message)}};
-async function doSearch(){const q=$('#q').value.trim();if(!q){$('#qres').innerHTML='';return}try{const r=await api('/api/search?q='+encodeURIComponent(q));const rows=[...r.goals.map(g=>`<div class="card" style="padding:8px;margin-bottom:6px"><b>Goal:</b> ${esc(g.text)}<div class="mut" style="font-size:12.5px">${esc(g.snippet)}</div></div>`),...r.tasks.map(t=>`<button class="card item" data-task="${esc(t.id)}" style="margin-bottom:6px"><b>${esc(t.title)}</b> <span class="mut">${esc(t.owner)}</span><div class="mut" style="font-size:12.5px">${esc(t.snippet)}</div></button>`)];$('#qres').innerHTML=`<div class="mut" style="margin-bottom:6px">${rows.length} result${rows.length===1?'':'s'} for "${esc(q)}"</div>`+rows.join('')}catch(e){toast(e.message)}}
-$('#qgo').onclick=doSearch;$('#q').onkeydown=e=>{if(e.key==='Enter')doSearch()};document.addEventListener('change',e=>{if(e.target.id==='tf'){TF=e.target.value;renderTasks()}});
+$('#sksave').onclick=async()=>{try{const n=$('#skn').value.trim();await post('/api/skills',{name:n,description:$('#skd').value.trim(),body:$('#skb').value});SK=[];['#skn','#skd','#skb'].forEach(i=>$(i).value='');$('#skadd').open=false;toast('Skill saved: '+n);refresh();renderSkills()}catch(e){toast(e.message,'err')}};
+async function doSearch(){const q=$('#q').value.trim();if(!q){$('#qres').innerHTML='';return}try{const r=await api('/api/search?q='+encodeURIComponent(q));const rows=[...r.goals.map(g=>`<div class="card" style="padding:8px;margin-bottom:6px"><b>Goal:</b> ${esc(g.text)}<div class="mut" style="font-size:12.5px">${esc(g.snippet)}</div></div>`),...r.tasks.map(t=>`<button class="card item" data-task="${esc(t.id)}" style="margin-bottom:6px"><b>${esc(t.title)}</b> <span class="mut">${esc(t.owner)}</span><div class="mut" style="font-size:12.5px">${esc(t.snippet)}</div></button>`)];$('#qres').innerHTML=`<div class="mut" style="margin-bottom:6px">${rows.length} result${rows.length===1?'':'s'} for "${esc(q)}"</div>`+rows.join('')}catch(e){toast(e.message,'err')}}
+$('#auditdl')&&($('#auditdl').onclick=()=>{location.href='/api/audit.csv'});
+ $('#qgo').onclick=doSearch;$('#q').onkeydown=e=>{if(e.key==='Enter')doSearch()};document.addEventListener('change',e=>{if(e.target.id==='tf'){TF=e.target.value;renderTasks()}});
 $('#who').onchange=()=>{showWho();loadChat()};
 $('#view').onclick=()=>setView();
 $('#help').onclick=showShortcuts;
 $('#theme').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme!=='light';r.dataset.theme=dark?'light':'dark';NIGHT=r.dataset.theme!=='light';try{localStorage.setItem('theme',r.dataset.theme)}catch(e){}};
 let NIGHT=true;try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;NIGHT=t!=='light'}catch(e){}
-$('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run').disabled=true;try{await post('/api/goals',{text:t});$('#goal').value='';refresh()}catch(e){toast(e.message)}$('#run').disabled=false};
+$('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run').disabled=true;try{await post('/api/goals',{text:t});$('#goal').value='';refresh()}catch(e){toast(e.message,'err')}$('#run').disabled=false};
 $('#goal').onkeydown=e=>{if(e.key==='Enter')$('#run').click()};
+ const gcount=()=>{const g=$('#goal'),c=$('#gcount');if(!g||!c)return;const n=g.value.length;c.textContent=n+'/2000'+(n>=2000?' — the limit: anything past this is not sent':'');c.style.color=n>=1900?'var(--err)':'var(--mut)'};
+ if($('#goal')){$('#goal').addEventListener('input',gcount);gcount()}
 async function send(){const id=$('#who').value,t=$('#msg').value.trim();if(!id||!t)return;$('#msg').value='';$('#send').disabled=true;addMsg($('#log'),'u',t);const w=addMsg($('#log'),'a','…');
  try{const r=await post('/api/chat',{employee_id:id,text:t});w.className='msg a md';w.innerHTML=md(r.reply||'(no reply)');refresh()}catch(e){w.textContent='Error: '+e.message}$('#send').disabled=false}
 $('#send').onclick=send;$('#msg').onkeydown=e=>{if(e.key==='Enter')send()};
 $('#mstart').onclick=async()=>{const ids=[...document.querySelectorAll('#plist input:checked')].map(i=>i.value),topic=$('#topic').value.trim();
- if(!topic||!ids.length)return toast('Pick participants and a topic');try{const r=await post('/api/meetings',{topic,participants:ids});curMeeting=r.meeting_id;$('#mlog').innerHTML='';addMsg($('#mlog'),'a','Meeting starting…')}catch(e){toast(e.message)}};
+ if(!topic||!ids.length)return toast('Pick participants and a topic');try{const r=await post('/api/meetings',{topic,participants:ids});curMeeting=r.meeting_id;$('#mlog').innerHTML='';addMsg($('#mlog'),'a','Meeting starting…')}catch(e){toast(e.message,'err')}};
 document.addEventListener('click',async e=>{
  const ex=e.target.closest('button[data-ex]');if(ex){$('#goal').value=ex.dataset.ex;$('#goal').focus();return}
  const sk=e.target.closest('[data-sk]');if(sk)return openSkill(sk.dataset.sk);
@@ -324,8 +332,8 @@ function onEvent(ev){if(ev.type==='replay_done'){live=true;return}
   case'error':toast(ev.message)}
  if(['task_created','task_updated','report','approval_requested','approval_resolved','employee_created','goal_created','meeting_ended'].includes(ev.type))refresh()}
 function connect(){const es=new EventSource('/api/events');
- es.onopen=()=>{$('#conn').classList.add('on');const cl=$('#connlabel');if(cl)cl.textContent='online';live=false;refresh()};
- es.onerror=()=>{$('#conn').classList.remove('on');const cl=$('#connlabel');if(cl)cl.textContent='offline'};
+ es.onopen=()=>{$('#conn').classList.add('on');const o=$('#offline');if(o)o.style.display='none';const cl=$('#connlabel');if(cl)cl.textContent='online';live=false;refresh()};
+ es.onerror=()=>{$('#conn').classList.remove('on');const cl=$('#connlabel');if(cl)cl.textContent='offline';const o=$('#offline');if(o)o.style.display='block'};
  es.onmessage=m=>{try{onEvent(JSON.parse(m.data))}catch(e){}}}
 /* ---------- canvas renderer (isometric / floor plan) ---------- */
 const cv=$('#cv'),ctx=cv.getContext('2d');let cw=0,ch=0,k=20,ox=0,oy=0,Z=innerWidth<700?1.35:1.2,panX=0,panY=0;
@@ -506,7 +514,7 @@ const AR={'Your team of AI employees':'فريقك من موظفي الذكاء �
 'Send':'إرسال','Start a meeting':'ابدأ اجتماعًا','Start':'ابدأ','Transcript':'المحضر','Skills library':'مكتبة المهارات','(loaded on demand by employees)':'(يحمّلها الموظفون عند الحاجة)','+ Add your own skill':'+ أضف مهارتك','Save skill':'احفظ المهارة',
 'Your company':'شركتك','(owner, company, business type)':'(المالك، الشركة، نوع النشاط)','Business type...':'نوع النشاط...','Online store':'متجر إلكتروني','Service business':'نشاط خدمات','Clinic or health practice':'عيادة أو ممارسة صحية','Restaurant or cafe':'مطعم أو كافيه','Real estate':'عقارات','Marketing agency':'وكالة تسويق','Software or SaaS':'برمجيات','Education or training':'تعليم وتدريب','Other':'أخرى','Save':'حفظ','Pick a business type to get a suggested starter team.':'اختر نوع النشاط لتحصل على فريق بداية مقترح.',
 'Request the starter team':'اطلب فريق البداية','Hire from the role catalog':'وظّف من كتالوج الوظائف','(each hire waits for your approval first)':'(كل توظيف ينتظر موافقتك أولًا)','Request hire':'اطلب التوظيف','On the team':'ضمن الفريق','Waiting for approval':'بانتظار الموافقة','hired':'تم التوظيف','pending':'معلّق','Waiting for your approval':'بانتظار موافقتك','Nothing waiting.':'لا شيء بانتظار الموافقة.','Approve':'وافق','Reject':'ارفض',
-'▶ Replay':'▶ إعادة التشغيل','Cost and quality':'التكلفة والجودة','tasks done':'مهام منجزة','assumed cost':'تكلفة تقديرية','employees':'الموظفون','goals done':'أهداف منجزة','waiting for you':'بانتظارك','Employee':'الموظف','Runs':'مرات التشغيل','Tokens':'الرموز','Total':'الإجمالي','Cost uses assumed token prices.':'التكلفة محسوبة بأسعار رموز تقديرية.','Schedules':'الجدولة','Enable':'فعّل','Run now':'شغّل الآن',
+'▶ Replay':'▶ إعادة التشغيل','Cost and quality':'التكلفة والجودة','tasks done':'مهام منجزة','<span title="Estimated from the token counts and the USD_PER_MTOK_* assumptions on the server">estimated cost</span>':'تكلفة تقديرية','estimated cost':'تكلفة تقديرية','employees':'الموظفون','goals done':'أهداف منجزة','waiting for you':'بانتظارك','Employee':'الموظف','Runs':'مرات التشغيل','Tokens':'الرموز','Total':'الإجمالي','Cost uses assumed token prices.':'التكلفة محسوبة بأسعار رموز تقديرية.','Schedules':'الجدولة','Enable':'فعّل','Run now':'شغّل الآن',
 'General Manager':'المدير العام','HR Manager':'مدير الموارد البشرية','Skills Lead':'مسؤول المهارات','AI Researcher':'باحث ذكاء اصطناعي','Product Manager':'مدير المنتج','Executive Assistant':'مساعد تنفيذي','Ads Reviewer':'مراجع إعلانات','Copywriter':'كاتب إعلانات','Video Editor':'محرر فيديو','Sales Representative':'مندوب مبيعات','Customer Service':'خدمة العملاء','Accountant':'محاسب','Marketing Manager':'مدير التسويق','Social Media Manager':'مدير السوشيال ميديا','Operations Manager':'مدير العمليات','Legal Advisor':'مستشار قانوني','Data Analyst':'محلل بيانات','Paid Ads Manager':'مدير الإعلانات المدفوعة','Hiring Manager':'مدير التوظيف',
 'Message this employee…':'راسل هذا الموظف…','Meeting topic':'موضوع الاجتماع','Filter skills…':'ابحث في المهارات…','Company name':'اسم الشركة','Owner name':'اسم المالك','Business type':'نوع النشاط','e.g. Launch a coffee brand campaign':'مثال: أطلق حملة لعلامة قهوة','Keyboard shortcuts':'اختصارات لوحة المفاتيح','Theme (T)':'المظهر (T)','Toggle theme':'تبديل المظهر','Sections':'الأقسام','Zoom in':'تكبير','Zoom out':'تصغير'};
 const ARD={"Prepare sales calls, write outreach sequences and follow-ups, and suggest pricing talking points. Drafts only: never claims a deal or a price you did not give.": "يجهّز مكالمات المبيعات ويكتب رسائل المتابعة ويقترح نقاط للتفاوض على السعر. مسودات فقط: لا يدّعي صفقة أو سعرًا لم تعطه له.", "Draft clear, kind replies to customer questions and complaints and keep an SOP of common answers. Never promise refunds or dates you were not given.": "يكتب ردودًا واضحة ولطيفة على أسئلة العملاء وشكاواهم ويحتفظ بدليل للإجابات الشائعة. لا يعد بالاسترداد أو بمواعيد لم تُعطَ له.", "Work only on the figures you provide: summarise income and costs, flag odd numbers, and prepare simple budgets. No access to real accounts; not tax or legal advice.": "يعمل فقط على الأرقام التي تقدمها: يلخّص الإيرادات والتكاليف وينبّه للأرقام الغريبة ويعدّ ميزانيات بسيطة. لا وصول لحسابات حقيقية، وليس استشارة ضريبية أو قانونية.", "Plan marketing: positioning, content calendar, SEO briefs and competitor notes, with goals you can measure. Cites sources for market claims.": "يخطط للتسويق: التموضع وتقويم المحتوى وملخصات السيو وملاحظات المنافسين بأهداف قابلة للقياس. يذكر المصادر في ادعاءات السوق.", "Plan and write social posts and short video scripts for each platform. Posts are drafts for your approval; nothing is published by this employee.": "يخطط ويكتب منشورات السوشيال ميديا وسيناريوهات الفيديو القصير لكل منصة. المنشورات مسودات لموافقتك، ولا ينشر هذا الموظف شيئًا.", "Turn recurring work into clear procedures, track risks, and write weekly operations reports from the facts you give.": "يحوّل العمل المتكرر إلى إجراءات واضحة ويتابع المخاطر ويكتب تقارير تشغيل أسبوعية من الحقائق التي تعطيها له.", "Review a contract or policy you paste and list risks and questions to ask a real lawyer. This is not legal advice and never replaces a lawyer.": "يراجع عقدًا أو سياسة تلصقها له ويسرد المخاطر والأسئلة التي تسأل عنها محاميًا حقيقيًا. هذه ليست استشارة قانونية ولا تغني عن محامٍ.", "Analyse data you provide, check its quality, and write a short brief with findings, caveats and next steps. Never invents numbers.": "يحلل البيانات التي تقدمها ويفحص جودتها ويكتب ملخصًا بالنتائج والتحفظات والخطوات التالية. لا يخترع أرقامًا أبدًا.", "Plan ad tests, write ad copy and landing-page copy, and review results you give. Never invents metrics; spending money stays with you.": "يخطط لاختبارات الإعلانات ويكتب نصوص الإعلانات وصفحات الهبوط ويراجع النتائج التي تعطيها له. لا يخترع مقاييس، وصرف المال يبقى بيدك.", "Write job descriptions and interview questions and help compare candidates against the role. Final hiring decisions stay with you.": "يكتب الوصف الوظيفي وأسئلة المقابلات ويساعد في مقارنة المرشحين بالوظيفة. قرار التوظيف النهائي لك."};Object.assign(AR,ARD);
@@ -527,5 +535,82 @@ document.addEventListener('click',e=>{if(e.target.closest('#lang'))setLang(LANG=
 applyLang();
 
 window.layoutBubbles=layoutBubbles;window.__office={AV,D,get bubbles(){return window.__bubbles||[]},get live(){return live}};
-resize();requestAnimationFrame(frame);connect();doRefresh();
+resize();requestAnimationFrame(frame);connect();
+(async()=>{await doRefresh();
+ if(D.accounts){await loadMe();await doRefresh();await takeInvite()}
+ else{ACCT.off=true;renderAcct()}
+})();
+
+/* footer: the one honest link out. Appended, so it never disturbs the panel layout. */
+(()=>{const side=document.querySelector('.side');if(!side)return;
+ const f=document.createElement('div');f.id='vfoot';
+ f.style.cssText='font-size:12px;color:var(--mut);padding:14px 2px 26px;border-top:1px solid var(--bd);margin-top:16px';
+ f.innerHTML='<a href="/verified" style="color:var(--ac);text-decoration:none">What is verified</a> <span style="opacity:.8">- what this does, and what it does not do yet</span>'
+  +'<div id="acct" style="margin-top:8px"></div>';
+ const st=document.createElement('style');
+ st.textContent='@media(max-width:700px){#vfoot{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}}';
+ document.head.appendChild(st); side.appendChild(f)})();
+
+/* ---------- accounts: sign in, recovery code, workspace switcher, invite ---------- */
+function renderAcct(){const el=document.querySelector('#acct');if(!el)return;
+ if(ACCT.off){el.innerHTML='';return}
+ if(!ACCT.user){el.innerHTML='<a href="#" id="asin" style="color:var(--ac);text-decoration:none">Sign in</a> <span style="opacity:.8">- your own workspace needs an account; the demo above does not</span>';
+  const a=document.querySelector('#asin'); if(a)a.onclick=e=>{e.preventDefault();authSheet()}; return}
+ const ws=(ACCT.workspaces||[]); const cur=ws.find(w=>w.tenant_id===ACCT.workspace);
+ const others=ws.filter(w=>w.tenant_id!==ACCT.workspace);
+ el.innerHTML='Signed in as <b style="color:var(--fg)">'+esc(ACCT.user.name||ACCT.user.email)+'</b>'
+  +' &middot; <a href="#" id="aswitch" style="color:var(--ac);text-decoration:none">'+esc(cur?(cur.name||cur.tenant_id):'no workspace')+'</a>'
+  +(cur?' <span style="opacity:.7">('+esc(cur.role)+')</span>':'')
+  +' &middot; <a href="#" id="asout" style="color:var(--mut);text-decoration:none">Sign out</a>';
+ const sw=document.querySelector('#aswitch'); if(sw)sw.onclick=e=>{e.preventDefault();switchSheet(others)};
+ const so=document.querySelector('#asout'); if(so)so.onclick=async e=>{e.preventDefault();
+  try{await post('/api/signout',{})}catch(_){}
+  ACCT={user:null,csrf:'',workspace:null,workspaces:[]};closeModal();renderAcct();toast('Signed out')};
+}
+function authSheet(){const m=$('#modal');
+ $('#sheet').innerHTML='<div class="top"><h2>Sign in</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
+  +'<p class="mut" style="margin:10px 0">The open demo needs no account. Signing in gives you your own workspace, and nobody else can see it.</p>'
+  +'<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">'
+  +'<input id="aem" type="email" placeholder="you@company.com" autocomplete="username">'
+  +'<input id="apw" type="password" placeholder="password (10+ characters)" autocomplete="current-password">'
+  +'<input id="anm" type="text" placeholder="your name (new accounts only)" autocomplete="name">'
+  +'<input id="aco" type="text" placeholder="company name (new accounts only)"></div>'
+  +'<div class="row" style="margin-top:10px"><button class="p" id="adoin">Sign in</button><button class="sm" id="aup">Create account</button></div>'
+  +'<div id="amsg" class="mut" style="margin-top:10px;font-size:12.5px">There is no email sender yet: a new account gets a one-time recovery code to write down.</div>';
+ m.classList.add('on'); $('#mclose').onclick=closeModal;
+ const go=async(signup)=>{const em=$('#aem').value.trim(),pw=$('#apw').value,nm=$('#anm').value.trim(),co=($('#aco')||{}).value||'';
+  try{const r=await post(signup?'/api/signup':'/api/signin',{email:em,password:pw,name:nm,company:co});
+   await loadMe(); doRefresh();
+   if(signup&&r.recovery_code){$('#amsg').innerHTML='<b style="color:var(--warn)">Write this down now: '+esc(r.recovery_code)+'</b><br>It is the only way back in if you forget the password, and it will not be shown again. Close this when you have it.';
+    return}
+   closeModal(); toast('Signed in');
+  }catch(e){$('#amsg').textContent=e.message}};
+ $('#adoin').onclick=()=>go(false); $('#aup').onclick=()=>go(true);
+}
+function switchSheet(others){const m=$('#modal');
+ if(!others||!others.length){
+  $('#sheet').innerHTML='<div class="top"><h2>Workspaces</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
+   +'<p class="mut">You are in one workspace. An invite from someone else will appear here.</p>';
+  m.classList.add('on'); $('#mclose').onclick=closeModal; return}
+ $('#sheet').innerHTML='<div class="top"><h2>Switch workspace</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
+  +'<div class="row" style="flex-direction:column;align-items:stretch;gap:6px;margin-top:10px">'
+  +others.map(w=>'<button class="sm" data-ws="'+esc(w.tenant_id)+'">'+esc(w.name||w.tenant_id)+' <span class="mut">('+esc(w.role)+')</span></button>').join('')
+  +'</div>';
+ m.classList.add('on'); $('#mclose').onclick=closeModal;
+ $('#sheet').querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{ACCT.workspace=b.dataset.ws;closeModal();renderAcct();doRefresh();toast('Switched to '+b.dataset.ws)});
+}
+async function loadMe(){try{const m=await api('/api/me');
+  ACCT.off=false;ACCT.user=m.user;ACCT.csrf=m.csrf;ACCT.workspace=m.workspace;ACCT.workspaces=m.workspaces||[]}
+ catch(e){ACCT.user=null;ACCT.off=/accounts are off/.test(e.message)}
+ renderAcct()}
+async function takeInvite(){const t=new URLSearchParams(location.search).get('invite');if(!t)return;
+ try{const info=await api('/api/invites/'+encodeURIComponent(t)); const m=$('#modal');
+  $('#sheet').innerHTML='<div class="top"><h2>You are invited</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
+   +'<p class="mut" style="margin:10px 0">Join <b style="color:var(--fg)">'+esc(info.name||info.tenant_id)+'</b> as <b style="color:var(--fg)">'+esc(info.role)+'</b>.</p>'
+   +'<div class="row"><button class="p" id="ajoin">Join</button></div><div id="amsg" class="mut" style="margin-top:10px;font-size:12.5px"></div>';
+  m.classList.add('on'); $('#mclose').onclick=closeModal;
+  $('#ajoin').onclick=async()=>{try{const r=await post('/api/invites/'+encodeURIComponent(t)+'/accept',{});
+    ACCT.workspace=r.joined.tenant_id;await loadMe();closeModal();doRefresh();toast('Joined '+r.joined.tenant_id)}
+   catch(e){$('#amsg').textContent=e.message}};
+ }catch(e){toast(e.message,'err')}}
 </script></body></html>
