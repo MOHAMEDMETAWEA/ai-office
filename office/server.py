@@ -66,7 +66,7 @@ def reset_goal_rate():
         _GOAL_TRIES.clear(); _ANON_DAY.update(day=None, n=0)
 
 
-FREE_POSTS = ("/api/signup", "/api/signin", "/api/signout", "/api/reset")
+FREE_POSTS = ("/api/signup", "/api/signin", "/api/signout", "/api/reset", "/api/password")
 
 
 def free_post(path):
@@ -425,6 +425,16 @@ class Handler(BaseHTTPRequestHandler):
             try: joined = tenancy.Memberships().accept(m[1], me["id"], me.get("email", ""))
             except ValueError as e: raise Err(409, str(e))
             return self._send(200, {"joined": joined})
+        if p == "/api/password":
+            if not config.ACCOUNTS: raise Err(404, "accounts are off")
+            me = accounts().session_user(self._cookie(config.SESSION_COOKIE))
+            if not me: raise Err(401, "sign in first")
+            try:
+                accounts().change_password(me["id"], str(b.get("current", "")), str(b.get("new", "")),
+                                           keep_token=self._cookie(config.SESSION_COOKIE))
+            except ValueError as e: raise Err(400, str(e))
+            events.emit("password_changed", user_id=me["id"])
+            return self._send(200, {"ok": True, "note": "every other session of this account was signed out"})
         if p == "/api/signout":
             tok = self._cookie(config.SESSION_COOKIE)
             if tok: accounts().revoke(tok)
