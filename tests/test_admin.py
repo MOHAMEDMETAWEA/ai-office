@@ -184,6 +184,29 @@ class AuditTrail(Base):
         self.assertEqual(s, 200); self.assertLessEqual(len(js["rows"]), 5)
         self.assertTrue(all("tool" in r and "ts" in r for r in js["rows"]))
 
+class AProviderThatDiesMidRun(Base):
+    def test_a_report_that_fails_still_closes_the_goal(self):
+        """A provider dying after the work is done used to leave the goal "in_progress" for ever: the review
+        call raised, nothing caught it, and the page showed a goal that would never finish."""
+        from unittest import mock
+        from office import orchestrator
+        class Dies:
+            def complete(self, *a, **k): raise RuntimeError("Connection reset by peer")
+        real = orchestrator.run_agent
+        head = orchestrator.REVIEW.split("{")[0][:24]
+        def guarded(emp, prompt, llm, goal_id=None):
+            if prompt.startswith(head): raise RuntimeError("Connection reset by peer")
+            return real(emp, prompt, llm, goal_id)
+        gid = db.create_goal("Prepare my morning brief")
+        gm = db.employee_by_role("General Manager")
+        db.create_task(gid, "Write the brief", "Write the morning brief for tomorrow.", gm["id"], gm["id"])
+        with mock.patch.object(orchestrator, "run_agent", guarded):
+            g = orchestrator.execute_goal(gid, Dies())
+        self.assertNotEqual(g["status"], "in_progress", "the goal was left running with nothing running")
+        self.assertEqual(g["status"], "needs_attention")
+        self.assertIn("could not write the report", g["report"])
+        self.assertIn("Connection reset by peer", g["report"])
+
 class RealErrors(Base):
     def test_a_failed_model_call_is_reported_as_itself(self):
         """No API key must read as a key problem, not as 'the manager created no tasks'."""
