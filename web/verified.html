@@ -46,8 +46,8 @@ li b{display:block;margin-bottom:3px}
 
 <h2><span class="dot no"></span>Not verified, or not built</h2>
 <ul>
-  <li><b>The public demo does not call a real model</b>
-    <span class="how">It runs in scripted mock mode on purpose, because the public instance holds no API key. What you see is a faithful script, not intelligence. A real-model run is verified only in development.</span></li>
+  <li><b id="mode-claim">This page reports the demo's mode when it loads</b>
+    <span class="how" id="mode-how">It asks the running service for its own mode instead of asserting one, because the same file is served by instances on a mock and instances on a real model.</span></li>
   <li><b>Data does not survive a restart</b>
     <span class="how">The instance runs on a free tier with no persistent disk. A restart or a redeploy wipes accounts and work. Do not put anything in here you would miss.</span></li>
   <li><b>No payments</b>
@@ -61,4 +61,15 @@ li b{display:block;margin-bottom:3px}
 </ul>
 
 <p class="foot">Last reviewed 12 December 2026. If something here turns out to be wrong, that is a bug in this page and worth reporting.</p>
-</div></body></html>
+</div><script>
+// The mode is a fact about the running instance, not about this file: ask it, and say what it answers.
+fetch('/api/state',{cache:'no-store'}).then(r=>r.json()).then(s=>{
+  const m=(s&&s.mode)||{},b=document.getElementById('mode-claim'),h=document.getElementById('mode-how');
+  if(!m.provider){b.textContent='This instance did not report its mode';h.textContent='The mode endpoint did not answer, so treat what you see as illustrative until it does.';return}
+  if(m.mock){b.textContent='The public demo runs in scripted mock mode, with no model behind it';
+    h.textContent='The service reports provider "'+m.provider+'" with mock true, so what you see is a faithful script, not intelligence.';}
+  else{b.textContent='The public demo calls a real model: '+m.provider+(m.model?' ('+m.model+')':'');
+    h.textContent='The service reports mock false and names the model above; both were read from its own /api/state as this page loaded. A free model can be rate-limited, and a task that fails is shown as failed rather than filled in.';}
+}).catch(()=>{});
+</script>
+</body></html>
