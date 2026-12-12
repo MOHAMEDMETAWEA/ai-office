@@ -265,4 +265,38 @@ class Hardening(unittest.TestCase):
             res = doctor.run_checks(AnthropicLLM(), "wrong-model"); self.assertFalse(res[0][1]); self.assertIn("HTTP 404", res[0][2])
         finally: bad.close(); config.ANTHROPIC_API_KEY = k; config.ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 
+class SendingMailNeedsAHuman(unittest.TestCase):
+    """The outbound channel is the one that turns a prompt injection into an incident: a worker can draft a
+    reply, but nothing leaves until a person approves it. Proved by trying the tools, not by reading them."""
+
+    def setUp(self): fresh()
+
+    def test_a_worker_can_draft_but_cannot_send(self):
+        from office import approvals, db, providers, tools
+        providers.seed_demo()
+        emp = db.employee_by_role("Executive Assistant")
+        ctx = tools.ToolContext(employee=emp, goal_id=db.create_goal("answer the partner", "in_progress"))
+        msg = providers.mailbox().search("launch")[0]
+        out = tools.REGISTRY["email_draft_reply"].fn(ctx, {"email_id": msg["id"], "body": "The launch is on the 12th."})
+        self.assertIn("Not sent", out)
+        draft_id = out.split()[1]
+        asked = tools.REGISTRY["email_send_draft"].fn(ctx, {"draft_id": draft_id})
+        self.assertIn("approval", asked.lower())
+        self.assertEqual(providers.mailbox().get_draft(draft_id)["status"], "draft", "a draft must still be a draft")
+        pend = [a for a in db.list_approvals() if a["kind"] == "send_email" and a["status"] == "pending"]
+        self.assertTrue(pend, "the send request should be waiting for a person")
+        self.assertEqual(providers.mailbox().get_draft(draft_id)["status"], "draft")
+
+    def test_an_approved_send_is_the_only_thing_that_leaves(self):
+        from office import approvals, db, providers, tools
+        providers.seed_demo()
+        emp = db.employee_by_role("Executive Assistant")
+        ctx = tools.ToolContext(employee=emp, goal_id=db.create_goal("answer the partner", "in_progress"))
+        msg = providers.mailbox().search("launch")[0]
+        draft_id = tools.REGISTRY["email_draft_reply"].fn(ctx, {"email_id": msg["id"], "body": "Confirmed."}).split()[1]
+        asked = tools.REGISTRY["email_send_draft"].fn(ctx, {"draft_id": draft_id})
+        ap = [a for a in db.list_approvals() if a["kind"] == "send_email"][-1]
+        approvals.approve(ap["id"])
+        self.assertEqual(providers.mailbox().get_draft(draft_id)["status"], "sent")
+
 if __name__ == "__main__": unittest.main()
