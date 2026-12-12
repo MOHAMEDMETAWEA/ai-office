@@ -40,11 +40,13 @@ S = {"type": "string"}
           ["owner", "title", "description"])
 def create_task(ctx, a):
     gid = ctx.ensure_goal()
+    if not db.get_goal(gid): return "Error: this goal was deleted; stop working on it."
     if len(db.list_tasks(gid)) >= config.MAX_TASKS_PER_GOAL: return f"Error: task limit reached ({config.MAX_TASKS_PER_GOAL})."
     owner = db.employee_by_role(a["owner"])
     if not owner: return f"Error: no teammate '{a['owner']}'. Use a role or name from the roster."
     if owner["id"] == ctx.employee["id"]: return "Error: do not assign tasks to yourself."
     t = db.create_task(gid, a["title"][:200], a["description"][:4000], owner["id"], ctx.employee["id"])
+    if t is None: return "Error: this goal was deleted; stop working on it."
     events.emit("task_created", task=t, owner=owner["name"], owner_id=owner["id"], creator_id=ctx.employee["id"])
     return f"Created {t['id']} for {owner['name']} ({owner['role']})."
 
