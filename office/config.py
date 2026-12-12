@@ -39,6 +39,9 @@ MAX_PARALLEL_GOALS = _i("MAX_PARALLEL_GOALS", 2)
 HOST = os.getenv("OFFICE_HOST", "127.0.0.1")
 PORT = _i("OFFICE_PORT", 8000)
 TOKEN = os.getenv("OFFICE_TOKEN", "")
+# Clean-up (delete a goal, delete a task, reset the demo) needs its own token even when the office is open.
+# Empty means the public demo cannot be cleaned up by a stranger; the UI hides the buttons to match.
+ADMIN_TOKEN = os.getenv("OFFICE_ADMIN_TOKEN", "")
 USD_PER_MTOK_IN = os.getenv("USD_PER_MTOK_IN")      # unset: 3.0 for Anthropic (assumption), 0 for OpenRouter/OpenAI-compatible
 USD_PER_MTOK_OUT = os.getenv("USD_PER_MTOK_OUT")
 WEB_SEARCH = os.getenv("WEB_SEARCH", "1") not in ("0", "false", "off")   # set 0 if your API org lacks the web-search tool
