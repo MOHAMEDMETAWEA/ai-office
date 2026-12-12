@@ -241,7 +241,7 @@ class Hardening(unittest.TestCase):
         from office.llm import LLMResponse, Block
         r = LLMResponse([Block("text", text="partial")], "max_tokens", 10, 10, [{"type": "text", "text": "partial"}])
         out = agents.run_agent(db.employee_by_role("Copywriter"), "x", ScriptedLLM(lambda s, m: r), db.create_goal("g"))
-        self.assertEqual(out.status, "ok"); self.assertIn("truncated", out.text)
+        self.assertEqual(out.status, "ok"); self.assertIn("cut short", out.text); self.assertIn("MAX_OUTPUT_TOKENS", out.text)
 
     def test_web_search_toggle(self):
         kar = db.employee_by_role("AI Researcher"); self.assertTrue(any(s["name"] == "web_search" for s in tools.specs_for(kar)))
