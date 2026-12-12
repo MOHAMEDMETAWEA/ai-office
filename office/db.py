@@ -220,6 +220,13 @@ def reset_work():
             c.execute(f"DELETE FROM {table}")
     prune_orphans()
 
+def reset_team():
+    """Clear the people and their private notes and chats, and keep every goal, task, report and audit row.
+    One of the two axes of reset: what the office knows, versus who is in it."""
+    with conn() as c:
+        for table in ("messages", "notes", "employees"):
+            c.execute(f"DELETE FROM {table}")
+
 def audit_rows(limit=500):
     return q("SELECT a.id, a.ts, a.employee_id, e.name, e.role, a.tool, a.args, a.result_preview, a.goal_id, a.task_id, a.user_id "
              "FROM audit_log a LEFT JOIN employees e ON e.id=a.employee_id ORDER BY a.id DESC LIMIT ?", (limit,))
