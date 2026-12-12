@@ -44,6 +44,18 @@ def accounts():
         _accounts = Accounts(config.ACCOUNTS_DB)
     return _accounts
 
+_REFUSALS = {}             # code -> count, so "how often are we saying no" is a number and not a feeling
+def note_refusal(code, path, ip, msg):
+    """Every refusal leaves a line: what was asked for, from where, and why it was refused. A refusal nobody
+    can see is how a broken sign-in or a probing script goes unnoticed for weeks."""
+    key = int(code)
+    with _GOAL_LOCK:
+        _REFUSALS[key] = _REFUSALS.get(key, 0) + 1
+    try:
+        print(f"refused {code} {path} from {ip}: {msg}", flush=True)
+    except Exception:
+        pass
+
 _GOAL_TRIES = {}          # who -> [timestamps], so one visitor cannot spend the account's daily model budget
 _GOAL_LOCK = threading.Lock()
 _ANON_DAY = {"day": None, "n": 0}
@@ -298,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             if p == "/api/health": return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
-            if p == "/api/metrics": return self._send(200, evals.metrics())
+            if p == "/api/metrics": return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS)})
             if p == "/api/events":
                 session_required("the live stream"); return self._sse()
             if p == "/api/chat": return self._send(200, db.history((qs.get("employee_id") or [""])[0], 40))
@@ -496,6 +508,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         tok = self._cookie(config.SESSION_COOKIE)
         u = accounts().session_user(tok) if tok else None
+        self._stale = bool(tok) and not u        # a cookie that names no session: say so, do not downgrade quietly
         requested = (self.headers.get("X-Office-Tenant") or "").strip()
         if not requested:
             requested = (parse_qs(urlparse(self.path).query).get("tenant") or [""])[0]
@@ -508,7 +521,14 @@ class Handler(BaseHTTPRequestHandler):
             if self._cross_origin(): raise Err(403, "cross-origin request refused")
             with self._workspace():
                 self._route(method)
-        except Err as e: self._send(e.code, {"error": e.msg}, headers={"Retry-After": "60"} if e.code == 429 else None)
+        except Err as e:
+            note_refusal(e.code, getattr(self, "path", "?"), self.client_address[0], e.msg)
+            hdrs = {"Retry-After": "60"} if e.code == 429 else {}
+            msg = e.msg
+            if e.code == 401 and getattr(self, "_stale", False):
+                msg = "your session has ended. Sign in again."
+                hdrs["Set-Cookie"] = f"{config.SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+            self._send(e.code, {"error": msg}, headers=hdrs or None)
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
             try: self._send(500, {"error": f"{type(e).__name__}: {e}"})
