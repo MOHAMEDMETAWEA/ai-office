@@ -299,4 +299,51 @@ class SendingMailNeedsAHuman(unittest.TestCase):
         approvals.approve(ap["id"])
         self.assertEqual(providers.mailbox().get_draft(draft_id)["status"], "sent")
 
+class AProviderThatNeverAnswers(unittest.TestCase):
+    """The hang case: a provider that accepts the connection and then says nothing. The run must end as an
+    error with a reason, in bounded time, instead of holding a thread and leaving the goal "in_progress"."""
+
+    def setUp(self):
+        fresh(); self._key = config.OPENROUTER_API_KEY; self._akey = config.ANTHROPIC_API_KEY
+        config.OPENROUTER_API_KEY = "test-key"; config.ANTHROPIC_API_KEY = "test-key"
+        self.addCleanup(setattr, config, "OPENROUTER_API_KEY", self._key)
+        self.addCleanup(setattr, config, "ANTHROPIC_API_KEY", self._akey)
+
+    def test_the_model_call_carries_a_timeout(self):
+        import urllib.request
+        from office import llm as L
+        seen = []
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}'
+        def fake(req, timeout=None, **k):
+            seen.append(timeout); return Resp()
+        orig = urllib.request.urlopen; urllib.request.urlopen = fake
+        self.addCleanup(setattr, urllib.request, "urlopen", orig)
+        r = L.OpenAICompatLLM().complete("be brief", [{"role": "user", "content": "hi"}], [], "some-model")
+        self.assertEqual(r.blocks[0].text, "ok")
+        self.assertTrue(seen, "no request was made")
+        self.assertIsNotNone(seen[0], "the request has no timeout: a silent provider would hang the run")
+        self.assertLessEqual(seen[0], 180)
+
+    def test_a_silent_provider_ends_as_an_error(self):
+        import urllib.request
+        from office import llm as L
+        def boom(req, timeout=None, **k): raise TimeoutError("the read operation timed out")
+        orig, orig_sleep = urllib.request.urlopen, L._sleep
+        urllib.request.urlopen = boom; L._sleep = lambda s: None
+        self.addCleanup(setattr, urllib.request, "urlopen", orig); self.addCleanup(setattr, L, "_sleep", orig_sleep)
+        with self.assertRaises(L.LLMError) as ctx:
+            L.OpenAICompatLLM().complete("be brief", [{"role": "user", "content": "hi"}], [], "some-model")
+        self.assertIn("network error", str(ctx.exception))
+
+    def test_a_goal_whose_provider_goes_silent_fails_instead_of_hanging(self):
+        from office import llm as L, orchestrator
+        class Silent:
+            def complete(self, *a, **k): raise L.LLMError("network error: the read operation timed out")
+        g = orchestrator.run_goal("Prepare my morning brief", Silent())
+        self.assertEqual(g["status"], "failed")
+        self.assertIn("network error", g["report"])
+
 if __name__ == "__main__": unittest.main()
