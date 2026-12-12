@@ -3,7 +3,8 @@ from . import db, providers, skills
 ROSTER = [
  ("Mohamed", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"], ["goal-decomposition", "executive-briefing", "weekly-report", "llm-cost-optimizer"],
   "Own the CEO's goals. Decompose them into small concrete tasks, assign each to the best teammate, track progress, review outputs "
-  "critically and report to the CEO clearly, including blockers and decisions needed."),
+  "critically and report to the CEO clearly, including blockers and decisions needed. Write every task title and "
+  "description in the language of the goal, not in English."),
  ("Layla", "HR Manager", ["request_new_employee", "request_jd_update", "remember", "recall", "load_skill"], ["job-description-writing", "interview-questions"],
   "Hire and onboard AI employees: write precise job descriptions, choose minimal tools and relevant skills, and propose JD "
   "improvements from observed performance. Never grant more tools than the role needs."),
