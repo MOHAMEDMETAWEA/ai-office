@@ -35,7 +35,10 @@ def reset_rate():
 
 _accounts = None
 _AUTH_TRIES = {}            # ip -> [timestamps] for sign-in and recovery. In memory: gone on restart, per instance.
-AUTH_WINDOW, AUTH_MAX = 300, 10
+AUTH_WINDOW = 300          # seconds a failed attempt keeps counting against an address or an account
+AUTH_MAX = 10              # failures from one address in the window before it is refused
+AUTH_MAX_ACCOUNT = 5       # failures against one account in the window before it is refused
+_AUTH_ACCOUNT = {}         # email -> [timestamps of failures]
 
 def accounts():
     global _accounts
@@ -112,6 +115,45 @@ def auth_throttled(ip):
         if len(tries) >= AUTH_MAX: return True
         tries.append(now)
     return False
+
+def _recent(bucket, key, now):
+    """The failures still inside the window for one key, dropping the bucket when it empties."""
+    tries = [t for t in bucket.get(key, []) if now - t < AUTH_WINDOW]
+    if tries: bucket[key] = tries
+    else: bucket.pop(key, None)
+    return tries
+
+def auth_wait(ip, email=""):
+    """How long to hold an authentication attempt before answering it.
+
+    0 for the first couple of typos, then a growing delay, and -1 once this address or this account has spent
+    its failures for the window. Counting per address alone lets one account be guessed from many addresses,
+    and lets one noisy address lock out everyone behind it, so both are counted and an account counts double."""
+    now = time.time(); key = (email or "").strip().lower()
+    with _RATE_LOCK:
+        by_ip = _recent(_AUTH_TRIES, ip, now)
+        by_acct = _recent(_AUTH_ACCOUNT, key, now) if key else []
+    if len(by_ip) >= AUTH_MAX or len(by_acct) >= AUTH_MAX_ACCOUNT: return -1
+    worst = max(len(by_ip), len(by_acct) * 2)
+    if worst <= 2: return 0
+    return min(0.25 * (2 ** (worst - 2)), 4.0)
+
+def auth_failed(ip, email=""):
+    """Record one failed attempt, so a wrong password costs time and eventually gets refused."""
+    now = time.time(); key = (email or "").strip().lower()
+    with _RATE_LOCK:
+        _AUTH_TRIES.setdefault(ip, []).append(now)
+        if key: _AUTH_ACCOUNT.setdefault(key, []).append(now)
+        if len(_AUTH_TRIES) > 4096:
+            for k in [k for k in list(_AUTH_TRIES) if not _recent(_AUTH_TRIES, k, now)]:
+                _AUTH_TRIES.pop(k, None)
+
+def auth_cleared(ip, email=""):
+    """A successful sign-in clears the record, so someone who mistyped twice is not slowed down afterwards."""
+    key = (email or "").strip().lower()
+    with _RATE_LOCK:
+        _AUTH_TRIES.pop(ip, None)
+        if key: _AUTH_ACCOUNT.pop(key, None)
 
 def csrf_for(session_token, secret):
     """Stateless CSRF token bound to the session, so a cross-site form cannot replay a cookie."""
@@ -225,6 +267,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY"); self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https":
+            # Only on TLS responses: the header means nothing over plain HTTP, and sending it locally would pin
+            # a developer's browser to https://localhost for a year.
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
         self.end_headers(); self.wfile.write(data)
 
     def _token(self):
@@ -410,8 +456,11 @@ class Handler(BaseHTTPRequestHandler):
         b = self._body()
         if p in ("/api/signup", "/api/signin"):
             if not config.ACCOUNTS: raise Err(404, "accounts are off")
-            if auth_throttled(self.client_address[0]): raise Err(429, "too many attempts: wait five minutes")
             email, password = str(b.get("email", "")), str(b.get("password", ""))
+            ip = self.client_address[0]
+            wait = auth_wait(ip, email)
+            if wait < 0: raise Err(429, "too many attempts: wait five minutes")
+            if wait: time.sleep(wait)
             try:
                 if p == "/api/signup":
                     user, code = accounts().create_user(email, password, str(b.get("name", "")))
@@ -420,7 +469,11 @@ class Handler(BaseHTTPRequestHandler):
                     user = accounts().authenticate(email, password)
                     if not user: raise Err(401, "email or password is wrong")
                     code = None
-            except ValueError as e: raise Err(400, str(e))
+            except Err:
+                auth_failed(ip, email); raise
+            except ValueError as e:
+                auth_failed(ip, email); raise Err(400, str(e))
+            auth_cleared(ip, email)
             token = accounts().new_session(user["id"])
             return self._send(201 if p == "/api/signup" else 200, {"user": user, "recovery_code": code},
                               headers={"Set-Cookie": self._session_cookies(token)})
