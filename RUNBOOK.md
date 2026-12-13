@@ -39,6 +39,10 @@ Operational facts about this service, each one learned by doing it.
 - Known instance of a test pinning a seeded value as truth: `tests/test_v14.py` asserts `"Youssef" in used_by`, which
   is a seeded skill assignment asserted by a person's name. Recognise the pattern before copying it: a test that
   asserts the seeded value makes the next rename look like a regression.
+- Look at the screen, not only the assertion. Two defects on 13 Dec were invisible to 323 passing tests and obvious in
+  one screenshot: the budget rendered its reset as "1:59 AM your time" because the timestamp was truncated with int()
+  instead of rounded, and the seeded General Manager still carried a real person's name on the floor of a test tenant
+  that a stranger can open. Render the page, look at it, and take the screenshot before saying the wording works.
 - A claim on screen with nothing behind it is the most productive defect in this codebase. Three instances on 13 Dec:
   the office owner's name was displayed and never derived from the account, so every new customer's office carried the
   same person's name until they noticed; the aliases edition label described bytes it did not match; and the header
