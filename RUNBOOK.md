@@ -35,3 +35,7 @@ Operational facts about this service, each one learned by doing it.
 - Known instance of a test pinning a seeded value as truth: `tests/test_v14.py` asserts `"Youssef" in used_by`, which
   is a seeded skill assignment asserted by a person's name. Recognise the pattern before copying it: a test that
   asserts the seeded value makes the next rename look like a regression.
+- The defect that started this list was found by asking what a brand-new customer sees on their first screen, not
+  by asking what a test asserts. That question found the owner name standing in for theirs, a General Manager seeded
+  with the owner's name, and a README line documenting the default as a feature. None of the three had a failing test
+  until it was found, which is why the question is worth asking before every release.
