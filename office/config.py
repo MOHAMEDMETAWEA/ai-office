@@ -48,10 +48,14 @@ MAX_SEGMENTS = _i("MAX_SEGMENTS", 4)   # a real deliverable needs more than 2048
 MAX_STEPS = _i("MAX_STEPS", 8)
 MAX_TOKENS_PER_RUN = _i("MAX_TOKENS_PER_RUN", 40000)
 MAX_TASKS_PER_GOAL = _i("MAX_TASKS_PER_GOAL", 6)
-MAX_PARALLEL_GOALS = _i("MAX_PARALLEL_GOALS", 2)
-# How much of that one account may hold. With 2 global slots and a share of 1, a customer who starts two goals
-# waits for their own first one instead of taking both slots and leaving every other customer in the queue.
-MAX_GOALS_PER_ACCOUNT = _i("MAX_GOALS_PER_ACCOUNT", 1)
+# The global cap is about the box: how many background jobs this deployment runs at once. Each job is a thread that
+# spends most of its time waiting on the model, so 4 is cheap here, and the shared request limiter (18/min on a free
+# model) plus the 50-call daily budget are what actually bound the spend, not the thread count.
+MAX_PARALLEL_GOALS = _i("MAX_PARALLEL_GOALS", 4)
+# The per-account cap is about fairness, not capacity: it stops one customer taking every slot. It has to stay below
+# the global cap or there is no fairness left to give, and it has to be more than 1 or the only customer on the
+# product cannot run a goal and a meeting at the same time even when nobody else is using it.
+MAX_GOALS_PER_ACCOUNT = _i("MAX_GOALS_PER_ACCOUNT", 2)
 HOST = os.getenv("OFFICE_HOST", "127.0.0.1")
 PORT = _i("OFFICE_PORT", 8000)
 TOKEN = os.getenv("OFFICE_TOKEN", "")
