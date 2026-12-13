@@ -36,11 +36,19 @@ def feedback_for(checks):
 
 def cost(i, o): return round(i / 1e6 * config.price_in() + o / 1e6 * config.price_out(), 4)
 
+def calls_today():
+    """Model calls this office has made since UTC midnight, which is when the provider's free quota resets.
+
+    One definition, because two of them drifted apart the moment the number started to matter: the header shows
+    this count against the budget, and the goal path refuses at the same count."""
+    day0 = time.time() - time.time() % 86400
+    return db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs WHERE created_at>=?", (day0,))["n"]
+
+
 def metrics():
     per = [{**r, "cost_usd": cost(r["i"], r["o"])} for r in db.usage_by_employee()]
     by_status = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM tasks GROUP BY status")}
     ev = db.eval_summary()
-    day0 = time.time() - time.time() % 86400            # UTC midnight (OpenRouter free quota resets on the UTC day)
-    calls = db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs WHERE created_at>=?", (day0,))["n"]
+    calls = calls_today()
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(), "note": "cost uses USD_PER_MTOK_* env assumptions"}
