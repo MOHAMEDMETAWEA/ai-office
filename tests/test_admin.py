@@ -256,3 +256,10 @@ class RealErrors(Base):
         self.assertIn("quota exceeded", db.get_task(t["id"])["output"])
 
 if __name__ == "__main__": unittest.main()
+
+
+def tearDownModule():
+    # Runs after this module's last test: if the module left config changed, the failure names this file rather
+    # than showing up as a 401 in whichever module ran next.
+    from tests import helpers
+    helpers.assert_globals_clean(__name__)
