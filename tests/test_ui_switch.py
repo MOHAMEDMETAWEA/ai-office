@@ -154,3 +154,10 @@ class AccountSwitch(unittest.TestCase):
             goals=0, tasks=0, feed="", ticker="",
         )
         self.assertEqual(self.errors, [], "the page logged errors during the switch")
+
+
+def tearDownModule():
+    # Runs after this module's last test: if the module left config changed, the failure names this file rather
+    # than showing up as a 401 in whichever module ran next.
+    from tests import helpers
+    helpers.assert_globals_clean(__name__)
