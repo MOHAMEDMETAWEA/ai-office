@@ -1,7 +1,9 @@
 from . import db, providers, skills
 
+# The General Manager is a sample employee, so the name is a sample name: "Faris" is deliberately nobody's.
+# It used to be the owner's own name, which put a real person on every customer's floor.
 ROSTER = [
- ("Mohamed", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"], ["goal-decomposition", "executive-briefing", "weekly-report", "llm-cost-optimizer"],
+ ("Faris", "General Manager", ["create_task", "list_tasks", "remember", "recall", "load_skill", "load_skill_file", "run_skill_script"], ["goal-decomposition", "executive-briefing", "weekly-report", "llm-cost-optimizer"],
   "Own the CEO's goals. Decompose them into small concrete tasks, assign each to the best teammate, track progress, review outputs "
   "critically and report to the CEO clearly, including blockers and decisions needed. Write every task title and "
   "description in the language of the goal, not in English."),
@@ -48,7 +50,10 @@ def migrate_roster_skills():
 OWNER_NAME_MIGRATION = 1
 
 def migrate_owner_name():
-    """The General Manager is the owner of the office: rename the original seeded "Ramy" once, for offices created before the rename."""
+    """Rename the original seeded General Manager "Ramy" once, for offices created before that rename.
+
+    History, not policy: the seeded name has changed again since (see ROSTER), and this is left exactly as it ran.
+    Rewriting an applied migration would make two databases disagree about what happened."""
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
     if db.q1("SELECT v FROM meta WHERE k='owner_name_migration'"): return
     db.x("UPDATE employees SET name='Mohamed' WHERE lower(role)='general manager' AND lower(name)='ramy'")
