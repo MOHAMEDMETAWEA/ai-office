@@ -18,7 +18,7 @@ def _meta(k, v=None):
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
     if v is None:
         r = db.q1("SELECT v FROM meta WHERE k=?", (k,)); return r["v"] if r else ""
-    db.x("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)", (k, v))
+    db.meta_put(k, v)
 
 def types(): return [{"key": k, "label": v[0]} for k, v in TYPES.items()]
 
