@@ -210,6 +210,7 @@ class MockLLM:
         return text_resp(self._text(role, prompt, done))
 
     def _calls(self, role, p):
+        if p.startswith("INTENT:"): return []      # classification, not planning
         if role == "General Manager":
             if p.startswith("PLAN:"):
                 if "hire" in p.lower():
@@ -242,6 +243,11 @@ class MockLLM:
         return []
 
     def _text(self, role, p, done):
+        if p.startswith("INTENT:"):
+            from . import intent
+            v = intent.rule_verdict(p[len("INTENT:"):])
+            if v["kind"] == "unclear": v = {"kind": "plan", "message": ""}
+            return json.dumps(v)
         topic = _topic(p)
         if p.startswith("MEETING:"): return f"[mock] {role}: " + MEETING_VIEWS.get(role, "on {topic}, I would prioritise quality over speed and agree owners for each next step.").format(topic=topic)
         if role == "General Manager":
