@@ -32,6 +32,10 @@ Operational facts about this service, each one learned by doing it.
 - A UI test that clicks before `window.__office.live` is a race by construction: the handler is not bound yet, the
   sheet never opens, and the next wait fails on an element that is in the DOM but hidden. Wait for the flag, then
   for the control to be visible, then act.
+- The sheet's markup stays in the DOM after `closeModal()`, so a closed sign-in form is a hidden `#aem`, not a
+  missing one. Waiting for it after clicking Sign out burns the whole timeout and reads like a slow page. Run 170
+  reported `64 x locator resolved to hidden <input id="aem" ...>` for exactly this. Sign out, wait for `#asin`,
+  click `#asin`, then wait for `#aem` to be visible.
 - Known instance of a test pinning a seeded value as truth: `tests/test_v14.py` asserts `"Youssef" in used_by`, which
   is a seeded skill assignment asserted by a person's name. Recognise the pattern before copying it: a test that
   asserts the seeded value makes the next rename look like a regression.
@@ -39,6 +43,12 @@ Operational facts about this service, each one learned by doing it.
   by asking what a test asserts. That question found the owner name standing in for theirs, a General Manager seeded
   with the owner's name, and a README line documenting the default as a feature. None of the three had a failing test
   until it was found, which is why the question is worth asking before every release.
+- A test that touches the live database creates what it uses in a tenant whose name marks it as a test tenant
+  (company name prefixed `zz-test-`), and drops it in teardown whether it passed or failed, the same way the class
+  cleanups put config back. On 13 Dec an orphan probe left three accounts and three tenant schemas on the live
+  database. They were deleted on 13 Dec with the counts recorded: 3 users, 3 memberships, 3 sessions, and 3 schemas
+  holding 39 table rows (9 seeded employees, 4 to 8 audit rows, 2 schedules and 2 meta rows each). Debris like that
+  is how a test row ends up in a query someone wrote for a customer, and the demo is public.
 - A rename and every test that names the old value land in one commit. On 13 Dec a seeded employee was renamed in
   one commit and the test that looked the employee up by name followed in the next, so the run in between was red by
   construction; with the audit test also red that evening, three consecutive runs failed for avoidable reasons. A red
