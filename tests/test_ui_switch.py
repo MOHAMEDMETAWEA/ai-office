@@ -30,19 +30,41 @@ AUDIT_JS = """() => {
 }"""
 
 
+_SAVED = {}
+
+
+def _restore_globals():
+    """Put the process back the way it was found.
+
+    Registered as a class cleanup before anything else in setUpClass runs, because a class whose setUp fails never
+    runs tearDownClass. On 13 Dec this class failed in setUp and left ACCOUNTS=True behind it, which turned every
+    later API test into a 401: 32 failures and 17 errors in one run, none of them the real problem.
+    """
+    config.ACCOUNTS = _SAVED.get("accounts", config.ACCOUNTS)
+    config.ACCOUNTS_DB = _SAVED.get("accounts_db", config.ACCOUNTS_DB)
+    if server._accounts is not None:
+        server._accounts = None
+
+
 class AccountSwitch(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        _SAVED["accounts"] = config.ACCOUNTS
+        _SAVED["accounts_db"] = config.ACCOUNTS_DB
+        cls.addClassCleanup(_restore_globals)          # first in, last out: runs even if the rest of setUp fails
         fresh()
-        cls._acct_was, cls._acct_db_was = config.ACCOUNTS, config.ACCOUNTS_DB
         config.ACCOUNTS = True
         config.ACCOUNTS_DB = config.DB_PATH.replace(".db", "-switch.db")
         cls.srv = server.make_server("127.0.0.1", 0)
+        cls.addClassCleanup(cls.srv.server_close)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.srv.shutdown)
         cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}/"
         from playwright.sync_api import sync_playwright
         cls.pw = sync_playwright().start()
+        cls.addClassCleanup(cls.pw.stop)
         cls.br = cls.pw.chromium.launch(**({"executable_path": os.environ["CHROME_PATH"], "args": ["--no-sandbox"]} if os.environ.get("CHROME_PATH") else {}))
+        cls.addClassCleanup(cls.br.close)
         cls.pg = cls.br.new_page(viewport={"width": 390, "height": 844})
         cls.errors = []
         cls.pg.on("pageerror", lambda e: cls.errors.append(str(e)))
@@ -51,12 +73,6 @@ class AccountSwitch(unittest.TestCase):
         # bound, the sign-in sheet never opens, and the next wait fails on a hidden input with a 30s timeout.
         cls.pg.wait_for_function("window.__office && window.__office.live", timeout=30000)
         cls.pg.wait_for_selector("#asin", timeout=30000)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.br.close(); cls.pw.stop(); cls.srv.shutdown(); cls.srv.server_close()
-        config.ACCOUNTS, config.ACCOUNTS_DB = cls._acct_was, cls._acct_db_was
-        if server._accounts is not None: server._accounts = None
 
     # --- helpers -------------------------------------------------------------------------------------
     def sign_up(self, email, password, name, company):
