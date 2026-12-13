@@ -1,5 +1,5 @@
 """The HTTP side of identity: cookies, CSRF, throttling, and the duplicate-email answer."""
-import http.client, json, threading, unittest
+import http.client, json, threading, time, unittest
 from office import config, server
 from tests.helpers import fresh
 
@@ -135,6 +135,8 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(refused[0].status, 429, refused[1])
         self.assertIn("budget is used up", refused[1]["error"])
         self.assertIn("50", refused[1]["error"])
+        self.assertIn("0 of 50 calls left today", refused[1]["error"])
+        self.assertGreater(refused[1]["resets_at"], time.time(), "the reset time travels as a timestamp the page formats")
         self.assertEqual(self.call("POST", "/api/reset", {"data": True}, h)[0].status, 200,
                          "resetting the office is not spending the model, so the budget must not block it")
 
