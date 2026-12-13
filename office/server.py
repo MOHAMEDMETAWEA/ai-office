@@ -93,14 +93,33 @@ def _account_name():
         return ""
 
 
+def budget_spent():
+    """Stop before the model budget runs out, not after.
+
+    The header shows "LLM calls today = N/50" and nothing enforced it: an office that crossed the line kept
+    calling the provider, the provider answered 429, and the task turned red a minute later. The person was shown
+    a number that had no effect on anything. The count is the same one the header reads, and the refusal is
+    answered in the POST they are waiting on, so they are told what happened and when it resets.
+    """
+    limit = config.daily_limit()
+    if limit <= 0:
+        return                       # no budget configured (a paid key, or a deployment that does not meter)
+    used = evals.calls_today()
+    if used >= limit:
+        raise Err(429, f"today's model budget is used up: {used} of {limit} calls. It resets at midnight UTC. "
+                       f"Nothing was started.")
+
+
 def spend_throttled(ip, user):
     """Every POST that can spend the model passes here. With accounts on, the open demo is read-only:
     a visitor may look, and only a session may start work. A signed-in caller gets an hourly allowance,
     so one account with a script cannot spend the whole daily budget either."""
     if not config.ACCOUNTS:
-        return                       # single-tenant deployment: protected by its token or its network, not by a session
+        budget_spent()               # single-tenant: no session to check, but the model budget still runs out
+        return
     if not user:
         raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
+    budget_spent()
     now = time.time()
     with _GOAL_LOCK:
         key, window, limit = "u:" + str(user), 3600, config.GOALS_PER_HOUR_USER
