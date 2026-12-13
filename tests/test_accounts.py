@@ -75,13 +75,31 @@ class TenantBoundary(unittest.TestCase):
             with self.assertRaises(ValueError): self.store.path(bad)
 
     def test_the_backend_is_a_configuration_choice(self):
+        """SQLite unless something says otherwise, and an unknown name is refused rather than silently ignored."""
         self.assertEqual(tenancy.store().backend, "sqlite")
         previous = config.TENANT_BACKEND
         try:
             config.TENANT_BACKEND = "postgres"
+            self.assertEqual(tenancy.store().backend, "postgres")     # chosen, not connected
+            config.TENANT_BACKEND = "not-a-backend"
             with self.assertRaises(ValueError): tenancy.store()
         finally:
             config.TENANT_BACKEND = previous
+
+    def test_auto_follows_the_database(self):
+        """One setting is enough: a Postgres deployment gets schemas, and a private install keeps its files."""
+        previous_backend, previous_url = config.TENANT_BACKEND, config.DATABASE_URL
+        try:
+            config.TENANT_BACKEND = "auto"
+            config.DATABASE_URL = ""
+            self.assertEqual(tenancy.store().backend, "sqlite")
+            config.DATABASE_URL = "postgresql://user@example.invalid/db"
+            self.assertEqual(tenancy.store().backend, "postgres")
+            self.assertEqual(tenancy.pg_schema("co_acme"), "tenant_co_acme")
+            config.DATABASE_URL = ""
+            self.assertIsNone(tenancy.pg_schema("co_acme"))
+        finally:
+            config.TENANT_BACKEND, config.DATABASE_URL = previous_backend, previous_url
 
 
 if __name__ == "__main__": unittest.main()
