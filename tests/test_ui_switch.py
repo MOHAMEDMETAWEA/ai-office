@@ -1,0 +1,129 @@
+"""A second account must never be drawn with the first account's state.
+
+Two leaks on 13 Dec, both the same shape: the header kept the previous account's company name after a
+switch, and the setup card believed a brand new account already had a business type because the previous
+account's company was still cached in the page. Each was found by eye, after shipping. This test does the
+thing the eye did, on every field at once, and it names the field and the value it found so the next person
+does not have to hunt through ten of them.
+"""
+import os, threading, unittest
+
+from office import config, server
+from tests.helpers import fresh
+
+# Every account-scoped thing the page draws, read in one go. Add to this list whenever a new account-scoped
+# field is rendered: the point of the test is that the list is the whole surface, not a sample of it.
+AUDIT_JS = """() => {
+  const t = (s) => { const e = document.querySelector(s); return e ? (e.innerText || e.textContent || '').trim() : '' };
+  const v = (s) => { const e = document.querySelector(s); return e ? e.value : null };
+  return {
+    signed_in: t('#acct'),
+    setup_stage: t('#setup h2'),
+    setup_name: v('#su-name'),
+    setup_owner: v('#su-owner'),
+    goals: document.querySelectorAll('#goals .goal').length,
+    goal_texts: [...document.querySelectorAll('#goals .goal .t')].map(e => e.textContent.trim()),
+    tasks: document.querySelectorAll('#tasks .item').length,
+    feed: t('#feed'),
+    ticker: t('#ticker'),
+  };
+}"""
+
+
+class AccountSwitch(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fresh()
+        cls._acct_was, cls._acct_db_was = config.ACCOUNTS, config.ACCOUNTS_DB
+        config.ACCOUNTS = True
+        config.ACCOUNTS_DB = config.DB_PATH.replace(".db", "-switch.db")
+        cls.srv = server.make_server("127.0.0.1", 0)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}/"
+        from playwright.sync_api import sync_playwright
+        cls.pw = sync_playwright().start()
+        cls.br = cls.pw.chromium.launch(**({"executable_path": os.environ["CHROME_PATH"], "args": ["--no-sandbox"]} if os.environ.get("CHROME_PATH") else {}))
+        cls.pg = cls.br.new_page(viewport={"width": 390, "height": 844})
+        cls.errors = []
+        cls.pg.on("pageerror", lambda e: cls.errors.append(str(e)))
+        cls.pg.goto(cls.url)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.br.close(); cls.pw.stop(); cls.srv.shutdown(); cls.srv.server_close()
+        config.ACCOUNTS, config.ACCOUNTS_DB = cls._acct_was, cls._acct_db_was
+        if server._accounts is not None: server._accounts = None
+
+    # --- helpers -------------------------------------------------------------------------------------
+    def sign_up(self, email, password, name, company):
+        pg = self.pg
+        if pg.locator("#asout").count():            # an account is already signed in: leave it first
+            pg.click("#asout"); pg.wait_for_selector("#asin", timeout=30000)
+        pg.click("#asin")
+        pg.fill("#aem", email); pg.fill("#apw", password)
+        pg.fill("#anm", name); pg.fill("#aco", company)
+        pg.click("#aup")
+        pg.wait_for_selector("#amsg b", timeout=30000)      # the one-time recovery code
+        pg.click("#mclose")
+        pg.wait_for_selector("#setup .setup", timeout=30000)
+
+    def sign_in(self, email, password):
+        pg = self.pg
+        pg.click("#asout") if pg.locator("#asout").count() else pg.click("#asin")
+        pg.wait_for_selector("#aem", timeout=30000)
+        pg.fill("#aem", email); pg.fill("#apw", password)
+        pg.click("#adoin")
+        pg.wait_for_selector("#acct:has-text('Sign out')", timeout=30000)
+
+    def audit(self, where, **expected):
+        """Read every account-scoped field and hold each one against what this account actually holds."""
+        got = self.pg.evaluate(AUDIT_JS)
+        for field, want in expected.items():
+            have = got.get(field)
+            if callable(want):
+                self.assertTrue(want(have), f"{where}: {field} showed {have!r}, which this account never set")
+            else:
+                self.assertEqual(have, want, f"{where}: {field} showed {have!r} but this account holds {want!r}")
+        return got
+
+    # --- the test ------------------------------------------------------------------------------------
+    def test_a_new_account_is_never_drawn_with_the_previous_accounts_state(self):
+        pg = self.pg
+        # account A: a full office, a business type, a finished goal, a feed with activity in it
+        self.sign_up("switch-a@example.com", "Switch-a-pass-1", "Account A", "Alpha Coffee Roasters")
+        pg.click("[data-su-type]")
+        pg.fill("#su-name", "Alpha Coffee Roasters")
+        pg.fill("#su-owner", "Account A")
+        pg.click("#su-go")
+        pg.wait_for_selector("#su-approve", timeout=40000)
+        pg.click("#su-approve")
+        pg.wait_for_function("document.querySelector('#setup').textContent.includes('Your office is ready')", timeout=60000)
+        pg.fill("#su-goal", "Write a two-line reply to a customer asking when their order ships")
+        pg.click("#su-run")
+        pg.wait_for_function("document.querySelectorAll('#goals .goal').length >= 1", timeout=40000)
+        a = self.audit("account A, right after its first goal", goals=lambda n: n >= 1)
+        self.assertIn("Alpha Coffee Roasters", a["signed_in"], "account A: #acct should name its own company")
+
+        # account B: a fresh signup with a company name and nothing else
+        self.sign_up("switch-b@example.com", "Switch-b-pass-1", "Account B", "Beta Pottery Studio")
+        b = self.audit(
+            "account B right after signing up",
+            setup_stage=lambda t: "Set up your office" in (t or ""),
+            setup_name="Beta Pottery Studio",
+            setup_owner="Account B",
+            goals=0, tasks=0, feed="", ticker="",
+        )
+        self.assertIn("Beta Pottery Studio", b["signed_in"], "account B: #acct showed the wrong company")
+        self.assertNotIn("Alpha", str(b), "account B's page still contains something from account A")
+
+        # back to A, then to B again: the second switch is where the cache is already warm
+        self.sign_in("switch-a@example.com", "Switch-a-pass-1")
+        self.audit("account A after switching back", goals=lambda n: n >= 1, setup_name=lambda v: v in (None, "", "Alpha Coffee Roasters"))
+        self.sign_in("switch-b@example.com", "Switch-b-pass-1")
+        self.audit(
+            "account B after a second switch",
+            setup_stage=lambda t: "Set up your office" in (t or ""),
+            setup_name="Beta Pottery Studio",
+            goals=0, tasks=0, feed="", ticker="",
+        )
+        self.assertEqual(self.errors, [], "the page logged errors during the switch")
