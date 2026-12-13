@@ -192,3 +192,51 @@ class Fairness(unittest.TestCase):
         self.assertTrue(self._until(lambda: "b1" in started), "another account was starved by the first account's queue")
         release.set()
         self.assertTrue(self._until(lambda: "a2" in started), "the queued goal never started once the slot came free")
+
+class Interrupted(unittest.TestCase):
+    """A restart mid-goal must not leave work that claims to be running.
+
+    On 14 Dec a restart during a goal left a task in_progress with no runner, the goal in_progress with no report,
+    and POST /api/tasks/<id>/retry answering 409 "task is already running": the customer was told their work was
+    running and then told it could not be run again. Nothing can be running in a process that has just booted.
+    """
+
+    def setUp(self):
+        fresh()
+        from office import server as srv_mod
+        with srv_mod._QUEUE_LOCK:
+            srv_mod._reconciled.clear()
+        self.addCleanup(lambda: srv_mod._reconciled.clear())
+
+    def test_work_a_dead_process_left_running_is_failed_and_can_be_retried(self):
+        from office import server as srv_mod, tenancy
+        gid = db.create_goal("اكتب رسالة ترحيب قصيرة")
+        emp = db.list_employees()[0]
+        t1 = db.create_task(gid, "first", "do the first thing", emp["id"], emp["id"])
+        t2 = db.create_task(gid, "second", "do the second thing", emp["id"], emp["id"])
+        db.update_task(t1["id"], "done", "finished before the restart")
+        db.update_task(t2["id"], "in_progress")
+        db.update_goal(gid, "in_progress")
+
+        with tenancy.scoped(None, None):
+            srv_mod.reconcile_stale_work()
+
+        t2_after = db.get_task(t2["id"])
+        g_after = db.get_goal(gid)
+        self.assertEqual(t2_after["status"], "failed", "a task left in_progress by a dead process is still running")
+        self.assertEqual(db.get_task(t1["id"])["status"], "done", "work that finished before the restart was undone")
+        self.assertEqual(db.get_task(t1["id"])["output"], "finished before the restart")
+        self.assertEqual(g_after["status"], "failed", "the goal still claims to be running with nothing running")
+        self.assertIn("restarted", (g_after.get("report") or ""), "the goal must say what happened, not fail silently")
+        self.assertNotIn(t2["id"], srv_mod._slots)
+
+    def test_a_goal_with_work_still_to_do_keeps_its_backlog(self):
+        from office import server as srv_mod, tenancy
+        gid = db.create_goal("خطة تسويق قصيرة")
+        emp = db.list_employees()[0]
+        db.create_task(gid, "queued", "not started", emp["id"], emp["id"])
+        db.update_goal(gid, "in_progress")
+        with tenancy.scoped(None, None):
+            srv_mod.reconcile_stale_work()
+        self.assertEqual(db.get_goal(gid)["status"], "in_progress",
+                         "a goal with a task still in the backlog has work left and must not be failed")
