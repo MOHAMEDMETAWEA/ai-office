@@ -4,7 +4,7 @@ Deliberately small: scrypt password hashing from the standard library, opaque se
 server-side, and single-use recovery codes because there is no email sender yet. Nothing here knows
 about offices; tenancy is a separate module so this one can be tested on its own.
 """
-import hashlib, hmac, json, os, re, secrets, sqlite3, time
+import hashlib, hmac, json, os, re, secrets, time
 
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
@@ -43,101 +43,117 @@ def email_problem(email):
     return None
 
 
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL,
+  name TEXT, created_at REAL, recovery TEXT);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at REAL,
+  expires_at REAL, revoked INTEGER DEFAULT 0);
+"""
+
+
 class Accounts:
-    """users, sessions and recovery codes. One row per person, independent of any office."""
+    """users, sessions and recovery codes. One row per person, independent of any office.
+
+    Storage goes through the application connection in db.py, so a private install keeps its SQLite file and a
+    hosted one keeps the same rows in Postgres. Nothing here knows which, and nothing here is a company's data."""
 
     def __init__(self, path):
         self.path = path
         self._init()
 
     def _conn(self):
-        c = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
-        c.row_factory = sqlite3.Row
-        return c
+        from . import db
+        return db.app_conn(self.path)
 
     def _init(self):
+        from . import db, sql
         with self._conn() as c:
-            c.executescript("""
-            CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL,
-              name TEXT, created_at REAL, recovery TEXT);
-            CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at REAL,
-              expires_at REAL, revoked INTEGER DEFAULT 0);
-            """)
+            for stmt in sql.statements(SCHEMA): c.execute(stmt)
 
     # --- users -----------------------------------------------------------------
     def create_user(self, email, password, name=""):
         """Returns (user, recovery_code). The code is shown once: there is no email reset yet."""
+        from . import sql
         problem = email_problem(email) or password_problem(password)
         if problem: raise ValueError(problem)
         email = email.strip().lower()
         uid, code = "usr_" + secrets.token_hex(8), secrets.token_urlsafe(10)
         try:
             with self._conn() as c:
-                c.execute("INSERT INTO users(id,email,pw,name,created_at,recovery) VALUES(?,?,?,?,?,?)",
+                c.execute(sql.adapt("INSERT INTO users(id,email,pw,name,created_at,recovery) VALUES(?,?,?,?,?,?)"),
                           (uid, email, _hash(password), (name or "").strip()[:60], time.time(), _hash(code)))
-        except sqlite3.IntegrityError:
-            raise ValueError("an account with that email already exists")
+        except Exception as e:
+            if sql.is_duplicate(e): raise ValueError("an account with that email already exists")
+            raise
         return self.get_user(uid), code
 
     def get_user(self, uid):
+        from . import sql
         with self._conn() as c:
-            r = c.execute("SELECT id,email,name,created_at FROM users WHERE id=?", (uid,)).fetchone()
+            r = c.execute(sql.adapt("SELECT id,email,name,created_at FROM users WHERE id=?"), (uid,)).fetchone()
         return dict(r) if r else None
 
     def authenticate(self, email, password):
         """Returns the user, or None. Same answer for an unknown email and a wrong password."""
+        from . import sql
         with self._conn() as c:
-            r = c.execute("SELECT * FROM users WHERE email=?", ((email or "").strip().lower(),)).fetchone()
+            r = c.execute(sql.adapt("SELECT * FROM users WHERE email=?"), ((email or "").strip().lower(),)).fetchone()
         if not r or not verify_password(password or "", r["pw"]): return None
         return {"id": r["id"], "email": r["email"], "name": r["name"]}
 
     def change_password(self, user_id, current, new, keep_token=None):
         """Change your own password. Every other session of that account is revoked, and the session that made
         the change keeps working: a password change should not throw the person out of the tab they are in."""
+        from . import sql
         problem = password_problem(new)
         if problem: raise ValueError(problem)
         with self._conn() as c:
-            r = c.execute("SELECT pw FROM users WHERE id=?", (user_id,)).fetchone()
+            r = c.execute(sql.adapt("SELECT pw FROM users WHERE id=?"), (user_id,)).fetchone()
             if not r or not verify_password(current or "", r["pw"]):
                 raise ValueError("that is not your current password")
             if verify_password(new, r["pw"]):
                 raise ValueError("the new password is the same as the old one")
-            c.execute("UPDATE users SET pw=? WHERE id=?", (_hash(new), user_id))
-            c.execute("UPDATE sessions SET revoked=1 WHERE user_id=? AND token<>?", (user_id, keep_token or ""))
+            c.execute(sql.adapt("UPDATE users SET pw=? WHERE id=?"), (_hash(new), user_id))
+            c.execute(sql.adapt("UPDATE sessions SET revoked=1 WHERE user_id=? AND token<>?"), (user_id, keep_token or ""))
         return True
 
     def use_recovery_code(self, email, code, new_password):
         """Single-use: a correct code sets a new password and burns the code."""
+        from . import sql
         problem = password_problem(new_password)
         if problem: raise ValueError(problem)
         with self._conn() as c:
-            r = c.execute("SELECT id,recovery FROM users WHERE email=?", ((email or "").strip().lower(),)).fetchone()
+            r = c.execute(sql.adapt("SELECT id,recovery FROM users WHERE email=?"), ((email or "").strip().lower(),)).fetchone()
             if not r or not verify_password(code or "", r["recovery"]): raise ValueError("that recovery code is not valid")
             fresh = secrets.token_urlsafe(10)
-            c.execute("UPDATE users SET pw=?, recovery=? WHERE id=?", (_hash(new_password), _hash(fresh), r["id"]))
-            c.execute("UPDATE sessions SET revoked=1 WHERE user_id=?", (r["id"],))
+            c.execute(sql.adapt("UPDATE users SET pw=?, recovery=? WHERE id=?"), (_hash(new_password), _hash(fresh), r["id"]))
+            c.execute(sql.adapt("UPDATE sessions SET revoked=1 WHERE user_id=?"), (r["id"],))
         return fresh
 
     # --- sessions --------------------------------------------------------------
     def new_session(self, user_id, days=SESSION_DAYS):
+        from . import sql
         token = secrets.token_urlsafe(32)
         now = time.time()
         with self._conn() as c:
-            c.execute("INSERT INTO sessions(token,user_id,created_at,expires_at) VALUES(?,?,?,?)",
+            c.execute(sql.adapt("INSERT INTO sessions(token,user_id,created_at,expires_at) VALUES(?,?,?,?)"),
                       (token, user_id, now, now + days * 86400))
         return token
 
     def session_user(self, token):
+        from . import sql
         if not token: return None
         with self._conn() as c:
-            r = c.execute("SELECT user_id,expires_at,revoked FROM sessions WHERE token=?", (token,)).fetchone()
+            r = c.execute(sql.adapt("SELECT user_id,expires_at,revoked FROM sessions WHERE token=?"), (token,)).fetchone()
         if not r or r["revoked"] or r["expires_at"] < time.time(): return None
         return self.get_user(r["user_id"])
 
     def revoke(self, token):
+        from . import sql
         with self._conn() as c:
-            c.execute("UPDATE sessions SET revoked=1 WHERE token=?", (token,))
+            c.execute(sql.adapt("UPDATE sessions SET revoked=1 WHERE token=?"), (token,))
 
     def revoke_all(self, user_id):
+        from . import sql
         with self._conn() as c:
-            c.execute("UPDATE sessions SET revoked=1 WHERE user_id=?", (user_id,))
+            c.execute(sql.adapt("UPDATE sessions SET revoked=1 WHERE user_id=?"), (user_id,))
