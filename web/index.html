@@ -61,6 +61,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 .md a{color:var(--ac)}.md hr{border:0;border-top:1px solid var(--bd)}.md em{color:var(--mut)}.md .cb{margin-right:6px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20;justify-content:flex-end}#modal.on{display:flex}
 #sheet{background:var(--card);width:min(720px,100%);height:100%;overflow:auto;padding:16px;box-shadow:-10px 0 30px rgba(0,0,0,.25)}
+#sheet input{flex:none;height:44px}#sheet label.fl{display:block;font-size:12px;color:var(--mut);margin:2px 0 0;letter-spacing:0}
 #sheet .top{display:flex;gap:10px;align-items:flex-start}#sheet .top h2{margin:0;font-size:18px;text-transform:none;letter-spacing:0;color:var(--fg)}
 .skgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:10px}.sk{display:block;text-align:left;width:100%;border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--bg)}.sk:hover{border-color:var(--ac)}.sk b{display:block;font-size:13.5px}.sk .d{color:var(--mut);font-size:12.5px;margin:4px 0}.welcome{border:1px dashed var(--ac);border-radius:12px;padding:12px;margin:10px 0;background:var(--bg)}.welcome ol{margin:6px 0 0;padding-left:20px}.fb{width:100%;min-height:70px;margin-top:8px}
 .mtabs{display:flex;gap:6px;margin:12px 0}.mtabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
@@ -267,6 +268,11 @@ const isHire=a=>a&&a.kind==='create_employee';
 function pendingHires(){return (D.approvals||[]).filter(isHire)}
 function renderSetup(){
  const box=$('#setup');if(!box)return;
+ // The setup card is rebuilt on every render and its inputs are written from the server's company, so anything
+ // typed lived only in the DOM: picking a business type after typing a name threw the name away and the next
+ // click sent an empty company. Carry the typed values across the rebuild.
+ const _n0=document.getElementById('su-name'),_o0=document.getElementById('su-owner');
+ const _typed=_n0?{name:_n0.value,owner:_o0?_o0.value:''}:null;
  const section=document.getElementById('p-goal');
  const firstDone=(D.goals||[]).some(g=>g.status==='done');
  const on=!!D.accounts&&!firstDone&&!box.dataset.skip;        // one thing to do on the first screen, and only one
@@ -281,6 +287,8 @@ function renderSetup(){
    <div class="row">${(co.types||[]).map(t=>`<button class="sm ${SU.type===t.key?'on':''}" data-su-type="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>
    <div class="row"><button class="p" id="su-go" ${SU.type&&!SU.busy?'':'disabled'}>${SU.busy||'Set up my office'}</button></div>
    <div class="mut" id="su-msg" style="margin-top:8px">${SU.err?esc(SU.err):SU.type?'Ready when you are.':(SU.busy||'Pick a business type to continue.')}</div></div>`;
+  if(_typed){const _n=document.getElementById('su-name'),_o=document.getElementById('su-owner');
+   if(_n)_n.value=_typed.name;if(_o)_o.value=_typed.owner}
   return}
  if(hires.length){
   box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Approve your team <span class="mut" style="text-transform:none;letter-spacing:0">(${hires.length} waiting)</span></h2>
@@ -352,7 +360,7 @@ $('#view').onclick=()=>setView();
 $('#help').onclick=showShortcuts;
 $('#theme').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme!=='light';r.dataset.theme=dark?'light':'dark';NIGHT=r.dataset.theme!=='light';try{localStorage.setItem('theme',r.dataset.theme)}catch(e){}};
 let NIGHT=true;try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;NIGHT=t!=='light'}catch(e){}
-$('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run').disabled=true;try{await post('/api/goals',{text:t});$('#goal').value='';refresh()}catch(e){toast(e.message,'err')}$('#run').disabled=false};
+$('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run').disabled=true;try{await post('/api/goals',{text:t});$('#goal').value='';try{gcount()}catch(_){}refresh()}catch(e){toast(e.message,'err')}$('#run').disabled=false};
 $('#goal').onkeydown=e=>{if(e.key==='Enter')$('#run').click()};
  const gcount=()=>{const g=$('#goal'),c=$('#gcount');if(!g||!c)return;const n=g.value.length;c.textContent=n+'/2000'+(n>=2000?' — the limit: anything past this is not sent':'');c.style.color=n>=1900?'var(--err)':'var(--mut)'};
  if($('#goal')){$('#goal').addEventListener('input',gcount);gcount()}
@@ -651,10 +659,10 @@ function authSheet(){const m=$('#modal');
  $('#sheet').innerHTML='<div class="top"><h2>Sign in</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
   +'<p class="mut" style="margin:10px 0">The open demo needs no account. Signing in gives you your own workspace, and nobody else can see it.</p>'
   +'<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">'
-  +'<input id="aem" type="email" placeholder="you@company.com" autocomplete="username">'
-  +'<input id="apw" type="password" placeholder="password (10+ characters)" autocomplete="current-password">'
-  +'<input id="anm" type="text" placeholder="your name (new accounts only)" autocomplete="name">'
-  +'<input id="aco" type="text" placeholder="company name (new accounts only)"></div>'
+  +'<label class="fl" for="aem">Email</label><input id="aem" type="email" placeholder="you@company.com" autocomplete="username">'
+  +'<label class="fl" for="apw">Password</label><input id="apw" type="password" placeholder="password (10+ characters)" autocomplete="current-password">'
+  +'<label class="fl" for="anm">Your name</label><input id="anm" type="text" placeholder="your name (new accounts only)" autocomplete="name">'
+  +'<label class="fl" for="aco">Company name</label><input id="aco" type="text" placeholder="company name (new accounts only)"></div>'
   +'<div class="row" style="margin-top:10px"><button class="p" id="adoin">Sign in</button><button class="sm" id="aup">Create account</button></div>'
   +'<div id="amsg" class="mut" style="margin-top:10px;font-size:12.5px">There is no email sender yet: a new account gets a one-time recovery code to write down.</div>';
  m.classList.add('on'); $('#mclose').onclick=closeModal;
