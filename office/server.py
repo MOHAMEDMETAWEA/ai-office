@@ -285,7 +285,7 @@ def state():
         tasks.append(t)
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
             "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
-            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN),
+            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN) or bool(config.ACCOUNTS and tenancy.acting_user()),
             "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
                       "waiting": _positions(tenancy.active()),
                       "running": sum(1 for v in _slots.values() if v == "running")},
@@ -392,6 +392,14 @@ class Handler(BaseHTTPRequestHandler):
     def _auth(self, qs):
         if not config.TOKEN: return True
         return hmac.compare_digest(self._token().encode(), config.TOKEN.encode())
+
+    def _may_clean(self):
+        """Who may delete work: a signed-in member, inside the workspace this request is already scoped to, or the
+        admin token for the shared demo. The button used to be shown to every customer while the server demanded the
+        token, so it always answered 403: a control that cannot work is worse than no control."""
+        if config.ACCOUNTS and tenancy.acting_user():
+            return True
+        return self._admin()
 
     def _admin(self):
         """Destructive endpoints need a token of their own: a stranger may use the demo, not wipe it."""
@@ -552,12 +560,15 @@ class Handler(BaseHTTPRequestHandler):
                 if tenant == tenancy.DEMO_TENANT: raise Err(403, "the demo workspace cannot be deleted")
                 tenancy.Memberships().delete_tenant(tenant)
                 return self._send(200, {"deleted": tenant})
-            if not self._admin(): raise Err(403, "clean-up is disabled on this demo")
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
+                # The lookup runs inside this request's workspace, so an id from another workspace is simply not
+                # found here: guessing an id cannot reach across tenants. Who may delete is decided after that.
                 if not db.get_goal(m[1]): raise Err(404, "goal not found")
+                if not self._may_clean(): raise Err(403, "clean-up is disabled on this demo")
                 db.delete_goal(m[1]); return self._send(200, {"deleted": m[1]})
             if m := re.fullmatch(r"/api/tasks/([\w-]+)", p):
                 if not db.get_task(m[1]): raise Err(404, "task not found")
+                if not self._may_clean(): raise Err(403, "clean-up is disabled on this demo")
                 db.delete_task(m[1]); return self._send(200, {"deleted": m[1]})
             raise Err(404, "not found")
         b = self._body()
