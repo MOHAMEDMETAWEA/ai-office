@@ -32,6 +32,13 @@ Operational facts about this service, each one learned by doing it.
 - A UI test that clicks before `window.__office.live` is a race by construction: the handler is not bound yet, the
   sheet never opens, and the next wait fails on an element that is in the DOM but hidden. Wait for the flag, then
   for the control to be visible, then act.
+- Poll for a value you know is coming, never for an absence. Waiting for the account chip to say "Sign out" is
+  waiting for the session, not for the page: doRefresh fills the goals list after that, so a single read in between
+  says the account has nothing. Run 191 failed that way ("account A after switching back: goals showed 0") and the
+  same commit passed twice around it. Where a value is expected, poll for it with a deadline and assert on the last
+  reading. Where an absence is expected, read once and assert immediately: a poll for zero passes before the leak
+  arrives and proves nothing. With the wait in place, a repeat is the product's refresh, not the test's timing, and
+  the next move is to treat it as a bug rather than re-wait.
 - The sheet's markup stays in the DOM after `closeModal()`, so a closed sign-in form is a hidden `#aem`, not a
   missing one. Waiting for it after clicking Sign out burns the whole timeout and reads like a slow page. Run 170
   reported `64 x locator resolved to hidden <input id="aem" ...>` for exactly this. Sign out, wait for `#asin`,
