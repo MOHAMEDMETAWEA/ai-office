@@ -300,6 +300,9 @@ class FirstRunUI(unittest.TestCase):
         fresh()
         cls._acct_was, cls._acct_db_was = config.ACCOUNTS, config.ACCOUNTS_DB
         _ACCT_SAVED["accounts"], _ACCT_SAVED["accounts_db"] = cls._acct_was, cls._acct_db_was
+        if config.ACCOUNTS:
+            raise AssertionError("config.ACCOUNTS was already on before this class started: an earlier test module "
+                                 "leaked it. Fix the leaker, not this line.")
         # Registered before anything that can fail. A class whose setUp fails never runs tearDownClass, and a leaked
         # ACCOUNTS=True turns every later API test into a 401: on 13 Dec that produced 32 failures and 17 errors in
         # one run, none of them the real problem.
