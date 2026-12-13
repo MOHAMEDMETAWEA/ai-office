@@ -75,8 +75,10 @@ class AccountSwitch(unittest.TestCase):
         cls.pg.goto(cls.url)
         # Wait for the page to boot before clicking anything: an early click on #asin lands before the handler is
         # bound, the sign-in sheet never opens, and the next wait fails on a hidden input with a 30s timeout.
-        cls.pg.wait_for_function("window.__office && window.__office.live", timeout=30000)
-        cls.pg.wait_for_selector("#asin", timeout=30000)
+        # Wait for the app to have booted, not for __office.live: with accounts on there is no demo stream until
+        # someone signs in, so `live` stays false and waiting for it times out after 30s. The sign-in link is the
+        # honest signal that the page is ready for the first click.
+        cls.pg.wait_for_function("window.__office && document.querySelector('#asin')", timeout=30000)
 
     # --- helpers -------------------------------------------------------------------------------------
     def sign_up(self, email, password, name, company):
