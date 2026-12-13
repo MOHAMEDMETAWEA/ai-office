@@ -3,6 +3,17 @@ from playwright.sync_api import sync_playwright
 from office import config, db, server
 from tests.helpers import fresh
 
+_ACCT_SAVED = {}
+
+
+def _restore_accounts_flags():
+    """Put the account flags back the way this module found them, however the class ends."""
+    config.ACCOUNTS = _ACCT_SAVED.get("accounts", config.ACCOUNTS)
+    config.ACCOUNTS_DB = _ACCT_SAVED.get("accounts_db", config.ACCOUNTS_DB)
+    if server._accounts is not None:
+        server._accounts = None
+
+
 SHOTS = os.path.join(tempfile.gettempdir(), "office_shots")
 os.makedirs(SHOTS, exist_ok=True)
 
@@ -288,6 +299,11 @@ class FirstRunUI(unittest.TestCase):
     def setUpClass(cls):
         fresh()
         cls._acct_was, cls._acct_db_was = config.ACCOUNTS, config.ACCOUNTS_DB
+        _ACCT_SAVED["accounts"], _ACCT_SAVED["accounts_db"] = cls._acct_was, cls._acct_db_was
+        # Registered before anything that can fail. A class whose setUp fails never runs tearDownClass, and a leaked
+        # ACCOUNTS=True turns every later API test into a 401: on 13 Dec that produced 32 failures and 17 errors in
+        # one run, none of them the real problem.
+        cls.addClassCleanup(_restore_accounts_flags)
         config.ACCOUNTS = True
         config.ACCOUNTS_DB = config.DB_PATH.replace(".db", "-accounts.db")
         cls.srv = server.make_server("127.0.0.1", 0)
