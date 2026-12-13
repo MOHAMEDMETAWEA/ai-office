@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/36202c8f-6474-4c68-9bd5-55a803915bb6
 
 ## Changelog (latest)
 - **Role catalog:** 10 ready roles (for example Sales Representative, Customer Service, Accountant). Hiring a role only creates an approval request; nothing joins the team until you approve. New Team tab, `/api/catalog` and `/api/catalog/hire`.
-- **Company onboarding:** owner (default "Mohamed", editable), company name and business type, plus a suggested starter team. The suggestion only files hire requests for you to approve. `/api/company` and `/api/company/team`.
+- **Company onboarding:** owner (taken from the signed-in account, editable), company name and business type, plus a suggested starter team. The suggestion only files hire requests for you to approve. `/api/company` and `/api/company/team`.
 - **Arabic / RTL:** a toggle that switches the interface labels, roles and catalog descriptions to Arabic and flips the layout. Text written by the AI employees, employee names and canvas labels are not translated.
 - **Phone layout fix:** the header and tab bar no longer overflow at 390 px in English or Arabic.
 - **Stats:** two new KPIs, "goals done" and "waiting for you".
