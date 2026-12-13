@@ -215,6 +215,9 @@ function ensureAv(e,i,spawn){let a=AV[e.id];const d=slotOf(e,i),hx=d.x+1.5,hy=d.
  if(!a){a=AV[e.id]={id:e.id,x:spawn?.5:hx,y:spawn?H-1:hy,hx,hy,q:[],cur:null,st:'idle',bub:'',bt:0,meet:false,col:hue(e.role),dw:0}}
  a.hx=hx;a.hy=hy;a.skin=SKIN[hsh(e.id)%4];a.hair=HAIR[hsh(e.id+'h')%5];a.long=hsh(e.id+'l')%3===0;a.name=e.name;a.role=e.role;return a}
 async function doRefresh(){try{Object.assign(D,await api('/api/state'))}catch(e){return toast(e.message,'err')}
+ /* a different account brings a different roster: drop the avatars that are not on it any more, or the
+    office you just left stays on the floor beside the new one, names and all. */
+ const ids=new Set(D.employees.map(e=>e.id));for(const k of Object.keys(AV))if(!ids.has(k))delete AV[k];
  const fresh=Object.keys(AV).length>0;D.employees.forEach((e,i)=>ensureAv(e,i,fresh&&!AV[e.id]));
  renderAll()}
 let rt;const refresh=()=>{clearTimeout(rt);rt=setTimeout(doRefresh,150)};
@@ -243,7 +246,7 @@ function renderAll(){renderTabs();if(typeof renderSetup==='function')renderSetup
  $('#kpis').innerHTML=`<div class="kpi"><b>${ts.done||0}</b><span>tasks done</span></div><div class="kpi"><b>${Math.round((m.eval_avg||0)*100)}%</b><span>quality (${m.evals||0} ${(m.evals||0)===1?'check':'checks'})</span></div><div class="kpi"><b>$${m.total_cost_usd??0}</b><span><span title="Estimated from the token counts and the USD_PER_MTOK_* assumptions on the server">estimated cost</span></span></div><div class="kpi"><b>${D.employees.length}</b><span>employees</span></div><div class="kpi"><b>${D.goals.filter(g=>g.status==='done').length}</b><span>goals done</span></div><div class="kpi"><b>${D.approvals.length}</b><span>waiting for you</span></div>`;
  $('#stats').innerHTML=`<table><tr><th>Employee</th><th>Runs</th><th>Tokens</th><th>USD</th></tr>${(m.employees||[]).map(e=>`<tr><td>${esc(e.name)}<div class="mut" style="font-size:11.5px">${esc(e.role)}</div></td><td>${e.runs}${e.failed?` (${e.failed} failed)`:''}</td><td>${e.i+e.o}<div class="bar" style="width:${Math.round((e.i+e.o)/maxT*100)}%"></div></td><td>${e.cost_usd}</td></tr>`).join('')}<tr><th>Total</th><th></th><th></th><th>${m.total_cost_usd??0}</th></tr></table><p class="mut" style="font-size:12px">Cost uses assumed token prices.</p>`;
  $('#sched').innerHTML=D.schedules.map(s=>`<div class="item"><b>${esc(s.name)}</b> <span class="mut">every ${Math.round(s.interval_s/3600)}h · ${esc(nameOf(s.employee_id))}</span><div class="row" style="margin-top:6px"><button data-sc="toggle" data-id="${esc(s.id)}">${s.enabled?'Disable':'Enable'}</button><button data-sc="run" data-id="${esc(s.id)}">Run now</button></div></div>`).join('');
- const wk=Object.values(AV).filter(a=>a.st==='working').length;$('#nwork').textContent=wk;$('#nidle').textContent=Object.keys(AV).length-wk}
+ const wk=D.employees.filter(e=>AV[e.id]&&AV[e.id].st==='working').length;$('#nwork').textContent=wk;$('#nidle').textContent=D.employees.length-wk}
 function showWho(){const e=emp($('#who').value);if(!e){$('#who-info').innerHTML='';return}
  const tk=D.tasks.filter(t=>t.owner_id===e.id),dn=tk.filter(t=>t.status==='done').length;
  $('#who-info').innerHTML=`${avatar(e)}<div style="min-width:0"><b>${esc(e.name)}</b> <span class="mut">${esc(e.role)}</span><div class="mut" style="font-size:12.5px;margin-top:2px">${esc(String(e.job_description||'').slice(0,170))}</div><div class="tags">${(e.skills||[]).map(s=>`<span>${esc(s)}</span>`).join('')}${(e.tools||[]).map(s=>`<span>${esc(s)}</span>`).join('')}</div><div class="mut" style="font-size:12px;margin-top:4px">${dn} task${dn===1?'':'s'} completed</div></div>`}
