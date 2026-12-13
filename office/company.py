@@ -1,7 +1,10 @@
 """Company profile (name + business type) and a suggested starter team. Suggestions only: hiring still needs approval."""
 from . import catalog, db
 
-DEFAULT_OWNER = "Mohamed"
+# No default owner. A hardcoded one put the same person's name on every new customer's office, which is a
+# small line in code and an embarrassing thing to hand someone. The owner comes from the account, or from the
+# person typing it in the card; empty means nobody has said yet.
+DEFAULT_OWNER = ""
 TYPES = {
  "ecommerce": ("Online store", ["customer-service", "marketing", "social-media", "ads-manager", "accountant"]),
  "services": ("Service business", ["sales-rep", "customer-service", "marketing", "accountant", "operations"]),
@@ -32,7 +35,7 @@ def get():
 
 def save(name, t, owner=""):
     name = (name or "").strip(); owner = (owner or "").strip() or DEFAULT_OWNER
-    if not (2 <= len(owner) <= 40): raise ValueError("owner name must be 2 to 40 characters")
+    if owner and not (2 <= len(owner) <= 40): raise ValueError("owner name must be 2 to 40 characters")
     if not (2 <= len(name) <= 60): raise ValueError("company name must be 2 to 60 characters")
     if t not in TYPES: raise ValueError("unknown business type")
     _meta("company_name", name); _meta("company_type", t); _meta("owner_name", owner); return get()
