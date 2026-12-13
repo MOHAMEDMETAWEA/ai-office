@@ -172,6 +172,8 @@ if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.protot
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ACCT={user:null,csrf:'',workspace:null,workspaces:[]};
+/* the header's own words, kept before any account can put its name there */
+const SUB0=(document.querySelector('#sub')||{}).textContent||'';
 async function api(p,o){const u=p;
  const h={'Content-Type':'application/json'};
  if(ACCT.csrf)h['X-CSRF']=ACCT.csrf;
@@ -216,8 +218,11 @@ function ensureAv(e,i,spawn){let a=AV[e.id];const d=slotOf(e,i),hx=d.x+1.5,hy=d.
  a.hx=hx;a.hy=hy;a.skin=SKIN[hsh(e.id)%4];a.hair=HAIR[hsh(e.id+'h')%5];a.long=hsh(e.id+'l')%3===0;a.name=e.name;a.role=e.role;return a}
 async function doRefresh(){try{Object.assign(D,await api('/api/state'))}catch(e){return toast(e.message,'err')}
  /* a different account brings a different roster: drop the avatars that are not on it any more, or the
-    office you just left stays on the floor beside the new one, names and all. */
- const ids=new Set(D.employees.map(e=>e.id));for(const k of Object.keys(AV))if(!ids.has(k))delete AV[k];
+    office you just left stays on the floor beside the new one, names and all. Its feed, its ticker and
+    its company name belong to it too, so none of them may survive the switch. */
+ const ids=new Set(D.employees.map(e=>e.id));const gone=Object.keys(AV).filter(k=>!ids.has(k));
+ for(const k of gone)delete AV[k];
+ if(gone.length){FEED.length=0;const _f=$('#feed');if(_f)_f.innerHTML='';const _t=$('#ticker');if(_t)_t.textContent='';renderCompany()}
  const fresh=Object.keys(AV).length>0;D.employees.forEach((e,i)=>ensureAv(e,i,fresh&&!AV[e.id]));
  renderAll()}
 let rt;const refresh=()=>{clearTimeout(rt);rt=setTimeout(doRefresh,150)};
@@ -230,7 +235,7 @@ const emp=id=>D.employees.find(e=>e.id===id);const nameOf=id=>(emp(id)||{}).name
 const prev=t=>String(t||'').replace(/^_Offline demo.*$/m,'').replace(/^#.*$/m,'').replace(/[#*|_>`-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,110);
 function renderGoals(){$('#goals').innerHTML=D.goals.map(g=>{const ts=D.tasks.filter(t=>t.goal_id===g.id),dn=ts.filter(t=>t.status==='done').length,pc=ts.length?Math.round(dn/ts.length*100):(g.status==='planning'?8:0),busy=g.status==='planning'||g.status==='in_progress';
   return `<div class="goal"><div>${chip(g.status)} ${busy?'':''}<span class="t">${esc(g.text)}</span></div>
-  <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.status==='done'?100:pc}"><b style="width:${g.status==='done'?100:pc}%"></b></div><div class="mut" style="font-size:12px">${ts.length?`${dn} of ${ts.length} tasks done`:(busy?(D.slots&&D.slots.goals&&D.slots.goals[g.id]==='queued'?`Waiting for a free slot (${D.slots.running} of ${D.slots.limit} running)`:'General Manager is planning…'):((g.report||'').split('\n')[0]||'No tasks'))}</div>
+  <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.status==='done'?100:pc}"><b style="width:${g.status==='done'?100:pc}%"></b></div><div class="mut" style="font-size:12px">${ts.length?`${dn} of ${ts.length} tasks done`:(busy?(D.slots&&D.slots.goals&&D.slots.goals[g.id]==='queued'?`Waiting for a free slot (${D.slots.running} of ${D.slots.limit} running)`:'General Manager is planning…'):'No tasks')}</div>
   ${busy?'':`<div class="act"><button class="sm" data-rerun="${esc(g.id)}" title="Run this goal again as a new goal">↻ Run again</button>${D.can_delete?`<button class="sm d" data-del-goal="${esc(g.id)}" title="Delete this goal and its tasks">✕ Delete</button>`:''}</div>`}${g.report?`<details open><summary class="mut" style="cursor:pointer;margin-top:8px">CEO report</summary><div class="md doc">${md(g.report)}</div><div class="act"><button class="sm" data-copy="${esc(g.id)}">Copy report</button><button class="sm" data-export="${esc(g.id)}">⬇ Download all (.md)</button><button class="sm" data-zip="${esc(g.id)}">⬇ Download .zip</button></div></details>`:''}</div>`}).join('')||'<div class="welcome"><b>Welcome. How this works</b><ol><li>Type a goal (or tap an example above) and press Run goal.</li><li>The General Manager splits it into tasks for the right employees.</li><li>Open any card on the Tasks tab to read, revise or download the work.</li><li>Anything with side effects, like hiring, waits for your approval.</li></ol></div>'}
 let TF='';function renderTasks(){const cols=[['backlog','Backlog'],['in_progress','In progress'],['done','Done'],['blocked','Blocked']];
  $('#tasks').innerHTML=D.tasks.length?`<div class="row" style="margin-bottom:10px"><select id="tf"><option value="">All employees</option>${D.employees.map(e=>`<option value="${esc(e.id)}" ${TF===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select></div><div class="kan">${cols.map(([k,l])=>{const ts=D.tasks.filter(t=>t.status===k&&(!TF||t.owner_id===TF));return `<div class="col"><h3>${l}<span>${ts.length}</span></h3>${ts.map(t=>`<button class="card item" data-task="${esc(t.id)}"><div class="who">${avatar(emp(t.owner_id))}<span>${esc(nameOf(t.owner_id))} · ${esc((emp(t.owner_id)||{}).role||'')}</span></div><div class="ttl">${esc(t.title)}</div>${t.preview?`<div class="pv">${esc(t.preview)}</div>`:''}<div style="margin-top:6px">${chip(t.status)}${t.score!=null?` <span class="chip">quality ${Math.round(t.score*100)}%</span>`:''}</div></button>`).join('')||'<div class="mut" style="font-size:12px;padding:4px">Empty</div>'}</div>`}).join('')}</div>`:'<div class="mut">No tasks yet. Run a goal and the team will fill this board.</div>'}
@@ -255,7 +260,7 @@ async function loadChat(){const id=$('#who').value;if(!id)return;const h=await a
 function addMsg(box,cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;box.appendChild(d);box.scrollTop=1e9;return d}
 let CO=null,CODIRTY=null;var OWNER='Mohamed';async function renderCompany(){try{CO=await api('/api/company')}catch(e){return toast(e.message,'err')}
  OWNER=CO.owner||'Mohamed';const keep=CODIRTY||{name:CO.name,type:CO.type,owner:OWNER};
- const sub=$('#sub');if(sub&&CO.name&&!sub.dataset.o){sub.dataset.o=sub.textContent}if(sub&&sub.dataset.o)sub.textContent=CO.name||sub.dataset.o;
+ const sub=$('#sub');if(sub)sub.textContent=CO.name||SUB0;
  $('#co').innerHTML=`<div class="row"><input id="coowner" placeholder="Owner name" maxlength="40" value="${esc(keep.owner)}" aria-label="Owner name" style="max-width:130px"><input id="coname" placeholder="Company name" maxlength="60" value="${esc(keep.name)}" aria-label="Company name"><select id="cotype" aria-label="Business type"><option value="">Business type...</option>${CO.types.map(t=>`<option value="${esc(t.key)}" ${t.key===keep.type?'selected':''}>${esc(t.label)}</option>`).join('')}</select><button class="p" id="cosave">Save</button></div>`+(CO.type?`<div class="mut" style="margin:8px 0">Suggested starter team for this business (suggestions only, each hire still waits for your approval): ${CO.recommended.map(r=>esc(r.role)+(r.hired?' (hired)':r.pending?' (waiting)':'')).join(', ')}.</div><button class="p" id="coteam" ${CO.recommended.every(r=>r.hired||r.pending)?'disabled':''}>Request the starter team</button>`:'<div class="mut" style="margin-top:8px">Pick a business type to get a suggested starter team.</div>')}
 document.addEventListener('input',e=>{if(e.target.id==='coname'||e.target.id==='cotype'||e.target.id==='coowner')CODIRTY={name:$('#coname').value,type:$('#cotype').value,owner:$('#coowner').value}});
 document.addEventListener('click',async e=>{
@@ -282,8 +287,7 @@ function renderSetup(){
  if(section)section.classList.toggle('firstrun',on);
  if(!D.accounts||firstDone){box.innerHTML='';return}          // the open demo has nothing to set up; a finished goal means setup is over
  const co=CO||{},hires=pendingHires();
- const TERMINAL=['done','refused','needs_clarification','answered'];
- const running=(D.goals||[]).find(g=>TERMINAL.indexOf(g.status)<0);
+ const running=(D.goals||[]).find(g=>g.status!=='done');
  if(!co.type){
   box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Set up your office <span class="mut" style="text-transform:none;letter-spacing:0">(one minute)</span></h2>
    <div class="mut">Your office comes with ${(D.employees||[]).length} teammates already. Name it, say what the business does, and add the roles that business usually needs.</div>
@@ -660,7 +664,11 @@ function renderAcct(){const el=document.querySelector('#acct');if(!el)return;
  const sw=document.querySelector('#aswitch'); if(sw)sw.onclick=e=>{e.preventDefault();switchSheet(others)};
  const so=document.querySelector('#asout'); if(so)so.onclick=async e=>{e.preventDefault();
   try{await post('/api/signout',{})}catch(_){}
-  ACCT={user:null,csrf:'',workspace:null,workspaces:[]};dropStream();closeModal();renderAcct();toast('Signed out')};
+  ACCT={user:null,csrf:'',workspace:null,workspaces:[]};dropStream();closeModal();renderAcct();toast('Signed out');
+  /* the office on screen is the account that just left: clear it now rather than at the next poll */
+  D.employees=[];D.tasks=[];D.goals=[];D.approvals=[];D.schedules=[];for(const k of Object.keys(AV))delete AV[k];
+  FEED.length=0;if($('#feed'))$('#feed').innerHTML='';if($('#ticker'))$('#ticker').textContent='';if($('#sub'))$('#sub').textContent=SUB0;
+  renderAll();doRefresh()};
 }
 function authSheet(){const m=$('#modal');
  $('#sheet').innerHTML='<div class="top"><h2>Sign in</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
