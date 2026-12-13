@@ -282,7 +282,9 @@ function renderSetup(){
  const _n0=document.getElementById('su-name'),_o0=document.getElementById('su-owner');
  const _typed=_n0?{name:_n0.value,owner:_o0?_o0.value:''}:null;
  const section=document.getElementById('p-goal');
- const firstDone=(D.goals||[]).some(g=>g.status==='done');
+ // A goal that was refused, answered or failed is still a goal: the first-run card must get out of the way,
+ // or it hides the row that explains what happened and the person never sees why nothing ran.
+ const firstDone=(D.goals||[]).some(g=>['done','refused','needs_clarification','answered','failed'].includes(g.status));
  const on=!!D.accounts&&!firstDone&&!box.dataset.skip;        // one thing to do on the first screen, and only one
  if(section)section.classList.toggle('firstrun',on);
  if(!D.accounts||firstDone){box.innerHTML='';return}          // the open demo has nothing to set up; a finished goal means setup is over
@@ -330,7 +332,13 @@ document.addEventListener('click',async e=>{
  if(e.target.closest('#su-skip')){const b=$('#setup');b.dataset.skip='1';b.innerHTML='<div class="setup"><div class="mut">Approvals are waiting in the Approvals tab whenever you want them.</div></div>';
   const sec=document.getElementById('p-goal');if(sec)sec.classList.remove('firstrun');return}
  if(e.target.closest('#su-run')){const v=($('#su-goal').value||'').trim();if(!v)return toast('Write the job first');
-  try{await post('/api/goals',{text:v});toast('Started: the office is working on it')}catch(err){toast(err.message)}
+  try{const r=await post('/api/goals',{text:v});
+   // The server answers a refusal or a clarifying question in the same response. Say that, in the words it gave,
+   // instead of claiming the office started work it never started.
+   if(r&&r.status==='refused')toast(r.message||'The office will not help with that.','err');
+   else if(r&&r.status==='needs_clarification')toast(r.message||'The office needs one more detail.');
+   else toast('Sent to the General Manager');
+  }catch(err){toast(err.message)}
   refresh();return}
 });
 let CAT=[];async function renderTeam(){try{CAT=await api('/api/catalog')}catch(e){return toast(e.message,'err')}
@@ -371,7 +379,15 @@ $('#view').onclick=()=>setView();
 $('#help').onclick=showShortcuts;
 $('#theme').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme!=='light';r.dataset.theme=dark?'light':'dark';NIGHT=r.dataset.theme!=='light';try{localStorage.setItem('theme',r.dataset.theme)}catch(e){}};
 let NIGHT=true;try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;NIGHT=t!=='light'}catch(e){}
-$('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run').disabled=true;try{await post('/api/goals',{text:t});$('#goal').value='';try{gcount()}catch(_){}refresh()}catch(e){toast(e.message,'err')}$('#run').disabled=false};
+$('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run').disabled=true;
+ try{const r=await post('/api/goals',{text:t});
+  // A refusal or a clarifying question comes back in this response. Say it, and keep the text in the box so the
+  // person can change it rather than retype it.
+  if(r&&r.status==='refused')toast(r.message||'The office will not help with that.','err');
+  else if(r&&r.status==='needs_clarification')toast(r.message||'The office needs one more detail.');
+  else $('#goal').value='';
+  try{gcount()}catch(_){}refresh()}catch(e){toast(e.message,'err')}
+ $('#run').disabled=false};
 $('#goal').onkeydown=e=>{if(e.key==='Enter')$('#run').click()};
  const gcount=()=>{const g=$('#goal'),c=$('#gcount');if(!g||!c)return;const n=g.value.length;c.textContent=n+'/2000'+(n>=2000?' — the limit: anything past this is not sent':'');c.style.color=n>=1900?'var(--err)':'var(--mut)'};
  if($('#goal')){$('#goal').addEventListener('input',gcount);gcount()}
