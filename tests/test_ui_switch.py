@@ -108,13 +108,13 @@ class AccountSwitch(unittest.TestCase):
         self.sign_up("switch-b@example.com", "Switch-b-pass-1", "Account B", "Beta Pottery Studio")
         b = self.audit(
             "account B right after signing up",
-            setup_stage=lambda t: "Set up your office" in (t or ""),
+            setup_stage=lambda t: "set up your office" in (t or "").lower(),
             setup_name="Beta Pottery Studio",
             setup_owner="Account B",
             goals=0, tasks=0, feed="", ticker="",
         )
         self.assertIn("Beta Pottery Studio", b["signed_in"], "account B: #acct showed the wrong company")
-        self.assertNotIn("Alpha", str(b), "account B's page still contains something from account A")
+        self.assertNotIn("alpha", str(b).lower(), "account B's page still contains something from account A")
 
         # back to A, then to B again: the second switch is where the cache is already warm
         self.sign_in("switch-a@example.com", "Switch-a-pass-1")
@@ -122,7 +122,7 @@ class AccountSwitch(unittest.TestCase):
         self.sign_in("switch-b@example.com", "Switch-b-pass-1")
         self.audit(
             "account B after a second switch",
-            setup_stage=lambda t: "Set up your office" in (t or ""),
+            setup_stage=lambda t: "set up your office" in (t or "").lower(),
             setup_name="Beta Pottery Studio",
             goals=0, tasks=0, feed="", ticker="",
         )
