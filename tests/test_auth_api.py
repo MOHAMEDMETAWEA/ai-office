@@ -116,6 +116,28 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(third[0].status, 429)
         self.assertIn("allowance", third[1]["error"])
 
+    def test_the_model_budget_stops_a_goal_before_the_provider_does(self):
+        """The header shows the day's calls against the budget, so the budget has to mean something. It did not: a run
+        that crossed it kept calling the provider, the provider answered 429, and the task turned red a minute later,
+        which told the person a number they were shown had no effect. At the limit the goal is refused in the response
+        they are waiting on, and resetting the office still works because that is not spending."""
+        from office import server as srv_mod
+        self.addCleanup(setattr, config, "DAILY_REQUEST_LIMIT", config.DAILY_REQUEST_LIMIT)
+        self.addCleanup(setattr, srv_mod.evals, "calls_today", srv_mod.evals.calls_today)
+        config.DAILY_REQUEST_LIMIT = 50
+        srv_mod.evals.calls_today = lambda: 50              # exactly at the number the header draws the line at
+        r, _ = self.call("POST", "/api/signup", {"email": "budget@example.com", "password": "a long password"})
+        session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        cookie = {"Cookie": f"office_session={session}"}
+        csrf = self.call("GET", "/api/me", headers=cookie)[1]["csrf"]
+        h = dict(cookie, **{"X-CSRF": csrf})
+        refused = self.call("POST", "/api/goals", {"text": "write a launch note"}, h)
+        self.assertEqual(refused[0].status, 429, refused[1])
+        self.assertIn("budget is used up", refused[1]["error"])
+        self.assertIn("50", refused[1]["error"])
+        self.assertEqual(self.call("POST", "/api/reset", {"data": True}, h)[0].status, 200,
+                         "resetting the office is not spending the model, so the budget must not block it")
+
     def test_a_dead_session_cookie_says_the_session_ended(self):
         """A cookie that names no session is not a visitor: it is someone whose sign-in ran out, and telling
         them so is the difference between a product that respects them and one that quietly logs them out."""
