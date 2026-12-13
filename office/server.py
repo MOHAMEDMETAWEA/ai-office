@@ -106,8 +106,10 @@ def budget_spent():
         return                       # no budget configured (a paid key, or a deployment that does not meter)
     used = evals.calls_today()
     if used >= limit:
-        raise Err(429, f"today's model budget is used up: {used} of {limit} calls. It resets at midnight UTC. "
-                       f"Nothing was started.")
+        # Same words the header uses, because the person hitting the wall should see the sentence they were already
+        # being shown, and counted in what is left rather than what is spent, since that is the number they act on.
+        raise Err(429, f"today's model budget is used up: {max(0, limit - used)} of {limit} calls left today. "
+                       f"It resets at midnight UTC. Nothing was started.")
 
 
 def spend_throttled(ip, user):
