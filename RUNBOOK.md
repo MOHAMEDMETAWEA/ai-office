@@ -23,3 +23,15 @@ Operational facts about this service, each one learned by doing it.
 - A goal the rules refuse or want clarified is answered in the `POST /api/goals` response itself, with
   `status` and `message`. Do not turn that into a queued goal that turns red a minute later: a product that
   refuses someone without telling them has taken the work and given nothing back.
+
+## Tests
+
+- `tests/test_ui_switch.py` exists because two account leaks shipped in one evening and two people read past both
+  in screenshots. It switches accounts, reads every account-scoped field, and names the one that disagrees. Add to
+  its field list whenever a new account-scoped field is rendered, or the check quietly stops covering the page.
+- A UI test that clicks before `window.__office.live` is a race by construction: the handler is not bound yet, the
+  sheet never opens, and the next wait fails on an element that is in the DOM but hidden. Wait for the flag, then
+  for the control to be visible, then act.
+- Known instance of a test pinning a seeded value as truth: `tests/test_v14.py` asserts `"Youssef" in used_by`, which
+  is a seeded skill assignment asserted by a person's name. Recognise the pattern before copying it: a test that
+  asserts the seeded value makes the next rename look like a regression.
