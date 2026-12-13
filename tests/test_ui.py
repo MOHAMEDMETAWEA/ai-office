@@ -373,3 +373,10 @@ class FirstRunUI(unittest.TestCase):
         self.assertRegex(pg.text_content("#setup"), "planning the work now|tasks done|ready")
         pg.wait_for_function("window.__office.D.goals.length>=1", timeout=30000)
         self.assertEqual(self.errors, [])
+
+
+def tearDownModule():
+    # Runs after this module's last test: if the module left config changed, the failure names this file rather
+    # than showing up as a 401 in whichever module ran next.
+    from tests import helpers
+    helpers.assert_globals_clean(__name__)
