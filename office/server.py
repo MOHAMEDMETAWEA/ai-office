@@ -198,20 +198,50 @@ def csrf_for(session_token, secret):
     return hmac.new(secret.encode(), (session_token or "").encode(), "sha256").hexdigest()[:32]
 
 _slots = {}          # goal id -> "queued" | "running", so the UI can say which instead of "planning" forever
+_waiting = {}        # account -> [goal ids] in arrival order, so a waiting goal can say where it is
+_account_sems = {}   # account -> its share of the slots, so one account cannot take all of them
+_QUEUE_LOCK = threading.Lock()
+
+
+def _account_sem(tenant):
+    """The account's own share of the slots. Before this, one customer starting three goals held every slot the
+    deployment had and everyone else waited behind them with no limit on how long."""
+    with _QUEUE_LOCK:
+        s = _account_sems.get(tenant)
+        if s is None:
+            s = _account_sems[tenant] = threading.BoundedSemaphore(max(1, config.MAX_GOALS_PER_ACCOUNT))
+        return s
+
+
+def _positions(tenant):
+    """Where each waiting goal is in this account's own line. A page that says only "queued" tells the person
+    nothing they can act on; "queued, position 2" tells them whether to wait or come back."""
+    with _QUEUE_LOCK:
+        return {k: i + 1 for i, k in enumerate(_waiting.get(tenant, []))}
+
 
 def spawn(fn, *a, key=None):
     # A thread starts with no tenant context, so carry the caller's company and user into it.
     # Without this every background run reads the default database and a company's goal never starts.
     tenant, user = tenancy.active(), tenancy.acting_user()
+    share = _account_sem(tenant)
+    if key:
+        with _QUEUE_LOCK:
+            _waiting.setdefault(tenant, []).append(key)
     def run():
         if key: _slots[key] = "queued"
-        with _sem:
-            if key: _slots[key] = "running"
-            try:
-                with tenancy.scoped(tenant, user): fn(*a)
-            except Exception as e: events.emit("error", message=f"{type(e).__name__}: {e}")
-            finally:
-                if key: _slots.pop(key, None)
+        with share:                      # this account's share first, then the deployment's slots
+            if key:
+                with _QUEUE_LOCK:
+                    q = _waiting.get(tenant) or []
+                    if key in q: q.remove(key)
+            with _sem:
+                if key: _slots[key] = "running"
+                try:
+                    with tenancy.scoped(tenant, user): fn(*a)
+                except Exception as e: events.emit("error", message=f"{type(e).__name__}: {e}")
+                finally:
+                    if key: _slots.pop(key, None)
     threading.Thread(target=run, daemon=True).start()
 
 def state():
@@ -227,6 +257,7 @@ def state():
             "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
             "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN),
             "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
+                      "waiting": _positions(tenancy.active()),
                       "running": sum(1 for v in _slots.values() if v == "running")},
             "mode": {"provider": config.LLM_PROVIDER, "mock": config.LLM_PROVIDER == "mock",
                      "model": __import__("office.llm", fromlist=["serving_model"]).serving_model()}}
