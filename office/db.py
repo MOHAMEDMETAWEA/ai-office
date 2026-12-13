@@ -39,13 +39,20 @@ def _pg_addr(url):
         return {}
 
 @contextmanager
-def _postgres():
+def _postgres(schema=None):
     """A Postgres connection, opened only when a connection string is configured, so a SQLite deployment
-    never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects."""
+    never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects.
+
+    `schema` is the company whose data this connection may touch, as a search_path, which is the Postgres
+    spelling of "this file". None means the application's own tables, which always live in public."""
     import psycopg                                  # imported here on purpose: not a dependency of the SQLite path
     from psycopg.rows import dict_row
     with psycopg.connect(config.DATABASE_URL, row_factory=dict_row, **_pg_addr(config.DATABASE_URL)) as c:
         try:
+            if schema:
+                c.execute("SET search_path TO " + sql.safe_ident(schema) + ", public")
+            else:
+                c.execute("SET search_path TO public")
             yield c
             c.commit()
         except Exception:
@@ -53,9 +60,41 @@ def _postgres():
             raise
 
 @contextmanager
+def app_conn(path=None):
+    """The application's own database: people, sessions, memberships, invites. Never a company's data,
+    so on Postgres it is always the public schema, whatever company the request happens to be in."""
+    if sql.backend() == "postgres":
+        with _postgres(None) as c: yield c
+        return
+    c = sqlite3.connect(path or config.ACCOUNTS_DB, timeout=30, check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
+
+def aq(query, args=(), path=None):
+    """A read against the application database."""
+    with app_conn(path) as c:
+        return [_row(r) for r in c.execute(sql.adapt(query), args)]
+
+def aq1(query, args=(), path=None):
+    rows = aq(query, args, path)
+    return rows[0] if rows else None
+
+def ax(query, args=(), path=None):
+    """A write against the application database."""
+    with app_conn(path) as c:
+        return c.execute(sql.adapt(query), args)
+
+@contextmanager
 def conn():
     if sql.backend() == "postgres":
-        with _postgres() as c: yield c
+        with _postgres(tenancy.pg_schema(tenancy.active())) as c: yield c
         return
     c = sqlite3.connect(tenancy.db_path(), timeout=30, check_same_thread=False)
     c.row_factory = sqlite3.Row
@@ -92,6 +131,13 @@ def x(query, args=()):
 
 def _j(v): return json.dumps(v) if isinstance(v, (dict, list)) else v
 
+def meta_put(k, v):
+    """Write one key of the office's meta table. `INSERT OR REPLACE` is SQLite's spelling; Postgres needs
+    ON CONFLICT, so the statement comes from the dialect module instead of being typed at each call site."""
+    x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    x(sql.upsert("meta", ["k", "v"], ["k"]), (k, v))
+
+
 def update(table, id_, **f):
     if not f: return
     cols = ", ".join(f"{k}=?" for k in f)
@@ -105,8 +151,8 @@ def create_employee(name, role, jd, tools, skills=None, model=None):
     return get_employee(eid)
 def get_employee(eid): return q1("SELECT * FROM employees WHERE id=?", (eid,))
 def employee_by_role(r):
-    return q1("SELECT * FROM employees WHERE lower(role)=lower(?) OR lower(name)=lower(?) ORDER BY rowid LIMIT 1", (r, r))
-def list_employees(): return q("SELECT * FROM employees ORDER BY rowid")
+    return q1("SELECT * FROM employees WHERE lower(role)=lower(?) OR lower(name)=lower(?) ORDER BY " + sql.insertion_order() + " LIMIT 1", (r, r))
+def list_employees(): return q("SELECT * FROM employees ORDER BY " + sql.insertion_order())
 
 # goals
 def create_goal(text, status="planning"):
@@ -122,7 +168,7 @@ def create_task(goal_id, title, description, owner_id, creator_id):
     """Returns None when the goal was deleted between the check and the insert (reset/delete racing a run)."""
     tid, now = new_id("task"), time.time()
     with conn() as c:
-        cur = c.execute("INSERT INTO tasks SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM goals WHERE id=?)",
+        cur = c.execute(sql.adapt("INSERT INTO tasks SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM goals WHERE id=?)"),
                         (tid, goal_id, title, description, owner_id, creator_id, "backlog", None, now, now, goal_id))
         if cur.rowcount == 0: return None
     return get_task(tid)
@@ -154,7 +200,7 @@ def usage_summary(goal_id):
     return q1("SELECT COUNT(*) n, COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o FROM runs WHERE goal_id=?", (goal_id,))
 def usage_by_employee():
     return q("SELECT e.id, e.name, e.role, COUNT(r.id) runs, COALESCE(SUM(r.input_tokens),0) i, COALESCE(SUM(r.output_tokens),0) o, "
-             "COALESCE(SUM(r.status!='ok'),0) failed FROM employees e LEFT JOIN runs r ON r.employee_id=e.id GROUP BY e.id ORDER BY e.rowid")
+             "COALESCE(SUM(CASE WHEN r.status<>'ok' THEN 1 ELSE 0 END),0) failed FROM employees e LEFT JOIN runs r ON r.employee_id=e.id GROUP BY e.id ORDER BY e." + sql.insertion_order())
 
 # approvals
 def create_approval(kind, summary, payload, requested_by):
@@ -191,7 +237,7 @@ def search_notes(emp_id, query, n=8):
 def add_schedule(name, emp_id, prompt, interval_s, enabled=0):
     sid = new_id("sch")
     x("INSERT INTO schedules VALUES(?,?,?,?,?,?,?)", (sid, name, emp_id, prompt, interval_s, time.time() + interval_s, enabled)); return sid
-def list_schedules(): return q("SELECT * FROM schedules ORDER BY rowid")
+def list_schedules(): return q("SELECT * FROM schedules ORDER BY " + sql.insertion_order())
 def due_schedules(now): return q("SELECT * FROM schedules WHERE enabled=1 AND next_run<=?", (now,))
 def create_meeting(topic, participants):
     mid = new_id("mtg")
@@ -213,17 +259,16 @@ def prune_orphans():
 
 def delete_task(tid):
     with conn() as c:
-        c.execute("DELETE FROM runs WHERE task_id=?", (tid,))
-        c.execute("DELETE FROM evals WHERE task_id=?", (tid,))
-        c.execute("DELETE FROM task_versions WHERE task_id=?", (tid,))
-        c.execute("DELETE FROM tasks WHERE id=?", (tid,))
+        for query, args in (("DELETE FROM runs WHERE task_id=?", (tid,)), ("DELETE FROM evals WHERE task_id=?", (tid,)),
+                            ("DELETE FROM task_versions WHERE task_id=?", (tid,)), ("DELETE FROM tasks WHERE id=?", (tid,))):
+            c.execute(sql.adapt(query), args)
 
 def delete_goal(gid):
     """Remove a goal with its tasks, runs, audit rows and evals. Employees, skills and company are untouched."""
     for t in q("SELECT id FROM tasks WHERE goal_id=?", (gid,)): delete_task(t["id"])
     with conn() as c:
-        c.execute("DELETE FROM runs WHERE goal_id=?", (gid,))
-        c.execute("DELETE FROM goals WHERE id=?", (gid,))
+        c.execute(sql.adapt("DELETE FROM runs WHERE goal_id=?"), (gid,))
+        c.execute(sql.adapt("DELETE FROM goals WHERE id=?"), (gid,))
     prune_orphans()
 
 def reset_work():
