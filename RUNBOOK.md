@@ -39,6 +39,12 @@ Operational facts about this service, each one learned by doing it.
 - Known instance of a test pinning a seeded value as truth: `tests/test_v14.py` asserts `"Youssef" in used_by`, which
   is a seeded skill assignment asserted by a person's name. Recognise the pattern before copying it: a test that
   asserts the seeded value makes the next rename look like a regression.
+- A claim on screen with nothing behind it is the most productive defect in this codebase. Three instances on 13 Dec:
+  the office owner's name was displayed and never derived from the account, so every new customer's office carried the
+  same person's name until they noticed; the aliases edition label described bytes it did not match; and the header
+  showed "LLM calls today = N/50" while nothing enforced that budget, so a run crossed the line and died on the
+  provider's own 429 with a red task. The question that finds them is not "does the test pass" but "what is this
+  screen claiming, and what makes that claim true". Ask it about every number, name and label the page renders.
 - The defect that started this list was found by asking what a brand-new customer sees on their first screen, not
   by asking what a test asserts. That question found the owner name standing in for theirs, a General Manager seeded
   with the owner's name, and a README line documenting the default as a feature. None of the three had a failing test
