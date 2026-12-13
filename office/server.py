@@ -106,11 +106,13 @@ def budget_spent():
         return                       # no budget configured (a paid key, or a deployment that does not meter)
     used = evals.calls_today()
     if used >= limit:
+        # round, not int: int() shaves the fraction of a second off the next UTC midnight, and the page then renders
+        # "1:59 AM your time" for a budget that resets at 2:00. The screenshot is what caught it.
         # Same words the header uses, because the person hitting the wall should see the sentence they were already
         # being shown, and counted in what is left rather than what is spent, since that is the number they act on.
         raise Err(429, f"today's model budget is used up: {max(0, limit - used)} of {limit} calls left today. "
                        f"Nothing was started.",
-                 {"resets_at": int(time.time() - time.time() % 86400 + 86400), "calls_left": max(0, limit - used),
+                 {"resets_at": round(time.time() - time.time() % 86400 + 86400), "calls_left": max(0, limit - used),
                   "daily_limit": limit})
 
 
