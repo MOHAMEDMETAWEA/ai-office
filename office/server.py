@@ -80,6 +80,19 @@ def free_post(path):
         or bool(re.fullmatch(r"/api/approvals/[\w-]+/(approve|reject)", path))
 
 
+def _account_name():
+    """The name of the account behind this request, or "" for a visitor.
+
+    The office's owner used to default to one hardcoded name, which meant every new customer's office was
+    named after the same person until they noticed. An office belongs to whoever signed up for it."""
+    try:
+        uid = tenancy.acting_user()
+        u = accounts().get_user(uid) if uid else None
+        return ((u or {}).get("name") or "").strip()
+    except Exception:
+        return ""
+
+
 def spend_throttled(ip, user):
     """Every POST that can spend the model passes here. With accounts on, the open demo is read-only:
     a visitor may look, and only a session may start work. A signed-in caller gets an hourly allowance,
@@ -420,7 +433,10 @@ class Handler(BaseHTTPRequestHandler):
                 info = tenancy.Memberships().invite_info(m[1])
                 if not info: raise Err(404, "that invite is not valid any more")
                 return self._send(200, {"tenant_id": info["tenant_id"], "role": info["role"], "name": tenancy.company_name(info["tenant_id"])})
-            if p == "/api/company": return self._send(200, company.get())
+            if p == "/api/company":
+                c = company.get()
+                if not c.get("owner"): c["owner"] = _account_name()   # whose office this is, from the account
+                return self._send(200, c)
             if p == "/api/catalog": return self._send(200, catalog.listing())
             if p == "/api/skills": return self._send(200, skills.catalog())
             if m := re.fullmatch(r"/api/skills/([a-z0-9-]+)", p):
@@ -550,7 +566,8 @@ class Handler(BaseHTTPRequestHandler):
             events.emit("skill_created", name=name)
             return self._send(201, {"name": name})
         if p == "/api/company":
-            try: return self._send(200, company.save(str(b.get("name", "")), str(b.get("type", "")), str(b.get("owner", ""))))
+            try: return self._send(200, company.save(str(b.get("name", "")), str(b.get("type", "")),
+                                                    str(b.get("owner", "")).strip() or _account_name()))
             except ValueError as e: raise Err(400, str(e))
         if p == "/api/company/team":
             try: return self._send(202, {"requested": [a["summary"] for a in company.request_team()]})
