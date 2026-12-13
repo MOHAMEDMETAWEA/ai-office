@@ -55,3 +55,21 @@ def or_msg(text=None, calls=None, finish="stop", pt=10, ct=5):
     m = {"role": "assistant", "content": text}
     if calls: m["tool_calls"] = [{"id": f"call_{i}", "type": "function", "function": {"name": n, "arguments": a if isinstance(a, str) else json.dumps(a)}} for i, (n, a) in enumerate(calls)]
     return (200, {"choices": [{"message": m, "finish_reason": finish}], "usage": {"prompt_tokens": pt, "completion_tokens": ct}})
+
+
+# The process-wide settings that, if a module forgets to put them back, silently change what every later test means.
+_DEFAULTS = {"ACCOUNTS": False, "ADMIN_TOKEN": "", "MOCK_DELAY": 0}
+
+
+def assert_globals_clean(who=""):
+    """Fail with the name of the module that left config changed.
+
+    Call this from tearDownModule() in any module whose tests touch config. A module that leaves ACCOUNTS on turns
+    every later API test into a 401: on 13 Dec one UI class did exactly that and the run reported 32 failures and 17
+    errors, none of them the real problem. This points at the module that made the mess instead of the ones that
+    inherited it.
+    """
+    dirty = [f"config.{k} is {getattr(config, k)!r}, default {v!r}" for k, v in _DEFAULTS.items() if getattr(config, k, v) != v]
+    if dirty:
+        raise AssertionError((who or "this module") + " left config changed: " + "; ".join(dirty)
+                             + " - put it back in tearDown/tearDownClass, or every later module inherits it")
