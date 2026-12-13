@@ -37,8 +37,10 @@ class Company(unittest.TestCase):
         self.assertEqual(len(made), 4)
         self.assertNotIn("Customer Service", [a["payload"]["role"] for a in made])
 
-    def test_owner_defaults_to_mohamed_and_is_editable(self):
-        self.assertEqual(company.get()["owner"], "Mohamed")
-        self.assertEqual(company.save("Nile Shop", "ecommerce")["owner"], "Mohamed")
+    def test_owner_has_no_hardcoded_default_and_is_editable(self):
+        # The office used to be named after one person by default, so every new account's office carried that
+        # name until they noticed. Nothing is defaulted now: the account supplies it, or the person types it.
+        self.assertEqual(company.get()["owner"], "")
+        self.assertEqual(company.save("Nile Shop", "ecommerce")["owner"], "")
         self.assertEqual(company.save("Nile Shop", "ecommerce", "Mostafa")["owner"], "Mostafa")
         with self.assertRaises(ValueError): company.save("Nile Shop", "ecommerce", "x")
