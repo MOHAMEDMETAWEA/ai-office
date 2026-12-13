@@ -139,3 +139,56 @@ class Auth(unittest.TestCase):
         finally: config.TOKEN = ""; srv.shutdown(); srv.server_close()
 
 if __name__ == "__main__": unittest.main()
+
+class Fairness(unittest.TestCase):
+    """One account may not hold every slot, and a goal that waits is told where it is.
+
+    Before this the only limit was one global BoundedSemaphore: a customer who started three goals took every slot
+    the deployment had, every other customer waited behind them, and the page said only "queued", which is a status
+    with nothing in it. The fix is the account's own share plus a position, not a scheduler.
+    """
+
+    def setUp(self):
+        self._saved = (config.MAX_PARALLEL_GOALS, config.MAX_GOALS_PER_ACCOUNT)
+        config.MAX_PARALLEL_GOALS, config.MAX_GOALS_PER_ACCOUNT = 2, 1
+        server._sem = threading.BoundedSemaphore(2)
+        self._clear()
+        self.addCleanup(self._restore)
+
+    def _clear(self):
+        with server._QUEUE_LOCK:
+            server._waiting.clear()
+        server._account_sems.clear(); server._slots.clear()
+
+    def _restore(self):
+        config.MAX_PARALLEL_GOALS, config.MAX_GOALS_PER_ACCOUNT = self._saved
+        server._sem = threading.BoundedSemaphore(config.MAX_PARALLEL_GOALS)
+        self._clear()
+
+    def _until(self, fn, timeout=5.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if fn(): return True
+            time.sleep(0.02)
+        return False
+
+    def test_one_account_cannot_hold_every_slot(self):
+        from office import tenancy
+        started, release = [], threading.Event()
+
+        def job(tag):
+            started.append(tag)
+            release.wait(10)
+
+        with tenancy.scoped("co_a", None):
+            server.spawn(job, "a1", key="g1")
+            server.spawn(job, "a2", key="g2")
+        self.assertTrue(self._until(lambda: started), "the first goal never started")
+        time.sleep(0.4)
+        self.assertEqual(started, ["a1"], "one account's second goal started while its first was still running")
+        self.assertEqual(server._positions("co_a"), {"g2": 1}, "the waiting goal did not know it was first in line")
+        with tenancy.scoped("co_b", None):
+            server.spawn(job, "b1", key="g3")
+        self.assertTrue(self._until(lambda: "b1" in started), "another account was starved by the first account's queue")
+        release.set()
+        self.assertTrue(self._until(lambda: "a2" in started), "the queued goal never started once the slot came free")
