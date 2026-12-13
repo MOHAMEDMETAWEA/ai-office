@@ -311,7 +311,10 @@ document.addEventListener('click',async e=>{
   try{await post('/api/company',{name:nm,type:SU.type,owner:ow});
       const r=await post('/api/company/team');CODIRTY=null;toast((r.requested.length||0)+' teammate suggestions waiting for your approval')}
   catch(err){SU.err=err.message}
-  SU.busy='';await renderCompany();refresh();return}
+  /* the card is the last thing on screen to know the setup worked: read the company and the state back
+     before rendering it, or it draws itself from the state that existed before the save. That is why the
+     approve step only appeared after a reload. */
+  SU.busy='';await renderCompany();await doRefresh();return}
  if(e.target.closest('#su-approve')){const hs=pendingHires();
   for(let i=0;i<hs.length;i++){SU.busy=`Approving ${i+1} of ${hs.length}…`;renderSetup();
    try{await post('/api/approvals/'+hs[i].id+'/approve')}catch(err){toast(err.message)}}
