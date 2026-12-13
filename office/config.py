@@ -49,6 +49,9 @@ MAX_STEPS = _i("MAX_STEPS", 8)
 MAX_TOKENS_PER_RUN = _i("MAX_TOKENS_PER_RUN", 40000)
 MAX_TASKS_PER_GOAL = _i("MAX_TASKS_PER_GOAL", 6)
 MAX_PARALLEL_GOALS = _i("MAX_PARALLEL_GOALS", 2)
+# How much of that one account may hold. With 2 global slots and a share of 1, a customer who starts two goals
+# waits for their own first one instead of taking both slots and leaving every other customer in the queue.
+MAX_GOALS_PER_ACCOUNT = _i("MAX_GOALS_PER_ACCOUNT", 1)
 HOST = os.getenv("OFFICE_HOST", "127.0.0.1")
 PORT = _i("OFFICE_PORT", 8000)
 TOKEN = os.getenv("OFFICE_TOKEN", "")
