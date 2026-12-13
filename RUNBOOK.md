@@ -39,3 +39,7 @@ Operational facts about this service, each one learned by doing it.
   by asking what a test asserts. That question found the owner name standing in for theirs, a General Manager seeded
   with the owner's name, and a README line documenting the default as a feature. None of the three had a failing test
   until it was found, which is why the question is worth asking before every release.
+- A rename and every test that names the old value land in one commit. On 13 Dec a seeded employee was renamed in
+  one commit and the test that looked the employee up by name followed in the next, so the run in between was red by
+  construction; with the audit test also red that evening, three consecutive runs failed for avoidable reasons. A red
+  run you cannot explain trains everyone to ignore red, so the split is never worth it.
