@@ -140,6 +140,24 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/reset", {"data": True}, h)[0].status, 200,
                          "resetting the office is not spending the model, so the budget must not block it")
 
+    def test_a_member_can_delete_a_goal_in_their_own_workspace(self):
+        """The delete button is shown to every signed-in customer, so the server has to allow it. It used to demand
+        the admin token, which meant the button always answered 403: a control that cannot work is worse than none.
+        An id that is not in this workspace is not found at all, because the lookup runs inside the request's scope."""
+        r, _ = self.call("POST", "/api/signup", {"email": "del@example.com", "password": "a long password"})
+        session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        cookie = {"Cookie": f"office_session={session}"}
+        csrf = self.call("GET", "/api/me", headers=cookie)[1]["csrf"]
+        h = dict(cookie, **{"X-CSRF": csrf})
+        made = self.call("POST", "/api/goals", {"text": "a goal to delete"}, h)
+        self.assertEqual(made[0].status, 202, made[1])
+        gid = made[1]["goal_id"]
+        gone = self.call("DELETE", f"/api/goals/{gid}", None, h)
+        self.assertEqual(gone[0].status, 200, gone[1])
+        self.assertEqual(self.call("GET", f"/api/goals/{gid}", headers=cookie)[0].status, 404)
+        self.assertEqual(self.call("DELETE", "/api/goals/goal_not_mine_at_all", None, h)[0].status, 404,
+                         "an id from another workspace must be not-found here, not deleted")
+
     def test_a_dead_session_cookie_says_the_session_ended(self):
         """A cookie that names no session is not a visitor: it is someone whose sign-in ran out, and telling
         them so is the difference between a product that respects them and one that quietly logs them out."""
