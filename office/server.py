@@ -202,6 +202,36 @@ _waiting = {}        # account -> [goal ids] in arrival order, so a waiting goal
 _account_sems = {}   # account -> its share of the slots, so one account cannot take all of them
 _QUEUE_LOCK = threading.Lock()
 
+_reconciled = set()  # tenants whose stale rows this process has already settled
+
+
+def reconcile_stale_work():
+    """Nothing can legitimately be running in a process that has just booted.
+
+    A restart mid-goal used to leave a task saying in_progress forever, a goal saying in_progress with no report, and
+    a retry refused with "task is already running": a customer told their work is still running, then told it cannot
+    be run again. The state is provably stale the moment this process starts, so it is settled per tenant the first
+    time this process touches that tenant. A boot-time truth, not a job system.
+    """
+    tenant = tenancy.active()
+    with _QUEUE_LOCK:
+        if tenant in _reconciled: return
+        _reconciled.add(tenant)
+    msg = ("the service restarted while this was running, so it stopped part way. "
+           "Retry it to run it again from the start.")
+    try:
+        for t in db.q("SELECT id FROM tasks WHERE status='in_progress'"):
+            db.update_task(t["id"], "failed")
+        for g in db.q("SELECT id FROM goals WHERE status IN ('in_progress', 'planning')"):
+            live = db.q("SELECT id FROM tasks WHERE goal_id=? AND status IN ('backlog', 'in_progress')", (g["id"],))
+            if not live:
+                db.update_goal(g["id"], "failed", msg)
+    except Exception:
+        # No tables yet, or a database that is not reachable: leave it unreconciled and try again on the next
+        # request. Refusing to serve because a cleanup could not run would be worse than the row it was cleaning up.
+        with _QUEUE_LOCK:
+            _reconciled.discard(tenant)
+
 
 def _account_sem(tenant):
     """The account's own share of the slots. Before this, one customer starting three goals held every slot the
@@ -651,7 +681,10 @@ class Handler(BaseHTTPRequestHandler):
         if m := re.fullmatch(r"/api/tasks/([\w-]+)/(revise|retry)", p):
             t = db.get_task(m[1])
             if not t: raise Err(404, "task not found")
-            if t["status"] == "in_progress": raise Err(409, "task is already running")
+            # "already running" is only true if a runner exists in this process. A task left in_progress by a
+            # restart has no runner, and refusing with 409 is the app lying to itself at the customer's expense:
+            # they cannot even ask for the work again.
+            if t["status"] == "in_progress" and t["id"] in _slots: raise Err(409, "task is already running")
             fb = need(b, "feedback", 1500) if m[2] == "revise" else ""
             spawn(orchestrator.revise_task, m[1], get_llm(), fb); return self._send(202, {"started": True})
         if m := re.fullmatch(r"/api/approvals/([\w-]+)/(approve|reject)", p):
@@ -690,7 +723,9 @@ class Handler(BaseHTTPRequestHandler):
     def _workspace(self):
         """Who is acting, and which company's data this request touches. One place, so no route can forget."""
         if not config.ACCOUNTS:
-            with tenancy.scoped(None, None): yield
+            with tenancy.scoped(None, None):
+                reconcile_stale_work()
+                yield
             return
         tok = self._cookie(config.SESSION_COOKIE)
         u = accounts().session_user(tok) if tok else None
@@ -700,7 +735,9 @@ class Handler(BaseHTTPRequestHandler):
             requested = (parse_qs(urlparse(self.path).query).get("tenant") or [""])[0]
         try: tenant = tenancy.resolve(u["id"] if u else None, requested)
         except PermissionError as e: raise Err(403, str(e))
-        with tenancy.scoped(tenant, u["id"] if u else None): yield
+        with tenancy.scoped(tenant, u["id"] if u else None):
+            reconcile_stale_work()
+            yield
 
     def _handle(self, method):
         try:
