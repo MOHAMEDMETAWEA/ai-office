@@ -106,8 +106,18 @@ def conn():
         c.close()
 
 def init():
-    with conn() as c:
-        for stmt in sql.statements(SCHEMA): c.execute(stmt)
+    stmts = list(sql.statements(SCHEMA))
+    if sql.backend() == "postgres":
+        # One round trip for the whole schema. psycopg sends a parameterless multi-statement string over the
+        # simple query protocol, and Postgres runs it as a single transaction, so a company is created whole
+        # or not at all. One execute per table cost one network round trip each: a second next to the
+        # database, and over 50 seconds for a signup when the app and the database are on different
+        # continents, which a paying user reads as a broken product.
+        with conn() as c:
+            c.execute(";\n".join(stmts))
+        return
+    with conn() as c:          # sqlite3 refuses more than one statement per execute, and has no latency to remove
+        for stmt in stmts: c.execute(stmt)
 
 def new_id(p): return f"{p}_{uuid.uuid4().hex[:8]}"
 
