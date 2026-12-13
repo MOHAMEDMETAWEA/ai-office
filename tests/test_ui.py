@@ -226,7 +226,8 @@ class UIPolish(UI):
     def test_9f_company_onboarding(self):
         pg = self.pg; pg.click("#tabs button[data-t=team]")
         pg.wait_for_function("document.querySelectorAll('#cotype option').length>1 && document.querySelectorAll('#catalog .item').length==10", timeout=15000)
-        self.assertEqual(pg.input_value("#coowner"), "Mohamed")
+        # No hardcoded owner any more: an office nobody has named yet has no owner, rather than one person's name.
+        self.assertEqual(pg.input_value("#coowner"), "")
         pg.fill("#coowner", "Mohamed M"); pg.fill("#coname", "Nile Shop"); pg.select_option("#cotype", "ecommerce"); pg.click("#cosave")
         pg.wait_for_function("document.getElementById('sub').textContent=='Nile Shop' && document.getElementById('coteam')", timeout=15000)
         self.assertEqual(pg.evaluate("OWNER"), "Mohamed M")
