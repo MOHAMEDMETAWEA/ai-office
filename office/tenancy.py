@@ -48,16 +48,72 @@ class SQLiteTenants:
         return sorted(p.stem for p in self.root.glob("*.db"))
 
 
-BACKENDS = {"sqlite": SQLiteTenants}
+class PostgresTenants:
+    """One schema per company in the application's Postgres database.
+
+    The company's data is every table in its schema, and moving between companies is a search_path instead of a
+    different file, which is why the app above this line still talks about paths and never about schemas."""
+
+    backend = "postgres"
+
+    def schema(self, tenant_id):
+        if not tenant_id or not all(c.isalnum() or c in "-_" for c in tenant_id):
+            raise ValueError("invalid tenant id")
+        from . import sql
+        return sql.safe_ident("tenant_" + tenant_id.lower().replace("-", "_"))
+
+    def path(self, tenant_id):
+        return self.schema(tenant_id)
+
+    def exists(self, tenant_id):
+        name = self.schema(tenant_id)
+        return bool(db.aq1("SELECT 1 AS ok FROM information_schema.schemata WHERE schema_name=?", (name,)))
+
+    def create(self, tenant_id):
+        name = self.schema(tenant_id)
+        with db.app_conn() as c:
+            c.execute("CREATE SCHEMA IF NOT EXISTS " + name)
+        with scoped(tenant_id, None):   # build this company's tables, not whichever company the caller is in
+            db.init()
+        return name
+
+    def delete(self, tenant_id):
+        name = self.schema(tenant_id)
+        with db.app_conn() as c:
+            c.execute("DROP SCHEMA IF EXISTS " + name + " CASCADE")
+
+    def list(self):
+        rows = db.aq("SELECT schema_name FROM information_schema.schemata")
+        prefix = "tenant_"
+        return sorted(r["schema_name"][len(prefix):] for r in rows if r["schema_name"].startswith(prefix))
+
+
+BACKENDS = {"sqlite": SQLiteTenants, "postgres": PostgresTenants}
 
 
 def store():
-    """The configured tenant store. One call site, so switching backends is one line of config."""
-    name = getattr(config, "TENANT_BACKEND", "sqlite")
+    """The configured tenant store. One call site, so switching backends is one line of config.
+
+    "auto" (the default) follows the database: a Postgres deployment keeps companies in schemas, and a private
+    install with no connection string keeps one SQLite file per company, exactly as before."""
+    name = getattr(config, "TENANT_BACKEND", "auto")
+    if name == "auto":
+        from . import sql
+        name = "postgres" if sql.backend() == "postgres" else "sqlite"
     try:
         return BACKENDS[name]()
     except KeyError:
         raise ValueError(f"unknown tenant backend '{name}'; known: {sorted(BACKENDS)}")
+
+
+def pg_schema(tenant_id):
+    """The schema a company's tables live in, or None when the store is SQLite or no company is active."""
+    if not tenant_id: return None
+    try:
+        s = store()
+    except ValueError:
+        return None
+    return s.schema(tenant_id) if getattr(s, "backend", "") == "postgres" else None
 
 
 # --- who is asking, and which company the request is for ----------------------
@@ -153,22 +209,26 @@ class Memberships:
         self._init()
 
     def _conn(self):
-        c = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
-        c.row_factory = sqlite3.Row
-        return c
+        return db.app_conn(self.path)
+
+    def _x(self, c, query, args=()):
+        """Every statement here goes through the dialect: `?` is SQLite's spelling, and Postgres wants `%s`."""
+        from . import sql
+        return c.execute(sql.adapt(query), args)
 
     def _init(self):
+        from . import sql
         with self._conn() as c:
-            c.executescript("""
+            for stmt in sql.statements("""
             CREATE TABLE IF NOT EXISTS memberships(user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
               role TEXT NOT NULL, created_at REAL, PRIMARY KEY(user_id, tenant_id));
-            """)
+            """): self._x(c, stmt)
 
     def add(self, user_id, tenant_id, role="member"):
         if role not in ROLES:
             raise ValueError(f"unknown role '{role}'; known: {list(ROLES)}")
         with self._conn() as c:
-            c.execute("INSERT INTO memberships(user_id,tenant_id,role,created_at) VALUES(?,?,?,?) "
+            self._x(c, "INSERT INTO memberships(user_id,tenant_id,role,created_at) VALUES(?,?,?,?) "
                       "ON CONFLICT(user_id,tenant_id) DO UPDATE SET role=excluded.role",
                       (user_id, tenant_id, role, time.time()))
         return {"user_id": user_id, "tenant_id": tenant_id, "role": role}
@@ -177,24 +237,24 @@ class Memberships:
         if not user_id or not tenant_id:
             return None
         with self._conn() as c:
-            r = c.execute("SELECT role FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id)).fetchone()
+            r = self._x(c, "SELECT role FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id)).fetchone()
         return r["role"] if r else None
 
     def tenants(self, user_id):
         if not user_id:
             return []
         with self._conn() as c:
-            rows = c.execute("SELECT tenant_id, role FROM memberships WHERE user_id=? ORDER BY created_at", (user_id,)).fetchall()
+            rows = self._x(c, "SELECT tenant_id, role FROM memberships WHERE user_id=? ORDER BY created_at", (user_id,)).fetchall()
         return [dict(r) for r in rows]
 
     def members(self, tenant_id):
         with self._conn() as c:
-            rows = c.execute("SELECT user_id, role FROM memberships WHERE tenant_id=? ORDER BY created_at", (tenant_id,)).fetchall()
+            rows = self._x(c, "SELECT user_id, role FROM memberships WHERE tenant_id=? ORDER BY created_at", (tenant_id,)).fetchall()
         return [dict(r) for r in rows]
 
     def remove(self, user_id, tenant_id):
         with self._conn() as c:
-            c.execute("DELETE FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id))
+            self._x(c, "DELETE FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id))
 
     def can_approve(self, user_id, tenant_id, requester_user_id=None):
         """Owner and admin approve anything. A member only their own request. The open demo approves freely."""
@@ -212,7 +272,7 @@ class Memberships:
     # --- invites ---------------------------------------------------------------
     def _invites(self):
         with self._conn() as c:
-            c.execute("""CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
+            self._x(c, """CREATE TABLE IF NOT EXISTS invites(token TEXT PRIMARY KEY, tenant_id TEXT NOT NULL,
               email TEXT, role TEXT NOT NULL, created_by TEXT, created_at REAL, expires_at REAL, used_by TEXT)""")
 
     def invite(self, tenant_id, email, role="member", days=7, created_by=None):
@@ -225,14 +285,14 @@ class Memberships:
         tok = secrets.token_urlsafe(24)
         now = time.time()
         with self._conn() as c:
-            c.execute("INSERT INTO invites(token,tenant_id,email,role,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+            self._x(c, "INSERT INTO invites(token,tenant_id,email,role,created_by,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
                       (tok, tenant_id, (email or "").strip().lower(), role, created_by, now, now + days * 86400))
         return {"token": tok, "tenant_id": tenant_id, "role": role, "expires_at": now + days * 86400}
 
     def invite_info(self, token):
         self._invites()
         with self._conn() as c:
-            r = c.execute("SELECT * FROM invites WHERE token=?", (token,)).fetchone()
+            r = self._x(c, "SELECT * FROM invites WHERE token=?", (token,)).fetchone()
         if not r: return None
         d = dict(r)
         if d["used_by"]: return None
@@ -247,7 +307,7 @@ class Memberships:
             raise ValueError("that invite was sent to a different address")
         self.add(user_id, info["tenant_id"], info["role"])
         with self._conn() as c:
-            c.execute("UPDATE invites SET used_by=? WHERE token=?", (user_id, token))
+            self._x(c, "UPDATE invites SET used_by=? WHERE token=?", (user_id, token))
         return {"tenant_id": info["tenant_id"], "role": info["role"]}
 
     def delete_tenant(self, tenant_id):
@@ -255,7 +315,7 @@ class Memberships:
         if tenant_id == DEMO_TENANT:
             raise ValueError("the demo workspace cannot be deleted")
         with self._conn() as c:
-            c.execute("DELETE FROM memberships WHERE tenant_id=?", (tenant_id,))
+            self._x(c, "DELETE FROM memberships WHERE tenant_id=?", (tenant_id,))
         store().delete(tenant_id)
 
 
@@ -273,7 +333,7 @@ def _meta_get(k):
 def _meta_set(k, v):
     with scoped(DEMO_TENANT, None):
         db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
-        db.x("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)", (k, str(v)))
+        db.meta_put(k, str(v))
 
 
 def demo_resets_at(hours=None, now=None):
@@ -317,7 +377,7 @@ def set_company_name(tenant_id, name):
     if not name: return
     with scoped(tenant_id, None):
         db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
-        db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('company_name',?)", (name,))
+        db.meta_put("company_name", name)
 
 
 def _meta_get_for(tenant_id, key):
