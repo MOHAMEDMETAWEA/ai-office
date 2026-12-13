@@ -109,7 +109,9 @@ def budget_spent():
         # Same words the header uses, because the person hitting the wall should see the sentence they were already
         # being shown, and counted in what is left rather than what is spent, since that is the number they act on.
         raise Err(429, f"today's model budget is used up: {max(0, limit - used)} of {limit} calls left today. "
-                       f"It resets at midnight UTC. Nothing was started.")
+                       f"Nothing was started.",
+                 {"resets_at": int(time.time() - time.time() % 86400 + 86400), "calls_left": max(0, limit - used),
+                  "daily_limit": limit})
 
 
 def spend_throttled(ip, user):
@@ -284,7 +286,11 @@ def _note_audit_read(tool, rows, handler):
 
 
 class Err(Exception):
-    def __init__(self, code, msg): self.code, self.msg = code, msg
+    """A refusal with a sentence for the person and, when the refusal is about a state, the facts behind it.
+
+    The reset time travels as a timestamp, not as words, so the browser can render it in the reader's own clock
+    instead of parsing a sentence. One owner for the fact; the presentation derives from it."""
+    def __init__(self, code, msg, extra=None): self.code, self.msg, self.extra = code, msg, extra or {}
 
 def need(body, key, maxlen=4000):
     v = body.get(key)
@@ -678,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             if e.code == 401 and getattr(self, "_stale", False):
                 msg = "your session has ended. Sign in again."
                 hdrs["Set-Cookie"] = f"{config.SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
-            self._send(e.code, {"error": msg}, headers=hdrs or None)
+            self._send(e.code, {"error": msg, **getattr(e, "extra", {})}, headers=hdrs or None)
         except (BrokenPipeError, ConnectionResetError): pass
         except Exception as e:
             # The detail goes to the operator's log, not to the caller: an exception message can carry a path,
