@@ -269,8 +269,9 @@ function resetAccountCaches(){
  FEED.length=0;const _f=$('#feed');if(_f)_f.innerHTML='';const _t=$('#ticker');if(_t)_t.textContent='';
  for(const k of Object.keys(AV))delete AV[k];
 }
-let CO=null,CODIRTY=null;var OWNER='Mohamed';async function renderCompany(){try{CO=await api('/api/company')}catch(e){return toast(e.message,'err')}
- OWNER=CO.owner||'Mohamed';const keep=CODIRTY||{name:CO.name,type:CO.type,owner:OWNER};
+/* No hardcoded owner name: the office belongs to whoever signed up, not to whoever built it. */
+let CO=null,CODIRTY=null;var OWNER='';async function renderCompany(){try{CO=await api('/api/company')}catch(e){return toast(e.message,'err')}
+ OWNER=CO.owner||((ACCT.user&&ACCT.user.name)||'');const keep=CODIRTY||{name:CO.name,type:CO.type,owner:OWNER};
  const sub=$('#sub');if(sub)sub.textContent=CO.name||SUB0;
  $('#co').innerHTML=`<div class="row"><input id="coowner" placeholder="Owner name" maxlength="40" value="${esc(keep.owner)}" aria-label="Owner name" style="max-width:130px"><input id="coname" placeholder="Company name" maxlength="60" value="${esc(keep.name)}" aria-label="Company name"><select id="cotype" aria-label="Business type"><option value="">Business type...</option>${CO.types.map(t=>`<option value="${esc(t.key)}" ${t.key===keep.type?'selected':''}>${esc(t.label)}</option>`).join('')}</select><button class="p" id="cosave">Save</button></div>`+(CO.type?`<div class="mut" style="margin:8px 0">Suggested starter team for this business (suggestions only, each hire still waits for your approval): ${CO.recommended.map(r=>esc(r.role)+(r.hired?' (hired)':r.pending?' (waiting)':'')).join(', ')}.</div><button class="p" id="coteam" ${CO.recommended.every(r=>r.hired||r.pending)?'disabled':''}>Request the starter team</button>`:'<div class="mut" style="margin-top:8px">Pick a business type to get a suggested starter team.</div>')}
 document.addEventListener('input',e=>{if(e.target.id==='coname'||e.target.id==='cotype'||e.target.id==='coowner')CODIRTY={name:$('#coname').value,type:$('#cotype').value,owner:$('#coowner').value}});
@@ -433,13 +434,13 @@ let att;function feed(icon,text){const at=$('#atoast');at.innerHTML='<small>Late
 function onEvent(ev){if(ev.type==='replay_done'){live=true;return}
  const A=AV[ev.agent_id],O=AV[ev.owner_id];
  if(live)switch(ev.type){
-  case'goal_created':feed('',OWNER+' goal: '+ev.text);break;
+  case'goal_created':feed('',(OWNER?OWNER+' goal: ':'New goal: ')+ev.text);break;
   case'agent_state':if(A){A.st=ev.state;if(ev.state==='working'){const t=D.tasks.find(t=>t.id===ev.task_id);say(A,t?'Working on: '+t.title:'Thinking…',3000);feed('',A.name+(t?' started '+t.title:' is working'))}
    if(ev.state==='idle'&&ev.run_status&&ev.run_status!=='ok')say(A,'Problem: '+ev.run_status)}renderAll();break;
   case'task_created':{feed('',(ev.owner||'?')+' was assigned: '+(ev.task||{}).title);const g=AV[ev.creator_id];if(g&&O&&g!==O&&!ev.scheduled){visit(g,O);say(g,'→ '+ev.owner+': '+ev.task.title,3500)}break}
   case'task_updated':if(O){if(ev.status==='done'){say(O,'Done ✓');feed('',ev.owner+' finished a task')}if(ev.status==='blocked'){say(O,'Blocked');feed('',ev.owner+' is blocked')}if(ev.status==='in_progress')O.st='working'}break;
   case'report':say(A,'Report ready ');feed('','The General Manager delivered the report');break;
-  case'approval_requested':say(A,'Needs '+OWNER+' approval',6000);feed('','Approval needed: '+((ev.approval||{}).summary||''));break;
+  case'approval_requested':say(A,OWNER?'Needs '+OWNER+' approval':'Needs your approval',6000);feed('','Approval needed: '+((ev.approval||{}).summary||''));break;
   case'employee_created':feed('','New hire: '+((ev.employee||{}).name||''));break;
   case'meeting_started':curMeeting=ev.meeting_id;feed('','Meeting: '+ev.topic);if(tab==='meet'&&!$('#mlog').children.length)addMsg($('#mlog'),'a','Meeting started: '+ev.topic);
    ev.participants.forEach((id,i)=>{const a=AV[id];if(a){a.meet=true;a.cur=null;a.q=[{x:SPOTS[i%8].x,y:SPOTS[i%8].y,dwell:0}]}});break;
