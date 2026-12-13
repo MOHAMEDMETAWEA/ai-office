@@ -6,7 +6,7 @@ account's company was still cached in the page. Each was found by eye, after shi
 thing the eye did, on every field at once, and it names the field and the value it found so the next person
 does not have to hunt through ten of them.
 """
-import os, threading, unittest
+import os, threading, time, unittest
 
 from office import config, server
 from tests.helpers import fresh
@@ -108,9 +108,23 @@ class AccountSwitch(unittest.TestCase):
         pg.click("#adoin")
         pg.wait_for_selector("#acct:has-text('Sign out')", timeout=30000)
 
-    def audit(self, where, **expected):
-        """Read every account-scoped field and hold each one against what this account actually holds."""
-        got = self.pg.evaluate(AUDIT_JS)
+    def audit(self, where, eventually=False, **expected):
+        """Read every account-scoped field and hold each one against what this account actually holds.
+
+        Signing back in makes the session live before doRefresh has filled the page, so the account chip says
+        "Sign out" while the goals list is still empty. Reading the DOM at that instant says the account has nothing:
+        run 191 reported "account A after switching back: goals showed 0, which this account never set" for an
+        account that had one, and the next run of the same commit passed. Waiting for the data is not the same as
+        waiting for the chip, so where the caller knows a value is coming it polls for it instead of reading once.
+        A value that never arrives still fails, with the last reading in the message.
+        """
+        end = time.time() + 10
+        while True:
+            got = self.pg.evaluate(AUDIT_JS)
+            ok = all((want(got.get(f)) if callable(want) else got.get(f) == want) for f, want in expected.items())
+            if ok or not eventually or time.time() >= end:
+                break
+            time.sleep(0.25)
         for field, want in expected.items():
             have = got.get(field)
             if callable(want):
@@ -151,7 +165,8 @@ class AccountSwitch(unittest.TestCase):
 
         # back to A, then to B again: the second switch is where the cache is already warm
         self.sign_in("switch-a@example.com", "Switch-a-pass-1")
-        self.audit("account A after switching back", goals=lambda n: n >= 1, setup_name=lambda v: v in (None, "", "Alpha Coffee Roasters"))
+        self.audit("account A after switching back", eventually=True, goals=lambda n: n >= 1,
+                   setup_name=lambda v: v in (None, "", "Alpha Coffee Roasters"))
         self.sign_in("switch-b@example.com", "Switch-b-pass-1")
         self.audit(
             "account B after a second switch",
