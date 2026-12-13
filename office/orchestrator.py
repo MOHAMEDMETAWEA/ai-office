@@ -1,6 +1,6 @@
 """Goal lifecycle: GM plans -> owners execute in waves (research, makers, reviewers; parallel inside a wave) -> GM reviews and reports to the CEO."""
 from concurrent.futures import ThreadPoolExecutor
-from . import config, db, evals, events
+from . import config, db, evals, events, intent
 from .agents import run_agent
 
 PLAN = """PLAN: The CEO gave this goal:
@@ -103,6 +103,14 @@ def run_goal(goal_text, llm, goal_id=None):
     gm = db.employee_by_role("General Manager")
     if not gm: raise RuntimeError("No General Manager found. Run seed first.")
     events.emit("goal_created", goal_id=goal_id, text=goal_text)
+    # What is this request? A refusal, a clarifying question or a direct answer is not a plan, and
+    # answering all three with a project was the most damaging thing the office could do.
+    verdict = intent.classify(goal_text, llm)
+    if verdict["kind"] in ("refuse", "clarify", "answer"):
+        status = {"refuse": "refused", "clarify": "needs_clarification", "answer": "answered"}[verdict["kind"]]
+        db.update_goal(goal_id, status, verdict["message"])
+        events.emit("report", goal_id=goal_id, text=verdict["message"], agent_id=gm["id"])
+        return db.get_goal(goal_id)
     try:
         plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
     except Exception as e:
