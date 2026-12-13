@@ -39,6 +39,37 @@ def statements(text):
     """One statement at a time: SQLite's executescript and Postgres's cursor disagree about batching."""
     return [s.strip() for s in schema(text).split(";") if s.strip()]
 
+def safe_ident(name):
+    """A schema or table name the app builds itself. Anything else is a bug, not a name to escape."""
+    import re
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name or ""):
+        raise ValueError(f"unsafe identifier {name!r}")
+    return name
+
+def is_duplicate(exc):
+    """True when a write failed because the row was already there, whichever driver said so."""
+    if exc.__class__.__name__ == "IntegrityError":        # sqlite3
+        return True
+    return exc.__class__.__name__ in ("UniqueViolation", "IntegrityError")  # psycopg
+
+def insertion_order():
+    """The column that keeps rows in the order they were written.
+
+    SQLite has a hidden rowid; Postgres has no rowid, and ctid is the closest thing to "the order these
+    rows physically landed", which is what every ORDER BY rowid in the app actually means."""
+    return "ctid" if backend() == "postgres" else "rowid"
+
+def upsert(table, columns, keys):
+    """Write a row, replacing the one with the same key, in each dialect's own words."""
+    cols = ", ".join(columns)
+    marks = ", ".join([placeholder()] * len(columns))
+    if backend() != "postgres":
+        return f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({marks})"
+    sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in columns if c not in keys)
+    return (f"INSERT INTO {table} ({cols}) VALUES ({marks}) "
+            f"ON CONFLICT ({', '.join(keys)}) DO UPDATE SET {sets}")
+
+
 def table_columns(cursor, table):
     """The column names of a table that may predate the current schema."""
     if backend() == "postgres":
