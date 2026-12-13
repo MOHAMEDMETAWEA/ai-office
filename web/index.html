@@ -178,11 +178,10 @@ async function api(p,o){const u=p;
  const h={'Content-Type':'application/json'};
  if(ACCT.csrf)h['X-CSRF']=ACCT.csrf;
  if(ACCT.workspace)h['X-Office-Tenant']=ACCT.workspace;
- const r=await fetch(u,{headers:h,...(o||{})});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));if(/midnight UTC/.test(e.message))e.message=e.message.replace('midnight UTC','midnight UTC, '+localReset()+' your time');throw e}return j}
+ const r=await fetch(u,{headers:h,...(o||{})});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));if(j.resets_at)e.message+=' It resets at midnight UTC, '+new Date(j.resets_at*1000).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})+' your time.';throw e}return j}
 const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b||{})});
 function adminTok(){try{return sessionStorage.getItem('office_admin')||''}catch(_){return ''}}
 function askAdmin(){let t=adminTok();if(!t){t=prompt('Operator token for clean-up (leave empty to cancel)')||'';if(!t)return '';try{sessionStorage.setItem('office_admin',t)}catch(_){}}return t}
-function localReset(){const n=new Date();const u=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()+1);return new Date(u).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}
 let tt;function toast(m,kind){const t=$('#toast');t.textContent=m;t.className=kind==='err'?'err':'';t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',5000)}
 const chip=s=>`<span class="chip ${esc(s)}">${esc(String(s).replace('_',' '))}</span>`;
 /* ---------- safe markdown (input is escaped first, only http(s) links allowed) ---------- */
