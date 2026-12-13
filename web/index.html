@@ -258,6 +258,17 @@ function showWho(){const e=emp($('#who').value);if(!e){$('#who-info').innerHTML=
 async function loadChat(){const id=$('#who').value;if(!id)return;const h=await api('/api/chat?employee_id='+encodeURIComponent(id)).catch(()=>[]);
  $('#log').innerHTML=h.map(m=>m.role==='user'?`<div class="msg u">${esc(m.content)}</div>`:`<div class="msg a md">${md(m.content)}</div>`).join('');$('#log').scrollTop=1e9}
 function addMsg(box,cls,t){const d=document.createElement('div');d.className='msg '+cls;d.textContent=t;box.appendChild(d);box.scrollTop=1e9;return d}
+/* Everything below belongs to the account that was signed in when it was fetched: company settings, the setup
+   card, the catalog with its hired/pending flags, skills with their used_by names, the feed, the ticker, the
+   avatars and the state. Two bugs on 13 Dec were exactly this cache surviving an account change: the previous
+   company name in the header, and the previous company in the setup card. One function clears all of it, called
+   wherever the account or the workspace changes, so no new field can be forgotten the next time one is added. */
+function resetAccountCaches(){
+ CO=null;CODIRTY=null;SU={type:'',busy:'',err:''};CAT=[];SK=[];TF='';curMeeting=null;
+ D.employees=[];D.tasks=[];D.goals=[];D.approvals=[];D.schedules=[];D.metrics={};D.decided=[];
+ FEED.length=0;const _f=$('#feed');if(_f)_f.innerHTML='';const _t=$('#ticker');if(_t)_t.textContent='';
+ for(const k of Object.keys(AV))delete AV[k];
+}
 let CO=null,CODIRTY=null;var OWNER='Mohamed';async function renderCompany(){try{CO=await api('/api/company')}catch(e){return toast(e.message,'err')}
  OWNER=CO.owner||'Mohamed';const keep=CODIRTY||{name:CO.name,type:CO.type,owner:OWNER};
  const sub=$('#sub');if(sub)sub.textContent=CO.name||SUB0;
@@ -688,8 +699,7 @@ function renderAcct(){const el=document.querySelector('#acct');if(!el)return;
   try{await post('/api/signout',{})}catch(_){}
   ACCT={user:null,csrf:'',workspace:null,workspaces:[]};dropStream();closeModal();renderAcct();toast('Signed out');
   /* the office on screen is the account that just left: clear it now rather than at the next poll */
-  D.employees=[];D.tasks=[];D.goals=[];D.approvals=[];D.schedules=[];for(const k of Object.keys(AV))delete AV[k];
-  FEED.length=0;if($('#feed'))$('#feed').innerHTML='';if($('#ticker'))$('#ticker').textContent='';if($('#sub'))$('#sub').textContent=SUB0;
+  resetAccountCaches();if($('#sub'))$('#sub').textContent=SUB0;
   renderAll();doRefresh()};
 }
 function authSheet(){const m=$('#modal');
@@ -722,11 +732,13 @@ function switchSheet(others){const m=$('#modal');
   +others.map(w=>'<button class="sm" data-ws="'+esc(w.tenant_id)+'">'+esc(w.name||w.tenant_id)+' <span class="mut">('+esc(w.role)+')</span></button>').join('')
   +'</div>';
  m.classList.add('on'); $('#mclose').onclick=closeModal;
- $('#sheet').querySelectorAll('[data-ws]').forEach(b=>b.onclick=()=>{ACCT.workspace=b.dataset.ws;closeModal();renderAcct();doRefresh();toast('Switched to '+b.dataset.ws)});
+ $('#sheet').querySelectorAll('[data-ws]').forEach(b=>b.onclick=async()=>{ACCT.workspace=b.dataset.ws;resetAccountCaches();closeModal();renderAcct();try{await renderCompany()}catch(_){}doRefresh();toast('Switched to '+(b.innerText||b.dataset.ws))});
 }
 async function loadMe(){try{const m=await api('/api/me');
   ACCT.off=false;ACCT.user=m.user;ACCT.csrf=m.csrf;ACCT.workspace=m.workspace;ACCT.workspaces=m.workspaces||[]}
  catch(e){ACCT.user=null;ACCT.off=/accounts are off/.test(e.message)}
+ /* whoever we are now, nothing cached from the last account may be drawn for this one */
+ resetAccountCaches();try{await renderCompany()}catch(_){}
  renderAcct();try{ensureStream()}catch(_){}}
 async function takeInvite(){const t=new URLSearchParams(location.search).get('invite');if(!t)return;
  try{const info=await api('/api/invites/'+encodeURIComponent(t)); const m=$('#modal');
