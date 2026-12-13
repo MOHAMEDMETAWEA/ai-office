@@ -96,7 +96,13 @@ class AccountSwitch(unittest.TestCase):
 
     def sign_in(self, email, password):
         pg = self.pg
-        pg.click("#asout") if pg.locator("#asout").count() else pg.click("#asin")
+        # Signing out closes the sheet; it does not open the sign-in form. The sheet's markup stays in the DOM after
+        # closeModal, so waiting on #aem right after #asout finds a hidden input and times out after 30s - that is
+        # what run 170 reported (64 x resolved to hidden). Leave first, then open the form on purpose.
+        if pg.locator("#asout").count():
+            pg.click("#asout")
+            pg.wait_for_selector("#asin", timeout=30000)
+        pg.click("#asin")
         pg.wait_for_selector("#aem", state="visible", timeout=30000)
         pg.fill("#aem", email); pg.fill("#apw", password)
         pg.click("#adoin")
