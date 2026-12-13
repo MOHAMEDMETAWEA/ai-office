@@ -64,21 +64,47 @@ class Delete(Base):
 class RacesWithARunningGoal(Base):
     """Reset or delete while a goal is mid-run must leave nothing behind, not even an orphan row."""
 
+    def _wait_until(self, predicate, timeout=20.0, step=0.02):
+        """A barrier, not a sleep. The old version slept 0.25s and hoped the reset landed mid-run; whether it did
+        depended on the machine, so the test passed or failed on a millisecond window and taught nothing either way."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if predicate(): return True
+            time.sleep(step)
+        return False
+
+    def _counts(self):
+        return (len(db.q("SELECT * FROM runs")), len(db.q("SELECT * FROM tasks")), len(db.q("SELECT * FROM evals")))
+
     def test_reset_during_a_running_goal_leaves_no_orphans(self):
         config.MOCK_DELAY = 0.05                       # slow enough that the run is still going when we reset
         try:
             s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); self.assertEqual(s, 202)
-            time.sleep(0.25)                           # planning under way, tasks being created
+            # Wait for the worker to have actually written something, so the reset lands while it is writing.
+            self.assertTrue(self._wait_until(lambda: self._counts() != (0, 0, 0)),
+                            "the worker never wrote a row, so the test never reached the state it is about")
             self.assertEqual(self.call("POST", "/api/reset")[0], 200)
-            time.sleep(2.0)                            # give the in-flight run every chance to write again
+            # Then wait for the worker to stop writing, rather than for a fixed number of seconds: a row written
+            # after the reset is exactly what this test is for, and a fixed sleep can finish before it arrives.
+            settled = self._wait_until(lambda: self._counts() == (0, 0, 0) and self._stable(), timeout=20.0, step=0.05)
+            self.assertTrue(settled, "the worker never settled, so the assertion below cannot say anything")
             st = self.call("GET", "/api/state")[1]
-            self.assertEqual(st["goals"], [])
-            self.assertEqual(st["tasks"], [])
-            self.assertEqual(db.q("SELECT * FROM tasks"), [])
-            self.assertEqual(db.q("SELECT * FROM runs"), [])
-            self.assertEqual(db.q("SELECT * FROM evals"), [])
+            self.assertEqual(st["goals"], [], "a goal survived the reset")
+            self.assertEqual(st["tasks"], [], "a task survived the reset")
+            self.assertEqual(self._counts(), (0, 0, 0),
+                             f"rows were written after the reset: runs/tasks/evals = {self._counts()}; "
+                             f"runs={db.q('SELECT id, goal_id, status FROM runs')}")
+            self.assertTrue(settled)
         finally:
             config.MOCK_DELAY = 0
+
+    def _stable(self):
+        """True when the row counts have not changed for half a second, i.e. the in-flight worker has stopped."""
+        last = self._counts(); end = time.time() + 1.0
+        while time.time() < end:
+            time.sleep(0.05); now = self._counts()
+            if now != last: return False
+        return True
 
     def test_delete_during_a_running_goal_leaves_no_orphans(self):
         config.MOCK_DELAY = 0.05
