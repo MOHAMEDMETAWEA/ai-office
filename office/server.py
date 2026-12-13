@@ -3,7 +3,7 @@ import collections, contextlib, hmac, io, json, os, queue, re, threading, time, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import agents, approvals, catalog, company, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills, tenancy, version
+from . import agents, approvals, catalog, company, config, db, evals, events, intent, meetings, orchestrator, scheduler, seed, skills, tenancy, version
 from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -532,6 +532,16 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/goals":
             text = need(b, "text", 2000)
             gid = db.create_goal(text)
+            # The rules decide the obvious cases for free, so a refusal or a clarifying question is answered here
+            # and now, in the response the person who typed the goal is waiting on. Sending it into the queue and
+            # letting the row turn red a minute later is how a product refuses someone without telling them.
+            verdict = intent.rule_verdict(text)
+            if verdict["kind"] in ("refuse", "clarify"):
+                status = {"refuse": "refused", "clarify": "needs_clarification"}[verdict["kind"]]
+                db.update_goal(gid, status, verdict["message"])
+                gm = db.employee_by_role("General Manager")
+                events.emit("report", goal_id=gid, text=verdict["message"], **({"agent_id": gm["id"]} if gm else {}))
+                return self._send(200, {"goal_id": gid, "status": status, "message": verdict["message"]})
             spawn(orchestrator.run_goal, text, get_llm(), gid, key=gid); return self._send(202, {"goal_id": gid})
         if p == "/api/skills":
             name, desc, body = need(b, "name", 41), need(b, "description", 200), need(b, "body", 20000)
