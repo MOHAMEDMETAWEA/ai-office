@@ -51,6 +51,10 @@ class AccountSwitch(unittest.TestCase):
     def setUpClass(cls):
         _SAVED["accounts"] = config.ACCOUNTS
         _SAVED["accounts_db"] = config.ACCOUNTS_DB
+        if config.ACCOUNTS:
+            raise AssertionError("config.ACCOUNTS was already on before this class started: an earlier test module "
+                                 "leaked it. Fix the leaker, not this line: a leaked flag turns every later API test "
+                                 "into a 401 and hides the real failure.")
         cls.addClassCleanup(_restore_globals)          # first in, last out: runs even if the rest of setUp fails
         fresh()
         config.ACCOUNTS = True
