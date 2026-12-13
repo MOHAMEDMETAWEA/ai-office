@@ -47,6 +47,10 @@ class AccountSwitch(unittest.TestCase):
         cls.errors = []
         cls.pg.on("pageerror", lambda e: cls.errors.append(str(e)))
         cls.pg.goto(cls.url)
+        # Wait for the page to boot before clicking anything: an early click on #asin lands before the handler is
+        # bound, the sign-in sheet never opens, and the next wait fails on a hidden input with a 30s timeout.
+        cls.pg.wait_for_function("window.__office && window.__office.live", timeout=30000)
+        cls.pg.wait_for_selector("#asin", timeout=30000)
 
     @classmethod
     def tearDownClass(cls):
@@ -60,6 +64,7 @@ class AccountSwitch(unittest.TestCase):
         if pg.locator("#asout").count():            # an account is already signed in: leave it first
             pg.click("#asout"); pg.wait_for_selector("#asin", timeout=30000)
         pg.click("#asin")
+        pg.wait_for_selector("#aem", state="visible", timeout=30000)
         pg.fill("#aem", email); pg.fill("#apw", password)
         pg.fill("#anm", name); pg.fill("#aco", company)
         pg.click("#aup")
@@ -70,7 +75,7 @@ class AccountSwitch(unittest.TestCase):
     def sign_in(self, email, password):
         pg = self.pg
         pg.click("#asout") if pg.locator("#asout").count() else pg.click("#asin")
-        pg.wait_for_selector("#aem", timeout=30000)
+        pg.wait_for_selector("#aem", state="visible", timeout=30000)
         pg.fill("#aem", email); pg.fill("#apw", password)
         pg.click("#adoin")
         pg.wait_for_selector("#acct:has-text('Sign out')", timeout=30000)
