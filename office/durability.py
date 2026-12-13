@@ -18,7 +18,7 @@ or a write that never landed).
 import argparse, json, secrets, subprocess, sys, time, urllib.error, urllib.request
 
 SURVIVED, LOST, UNRUNNABLE = 0, 7, 2
-FINISHED = ("done", "needs_attention", "failed")
+FINISHED = ("done", "needs_attention", "failed", "refused", "needs_clarification", "answered")
 
 
 def _call(base, path, method="GET", body=None, cookie=None, csrf=None, timeout=120):
