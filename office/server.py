@@ -3,7 +3,7 @@ import collections, contextlib, hmac, io, json, os, queue, re, threading, time, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import agents, approvals, catalog, company, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills, tenancy
+from . import agents, approvals, catalog, company, config, db, evals, events, meetings, orchestrator, scheduler, seed, skills, tenancy, version
 from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -356,9 +356,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise Err(403, "missing or wrong CSRF token")
         if method == "GET":
             if p == "/api/health":
-                if DB_DOWN: return self._send(503, {"ok": False, "database": DB_DOWN,
+                if DB_DOWN: return self._send(503, {"ok": False, "version": version.__version__, "database": DB_DOWN,
                                                     "note": "the database is unreachable; the service is up and will answer as soon as it is fixed"})
-                return self._send(200, {"ok": True, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
+                return self._send(200, {"ok": True, "version": version.__version__, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics": return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS)})
             if p == "/api/events":
