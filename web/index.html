@@ -312,8 +312,10 @@ function renderSetup(){
    <div class="row">${(co.types||[]).map(t=>`<button class="sm ${SU.type===t.key?'on':''}" data-su-type="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>
    <div class="row"><button class="p" id="su-go" ${SU.type&&!SU.busy?'':'disabled'}>${SU.busy||'Set up my office'}</button></div>
    <div class="mut" id="su-msg" style="margin-top:8px">${SU.err?esc(SU.err):SU.type?'Ready when you are.':(SU.busy||'Pick a business type to continue.')}</div></div>`;
-  if(_typed){const _n=document.getElementById('su-name'),_o=document.getElementById('su-owner');
-   if(_n)_n.value=_typed.name;if(_o)_o.value=_typed.owner}
+  /* Only a value the person actually typed outranks the seed. An empty field is not a typed value: carrying it
+   back over the seeded company name is how the card came up blank right after a sign-in. */
+ if(_typed){const _n=document.getElementById('su-name'),_o=document.getElementById('su-owner');
+   if(_n&&_typed.name)_n.value=_typed.name;if(_o&&_typed.owner)_o.value=_typed.owner}
   return}
  if(hires.length){
   box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Approve your team <span class="mut" style="text-transform:none;letter-spacing:0">(${hires.length} waiting)</span></h2>
