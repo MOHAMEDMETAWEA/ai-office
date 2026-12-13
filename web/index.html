@@ -288,12 +288,16 @@ function renderSetup(){
  const on=!!D.accounts&&!firstDone&&!box.dataset.skip;        // one thing to do on the first screen, and only one
  if(section)section.classList.toggle('firstrun',on);
  if(!D.accounts||firstDone){box.innerHTML='';return}          // the open demo has nothing to set up; a finished goal means setup is over
+ // The header and the footer show the workspace name the signup created. The card read the company settings
+ // instead, which start empty, so a new customer was asked for a name they had already given and their first
+ // click failed on it. Seed the card from the same place the header reads, so the two cannot disagree.
+ const wsName=((ACCT.workspaces||[]).find(w=>w.tenant_id===ACCT.workspace)||{}).name||'';
  const co=CO||{},hires=pendingHires();
  const running=(D.goals||[]).find(g=>g.status!=='done');
  if(!co.type){
   box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Set up your office <span class="mut" style="text-transform:none;letter-spacing:0">(one minute)</span></h2>
    <div class="mut">Your office comes with ${(D.employees||[]).length} teammates already. Name it, say what the business does, and add the roles that business usually needs.</div>
-   <div class="row"><input id="su-name" placeholder="Company name" maxlength="60" value="${esc(co.name||'')}" aria-label="Company name" style="max-width:220px"><input id="su-owner" placeholder="Your name" maxlength="40" value="${esc(co.owner||'')}" aria-label="Owner name" style="max-width:140px"></div>
+   <div class="row"><input id="su-name" placeholder="Company name" maxlength="60" value="${esc(co.name||wsName)}" aria-label="Company name" style="max-width:220px"><input id="su-owner" placeholder="Your name" maxlength="40" value="${esc(co.owner||'')}" aria-label="Owner name" style="max-width:140px"></div>
    <div class="row">${(co.types||[]).map(t=>`<button class="sm ${SU.type===t.key?'on':''}" data-su-type="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>
    <div class="row"><button class="p" id="su-go" ${SU.type&&!SU.busy?'':'disabled'}>${SU.busy||'Set up my office'}</button></div>
    <div class="mut" id="su-msg" style="margin-top:8px">${SU.err?esc(SU.err):SU.type?'Ready when you are.':(SU.busy||'Pick a business type to continue.')}</div></div>`;
@@ -339,7 +343,9 @@ document.addEventListener('click',async e=>{
    else if(r&&r.status==='needs_clarification')toast(r.message||'The office needs one more detail.');
    else toast('Sent to the General Manager');
   }catch(err){toast(err.message)}
-  refresh();return}
+  // refresh() debounces 150ms and then fetches, so the card sat there for a second after the toast, which reads
+  // as the product not having noticed. Read the state back in the same turn as the answer.
+  await doRefresh();return}
 });
 let CAT=[];async function renderTeam(){try{CAT=await api('/api/catalog')}catch(e){return toast(e.message,'err')}
  $('#catalog').innerHTML=CAT.map(c=>`<div class="item"><div><b>${esc(c.name)}</b> · ${esc(c.role)} ${c.hired?`<span class="chip done">hired</span>`:c.pending?chip("pending"):""}</div><div class="mut">${esc(c.job_description)}</div><div class="mut">Skills: ${c.skills.map(esc).join(', ')}</div><div class="row" style="margin-top:6px"><button class="p" data-hire="${esc(c.key)}" ${c.hired||c.pending?'disabled':''}>${c.hired?'On the team':c.pending?'Waiting for approval':'Request hire'}</button></div></div>`).join('')}
@@ -386,7 +392,7 @@ $('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run
   if(r&&r.status==='refused')toast(r.message||'The office will not help with that.','err');
   else if(r&&r.status==='needs_clarification')toast(r.message||'The office needs one more detail.');
   else $('#goal').value='';
-  try{gcount()}catch(_){}refresh()}catch(e){toast(e.message,'err')}
+  try{gcount()}catch(_){}await doRefresh()}catch(e){toast(e.message,'err')}
  $('#run').disabled=false};
 $('#goal').onkeydown=e=>{if(e.key==='Enter')$('#run').click()};
  const gcount=()=>{const g=$('#goal'),c=$('#gcount');if(!g||!c)return;const n=g.value.length;c.textContent=n+'/2000'+(n>=2000?' — the limit: anything past this is not sent':'');c.style.color=n>=1900?'var(--err)':'var(--mut)'};
