@@ -271,7 +271,8 @@ class Handler(BaseHTTPRequestHandler):
             # Only on TLS responses: the header means nothing over plain HTTP, and sending it locally would pin
             # a developer's browser to https://localhost for a year.
             self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        self.end_headers(); self.wfile.write(data)
+        self.end_headers()
+        if not getattr(self, "_head_only", False): self.wfile.write(data)
 
     def _token(self):
         """The access token, from a header or the cookie set by GET /?token=...  Never from the URL."""
@@ -637,6 +638,18 @@ class Handler(BaseHTTPRequestHandler):
             note_refusal(500, getattr(self, "path", "?"), self.client_address[0], f"{type(e).__name__}: {e}")
             try: self._send(500, {"error": "something went wrong on our side. It has been logged."})
             except Exception: pass
+
+    def do_HEAD(self):
+        # Same headers as GET, no body: uptime monitors and proxies ask with HEAD, and a 501 there reads as
+        # "the service is down" when it is not.
+        self._head_only = True
+        self._handle("GET")
+
+    def _unsupported(self):
+        self._send(405, {"error": "method not allowed on this API"}, headers={"Allow": "GET, POST, DELETE, HEAD, OPTIONS"})
+    def do_PUT(self): self._unsupported()
+    def do_PATCH(self): self._unsupported()
+    def do_TRACE(self): self._unsupported()
 
     def do_GET(self): self._handle("GET")
     def do_POST(self): self._handle("POST")
