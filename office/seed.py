@@ -43,7 +43,7 @@ def migrate_roster_skills():
         if not e or "load_skill" not in (e.get("tools") or []): continue
         cur = list(e.get("skills") or []); add = [n for n in sk if n in have and n not in cur]
         if add: db.x("UPDATE employees SET skills=? WHERE id=?", (json.dumps(cur + add), e["id"]))
-    db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('skills_migration',?)", (str(SKILLS_MIGRATION),))
+    db.meta_put("skills_migration", str(SKILLS_MIGRATION))
 
 OWNER_NAME_MIGRATION = 1
 
@@ -52,7 +52,7 @@ def migrate_owner_name():
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
     if db.q1("SELECT v FROM meta WHERE k='owner_name_migration'"): return
     db.x("UPDATE employees SET name='Mohamed' WHERE lower(role)='general manager' AND lower(name)='ramy'")
-    db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('owner_name_migration',?)", (str(OWNER_NAME_MIGRATION),))
+    db.meta_put("owner_name_migration", str(OWNER_NAME_MIGRATION))
 
 def seed():
     db.init(); db.migrate_audit_columns(); skills.install_defaults(); providers.seed_demo()
@@ -61,7 +61,7 @@ def seed():
     db.x("UPDATE goals SET status='needs_attention' WHERE status IN ('planning','in_progress')")
     if db.list_employees(): migrate_roster_skills(); migrate_owner_name(); return
     for name, role, tools, sk, jd in ROSTER: db.create_employee(name, role, jd, tools, sk)
-    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); db.x("INSERT OR REPLACE INTO meta(k,v) VALUES('skills_migration',?)", (str(SKILLS_MIGRATION),))
+    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); db.meta_put("skills_migration", str(SKILLS_MIGRATION))
     r = db.employee_by_role("AI Researcher"); a = db.employee_by_role("Executive Assistant")
     db.add_schedule("Daily AI digest", r["id"], "Research the most important AI developments of the last 24 hours and write a sourced digest.", 86400)
     db.add_schedule("Morning brief", a["id"], "Prepare the CEO's morning brief: today's calendar, emails needing a reply, suggested drafts.", 86400)
