@@ -2,11 +2,12 @@
 Side-effecting actions (hire, JD change, new skill, calendar write, send email) go through approvals."""
 from dataclasses import dataclass
 from typing import Callable
-from . import approvals, config, db, events, providers, skillkit, skills
+from . import approvals, artefacts, config, db, events, providers, skillkit, skills
 
 SERVER_TOOLS = {"web_search": {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}}
 GRANTABLE = {"web_search", "load_skill", "load_skill_file", "run_skill_script", "lint_skill", "remember", "recall",
-             "calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft"}
+             "calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft",
+             "write_file"}
 MAX_RESULT = 8000
 
 @dataclass
@@ -82,6 +83,16 @@ def lint_skill(ctx, a):
     if "skill-publish-readiness" not in (ctx.employee.get("skills") or []): return "Error: you do not have the skill-publish-readiness skill."
     try: return skillkit.lint(a.get("name") or "all")["text"]
     except ValueError as e: return f"Error: {e}"
+
+@register("write_file", "Save the finished deliverable as a file the owner can open. A task is only done when it has one.",
+          {"name": {"type": "string", "description": "file name, e.g. launch-plan.md"},
+           "content": {"type": "string", "description": "the finished deliverable, clean Markdown"}},
+          ["name", "content"])
+def write_file(ctx, a):
+    """The proof, not the claim: this is the tool the evidence gate reads, so it refuses an empty file."""
+    if not ctx.task_id:
+        return "Error: write_file only works while you are doing a task, so the file can be attached to it."
+    return artefacts.write(ctx.task_id, a["name"], a["content"])
 
 @register("remember", "Save a short note to your long-term memory.", {"note": S}, ["note"])
 def remember(ctx, a): db.add_note(ctx.employee["id"], a["note"]); return "Saved."
