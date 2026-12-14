@@ -116,6 +116,38 @@ def budget_spent():
                   "daily_limit": limit})
 
 
+def goals_started_today():
+    """How many goals this workspace has started since UTC midnight, the boundary the model budget also resets at."""
+    midnight = time.time() - time.time() % 86400
+    return int(db.q1("SELECT count(*) AS n FROM goals WHERE created_at >= ?", (midnight,))["n"])
+
+
+def goal_plan():
+    """The plan this workspace is on and the pace it carries. Accounts off means a private install: not metered here."""
+    if not config.ACCOUNTS:
+        return {"plan": "unmetered", "goals_today": 0, "goals_per_day": 0}
+    if not tenancy.active():
+        # The open demo is not a customer's office, so it carries no plan line and no pace of its own.
+        return {"plan": "demo", "goals_today": 0, "goals_per_day": 0}
+    plan = tenancy.Memberships().plan(tenancy.active())
+    return {"plan": plan, "goals_today": goals_started_today(),
+            "goals_per_day": config.GOALS_FREE_DAILY if plan == tenancy.FREE_PLAN else 0}
+
+
+def plan_throttled():
+    """The hosted plan's pace, enforced before anything is created and answered in the request being waited on.
+
+    The count comes from the goals table itself, so the number in the header and the number that refuses work
+    cannot drift apart. A paid workspace, and a private install with accounts off, is not capped here."""
+    st = goal_plan()
+    if st["goals_per_day"] and st["goals_today"] >= st["goals_per_day"]:
+        raise Err(429, f"the hosted plan is {st['goals_per_day']} goal a day: this office has already started "
+                       f"{st['goals_today']} today. Nothing was started. It resets at midnight UTC, "
+                       f"or ask us to switch this office on.",
+                 {"plan": st["plan"], "goals_today": st["goals_today"], "goals_per_day": st["goals_per_day"],
+                  "resets_at": round(time.time() - time.time() % 86400 + 86400)})
+
+
 def spend_throttled(ip, user):
     """Every POST that can spend the model passes here. With accounts on, the open demo is read-only:
     a visitor may look, and only a session may start work. A signed-in caller gets an hourly allowance,
@@ -286,6 +318,7 @@ def state():
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
             "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
             "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ACCOUNTS and tenancy.acting_user()),
+            "plan": goal_plan(),
             "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
                       "waiting": _positions(tenancy.active()),
                       "running": sum(1 for v in _slots.values() if v == "running")},
@@ -664,6 +697,22 @@ class Handler(BaseHTTPRequestHandler):
             print(f"admin recovery code minted for {email} at {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
             return self._send(200, {"email": email, "recovery_code": code,
                                     "note": "single use: the customer sets their own password with it, and it is replaced when they do"})
+        if p == "/api/admin/plan":
+            """Switch one workspace on, by hand. The first customer pays by Instapay and we flip this: there is no
+            payment code behind it, and the response says exactly which workspaces changed and to what."""
+            if not config.ADMIN_TOKEN: raise Err(404, "the operator path is off on this deployment")
+            if not self._admin(): raise Err(403, "the admin token is required")
+            email = str(b.get("email", "")).strip().lower()
+            plan = str(b.get("plan", "")).strip().lower()
+            user = accounts().find(email)
+            if not user: raise Err(404, "no account with that email")
+            held = [t["tenant_id"] for t in tenancy.Memberships().tenants(user["id"])]
+            if not held: raise Err(404, "that account holds no workspace")
+            try:
+                for t in held: tenancy.Memberships().set_plan(t, plan)
+            except ValueError as e: raise Err(400, str(e))
+            print(f"admin set plan {plan} for {email}: workspaces {held}", flush=True)
+            return self._send(200, {"email": email, "plan": plan, "workspaces": held})
         if m := re.fullmatch(r"/api/workspaces/([\w-]+)/invites", p):
             if not config.ACCOUNTS: raise Err(404, "accounts are off")
             role = tenancy.Memberships().role(tenancy.acting_user(), m[1])
@@ -716,6 +765,7 @@ class Handler(BaseHTTPRequestHandler):
         if not free_post(p):
             spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
+            plan_throttled()      # the plan's pace, before a goal row exists
             text = need(b, "text", 2000)
             gid = db.create_goal(text)
             # The rules decide the obvious cases for free, so a refusal or a clarifying question is answered here
@@ -750,7 +800,14 @@ class Handler(BaseHTTPRequestHandler):
             eid = need(b, "employee_id", 60)
             if not db.get_employee(eid): raise Err(404, "employee not found")
             res = agents.chat(eid, need(b, "text"), get_llm())
-            if res.goal_id and any(t["status"] == "backlog" for t in db.list_tasks(res.goal_id)): spawn(orchestrator.execute_goal, res.goal_id, get_llm())
+            if res.goal_id and any(t["status"] == "backlog" for t in db.list_tasks(res.goal_id)):
+                # A chat reply is free to read; starting the work it proposes is what the plan limits.
+                st = goal_plan()
+                if st["goals_per_day"] and st["goals_today"] > st["goals_per_day"]:
+                    db.update_goal(res.goal_id, "refused",
+                                   f"the hosted plan is {st['goals_per_day']} goal a day and this office has already "
+                                   f"started {st['goals_today'] - 1} today, so this was not started.")
+                else: spawn(orchestrator.execute_goal, res.goal_id, get_llm())
             return self._send(200, {"reply": res.text, "status": res.status, "goal_id": res.goal_id})
         if p == "/api/meetings":
             parts = b.get("participants")
