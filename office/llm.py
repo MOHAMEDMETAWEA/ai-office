@@ -207,6 +207,10 @@ class MockLLM:
         role = system.split("Role: ", 1)[1].split("\n", 1)[0] if "Role: " in system else ""
         calls = self._calls(role, prompt)
         if done < len(calls): return tool_resp([calls[done]])
+        if not calls and done == 0 and "Task:" in prompt:
+            # A real employee proves the work with a file. The stand-in does the same, so the evidence gate is
+            # exercised by every test instead of being stepped around by the mock.
+            return tool_resp([("write_file", {"name": "deliverable.md", "content": self._text(role, prompt, done)})])
         return text_resp(self._text(role, prompt, done))
 
     def _calls(self, role, p):
