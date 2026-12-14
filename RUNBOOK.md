@@ -80,3 +80,8 @@ Operational facts about this service, each one learned by doing it.
 - **Costs are USD estimates from assumed token prices**, shown on the Stats and task screens. That is an internal
   number, not a claim about anyone's money, because nothing is priced to a customer yet. It becomes a real claim
   the moment the hosted plan is sold, and then it must read in the customer's currency.
+
+- **Binary files cannot be added to this repo through the web upload page.** On 14 Dec 2026 an upload of a 332 KB
+  PNG and then a 100 KB JPEG each staged fine and then failed the commit with HTTP 400, four attempts across two
+  browser sessions, while text edits through the same editor committed normally. Until that changes, a screenshot
+  or other binary goes in with a git client using the owner's own credentials, not through the browser.
