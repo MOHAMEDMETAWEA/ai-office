@@ -595,6 +595,36 @@ class Handler(BaseHTTPRequestHandler):
             token = accounts().new_session(user["id"])
             return self._send(201 if p == "/api/signup" else 200, {"user": user, "recovery_code": code},
                               headers={"Set-Cookie": self._session_cookies(token)})
+        if p == "/api/recover":
+            """Back in with a recovery code. There is no email sender yet, so the code is the only way back for
+            someone who forgot their password, and it is single use: it sets the new password and is replaced."""
+            if not config.ACCOUNTS: raise Err(404, "accounts are off")
+            email, code, new = str(b.get("email", "")), str(b.get("code", "")), str(b.get("new", ""))
+            ip = self.client_address[0]
+            wait = auth_wait(ip, email)
+            if wait < 0: raise Err(429, "too many attempts: wait five minutes")
+            if wait: time.sleep(wait)
+            try:
+                fresh = accounts().use_recovery_code(email, code, new)
+                user = accounts().authenticate(email, new)
+            except ValueError as e:
+                auth_failed(ip, email); raise Err(400, str(e))
+            if not user: raise Err(401, "that account could not be signed in: ask for a new recovery code")
+            auth_cleared(ip, email)
+            token = accounts().new_session(user["id"])
+            return self._send(200, {"user": user, "recovery_code": fresh}, headers={"Set-Cookie": self._session_cookies(token)})
+        if p == "/api/admin/recovery":
+            """The operator path, for hand-sold customers: mint a fresh one-time code and read it to the person.
+            It needs the deployment's admin token, and it never sets a password on anyone's behalf."""
+            if not config.ADMIN_TOKEN: raise Err(404, "the operator path is off on this deployment")
+            if not self._admin(): raise Err(403, "the admin token is required")
+            email = str(b.get("email", "")).strip().lower()
+            try:
+                code = accounts().admin_new_recovery(email)
+            except ValueError as e: raise Err(404, str(e))
+            print(f"admin recovery code minted for {email} at {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
+            return self._send(200, {"email": email, "recovery_code": code,
+                                    "note": "single use: the customer sets their own password with it, and it is replaced when they do"})
         if m := re.fullmatch(r"/api/workspaces/([\w-]+)/invites", p):
             if not config.ACCOUNTS: raise Err(404, "accounts are off")
             role = tenancy.Memberships().role(tenancy.acting_user(), m[1])
@@ -644,18 +674,15 @@ class Handler(BaseHTTPRequestHandler):
             events.emit("reset", at=time.time(), employees=people, data=data)
             return self._send(200, {"ok": True, "cleared": {"employees": people, "data": data}})
 
+        if not free_post(p):
+            spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
-            # A refusal or a clarifying question costs no model call, so the budget must not answer first: a
-            # customer with an empty wallet used to get a spend error where the answer was a medical boundary.
-            # The rules run before the throttle, and only work that can actually spend the model is throttled.
             text = need(b, "text", 2000)
-            verdict = intent.rule_verdict(text)
-            if verdict["kind"] not in ("refuse", "clarify"):
-                spend_throttled(self.client_address[0], tenancy.acting_user())
             gid = db.create_goal(text)
             # The rules decide the obvious cases for free, so a refusal or a clarifying question is answered here
             # and now, in the response the person who typed the goal is waiting on. Sending it into the queue and
             # letting the row turn red a minute later is how a product refuses someone without telling them.
+            verdict = intent.rule_verdict(text)
             if verdict["kind"] in ("refuse", "clarify"):
                 status = {"refuse": "refused", "clarify": "needs_clarification"}[verdict["kind"]]
                 db.update_goal(gid, status, verdict["message"])
@@ -663,8 +690,6 @@ class Handler(BaseHTTPRequestHandler):
                 events.emit("report", goal_id=gid, text=verdict["message"], **({"agent_id": gm["id"]} if gm else {}))
                 return self._send(200, {"goal_id": gid, "status": status, "message": verdict["message"]})
             spawn(orchestrator.run_goal, text, get_llm(), gid, key=gid); return self._send(202, {"goal_id": gid})
-        if not free_post(p):
-            spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/skills":
             name, desc, body = need(b, "name", 41), need(b, "description", 200), need(b, "body", 20000)
             try: skills.write_skill(name, desc, body)
