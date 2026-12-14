@@ -1,6 +1,6 @@
 """Cheap deterministic quality checks per task + cost metrics. (An LLM-judge can be added behind the same interface.)"""
 import re, time
-from . import config, db
+from . import config, db, llm
 
 URL = re.compile(r"https?://\S+")
 PLACEHOLDER = re.compile(r"lorem ipsum|\[insert|\[your |\bTODO\b|\bTBD\b|<placeholder>", re.I)
@@ -51,4 +51,7 @@ def metrics():
     ev = db.eval_summary()
     calls = calls_today()
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
-            "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(), "note": "cost uses USD_PER_MTOK_* env assumptions"}
+            "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),
+            # The provider's own remaining count for the key, or None when it has not told us. The header prefers it,
+            # because it is the number that actually decides whether the next call works.
+            "provider_calls_left": llm.PROVIDER_CALLS_LEFT, "note": "cost uses USD_PER_MTOK_* env assumptions"}
