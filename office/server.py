@@ -285,7 +285,7 @@ def state():
         tasks.append(t)
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
             "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
-            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN) or bool(config.ACCOUNTS and tenancy.acting_user()),
+            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ACCOUNTS and tenancy.acting_user()),
             "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
                       "waiting": _positions(tenancy.active()),
                       "running": sum(1 for v in _slots.values() if v == "running")},
