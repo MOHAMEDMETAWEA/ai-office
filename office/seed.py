@@ -53,7 +53,12 @@ def migrate_owner_name():
     """Rename the original seeded General Manager "Ramy" once, for offices created before that rename.
 
     History, not policy: the seeded name has changed again since (see ROSTER), and this is left exactly as it ran.
-    Rewriting an applied migration would make two databases disagree about what happened."""
+    Rewriting an applied migration would make two databases disagree about what happened.
+
+    What it can still touch: only an office created before the 13 Dec 2026 rename whose General Manager is still
+    named "Ramy" and which has not run it yet; every office that has run it carries the meta flag and is skipped.
+    Safe to delete once no such office exists. The check is one query: an employee with role 'general manager' and
+    lower(name)='ramy'. Today the only offices that could match are the owner's own pre-rename test offices."""
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
     if db.q1("SELECT v FROM meta WHERE k='owner_name_migration'"): return
     db.x("UPDATE employees SET name='Mohamed' WHERE lower(role)='general manager' AND lower(name)='ramy'")
