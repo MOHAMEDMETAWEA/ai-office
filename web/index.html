@@ -732,7 +732,7 @@ function deleteAccountSheet(){
   +'<div class="doc"><p>'+(ar?'هيتحذف نهائي: حسابك، وكل جلسات الدخول بتاعتك، وكل مساحات الشغل اللي تملكها، وكل اللي جواها — الأهداف والمهام والتقارير.':'This deletes your account, every signed-in session of it, every workspace you own, and everything inside them - goals, tasks and reports.')+'</p>'
   +'<p><b>'+(ar?'مفيش رجوع بعد كده، ومفيش استرجاع.':'This cannot be undone, and nothing can be recovered.')+'</b></p>'
   +'<p>'+(ar?'اكتب إيميلك عشان تأكد:':'Type your email address to confirm:')+' <b>'+esc(email)+'</b></p></div>'
-  +'<input id="da-confirm" type="email" placeholder="'+esc(email)+'" autocomplete="off">'
+  +'<input id="da-confirm" type="email" dir="ltr" style="text-align:left" placeholder="'+esc(email)+'" autocomplete="off">'
   +'<div class="row" style="margin-top:12px"><button class="d" id="da-yes">'+(ar?'اقفل حسابي':'Close my account')+'</button><button class="sm" id="da-no">'+(ar?'إلغاء':'Cancel')+'</button></div>';
  $('#modal').classList.add('on');$('#mclose').onclick=closeModal;$('#da-no').onclick=closeModal;
  $('#da-yes').onclick=async()=>{
