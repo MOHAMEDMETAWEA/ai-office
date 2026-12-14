@@ -632,7 +632,7 @@ $('#palr').onclick=e=>{const b=e.target.closest('[data-pi]');if(b)palGo(+b.datas
 $('#pal').onclick=e=>{if(e.target.id==='pal')palClose()};
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();palOpen()}});
 /* ---------- Arabic (UI labels only; AI output stays in the language you ask for) ---------- */
-const AR={'Your team of AI employees':'فريقك من موظفي الذكاء الاصطناعي','Demo: scripted mock AI':'تجريبي: ذكاء اصطناعي مُحاكى','Mock AI':'ذكاء مُحاكى','online':'متصل','Floor plan':'مخطط المكتب','Goal':'الهدف','Tasks':'المهام','Chat':'محادثة','Meeting':'اجتماع','Skills':'المهارات','Approvals':'الموافقات','Stats':'الإحصائيات','Timeline':'الجدول الزمني','Team':'الفريق','working':'يعمل','idle':'متاح',
+const AR={'Your data':'بياناتك','- what we keep, and how to have it deleted':'- بنحفظ إيه، وإزاي تحذفه','Your team of AI employees':'فريقك من موظفي الذكاء الاصطناعي','Demo: scripted mock AI':'تجريبي: ذكاء اصطناعي مُحاكى','Mock AI':'ذكاء مُحاكى','online':'متصل','Floor plan':'مخطط المكتب','Goal':'الهدف','Tasks':'المهام','Chat':'محادثة','Meeting':'اجتماع','Skills':'المهارات','Approvals':'الموافقات','Stats':'الإحصائيات','Timeline':'الجدول الزمني','Team':'الفريق','working':'يعمل','idle':'متاح',
 'Give the General Manager a goal':'اعطِ المدير العام هدفًا','Run goal':'نفّذ الهدف','Goals':'الأهداف','Live activity':'النشاط المباشر','Task board':'لوحة المهام','(click a card to open the deliverable)':'(اضغط على البطاقة لفتح النتيجة)','Search':'بحث','No tasks yet. Run a goal and the team will fill this board.':'لا توجد مهام بعد. نفّذ هدفًا وسيملأ الفريق هذه اللوحة.',
 'Welcome. How this works':'أهلًا بك. كيف يعمل المكتب','Type a goal (or tap an example above) and press Run goal.':'اكتب هدفًا (أو اختر مثالًا من الأعلى) واضغط نفّذ الهدف.','The General Manager splits it into tasks for the right employees.':'يقسّم المدير العام الهدف إلى مهام للموظفين المناسبين.','Open any card on the Tasks tab to read, revise or download the work.':'افتح أي بطاقة في تبويب المهام لقراءة العمل أو تعديله أو تنزيله.','Anything with side effects, like hiring, waits for your approval.':'أي إجراء له أثر، مثل التوظيف، ينتظر موافقتك.',
 'Launch a campaign for a new coffee brand':'أطلق حملة لعلامة قهوة جديدة','Hire a social media manager':'وظّف مدير سوشيال ميديا','Prepare my morning brief':'جهّز ملخص الصباح','Plan a month of social posts for a fitness app':'خطّط لشهر من منشورات تطبيق لياقة','Write a competitor analysis for a note-taking app':'اكتب تحليل منافسين لتطبيق ملاحظات','Plan Q1 OKRs for a small online shop':'خطّط أهداف الربع الأول لمتجر إلكتروني صغير',
@@ -681,10 +681,30 @@ function dropStream(){if(STREAM){try{STREAM.close()}catch(_){}STREAM=null}live=f
  const f=document.createElement('div');f.id='vfoot';
  f.style.cssText='font-size:12px;color:var(--mut);padding:14px 2px 26px;border-top:1px solid var(--bd);margin-top:16px';
  f.innerHTML='<a href="/verified" style="color:var(--ac);text-decoration:none">What is verified</a> <span style="opacity:.8">- what this does, and what it does not do yet</span>'
+  +'<div style="margin-top:6px"><a href="#" id="dlaw" style="color:var(--ac);text-decoration:none">Your data</a> <span style="opacity:.8">- what we keep, and how to have it deleted</span></div>'
   +'<div id="acct" style="margin-top:8px"></div>';
  const st=document.createElement('style');
  st.textContent='@media(max-width:700px){#vfoot{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}}';
- document.head.appendChild(st); side.appendChild(f)})();
+ document.head.appendChild(st); side.appendChild(f);
+ $('#dlaw').onclick=e=>{e.preventDefault();openData()}})();
+
+/* ---------- your data: the approved words live in docs/DATA-USE.md, and this panel must match it ---------- */
+function openData(){
+ const ar = LANG==='ar';
+ const rows = ar ? [
+  ['بنحفظ إيه:', 'حسابك (الاسم والإيميل)، ومكتبك، والشغل اللي جواه — الأهداف اللي بتكتبها، والمهام اللي الفريق بينفذها، والتقارير اللي بتتكتب، والملفات اللي بترفعها.'],
+  ['ليه:', 'عشان المكتب يشتغل ويعرضلك شغله.'],
+  ['تحسين المنتج:', 'ممكن نستخدم أهدافك والشغل اللي طلع منها، من غير الأسماء والإيميلات، عشان نحسّن المنتج. مش بنبيعها ومش بننشرها.'],
+  ['الحذف:', 'اطلب مننا، وهنحذف حسابك وكل اللي فيه بإيدينا، عادةً في خلال يومين شغل.']
+ ] : [
+  ['What we keep:', 'your account (your name and email), your office, and the work inside it - the goals you write, the tasks your team runs, the reports it writes, and the files you upload.'],
+  ['Why:', 'to run your office and show you its work.'],
+  ['Making the product better:', 'we may use your goals and the work they produced, with names and emails removed, to improve the product. We do not sell it and we do not publish it.'],
+  ['Deleting it:', 'ask us and we delete your account and everything in it, by hand, usually within two working days.']
+ ];
+ $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'بياناتك':'Your data')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
+  +'<div class="doc">'+rows.map(r=>'<p><b>'+esc(r[0])+'</b> '+esc(r[1])+'</p>').join('')+'</div>';
+ $('#modal').classList.add('on');$('#mclose').onclick=closeModal}
 
 /* ---------- accounts: sign in, recovery code, workspace switcher, invite ---------- */
 function renderAcct(){const el=document.querySelector('#acct');if(!el)return;
@@ -714,8 +734,9 @@ function authSheet(){const m=$('#modal');
   +'<label class="fl" for="anm">Your name</label><input id="anm" type="text" placeholder="your name (new accounts only)" autocomplete="name">'
   +'<label class="fl" for="aco">Company name</label><input id="aco" type="text" placeholder="company name (new accounts only)"></div>'
   +'<div class="row" style="margin-top:10px"><button class="p" id="adoin">Sign in</button><button class="sm" id="aup">Create account</button><button class="sm" id="arec">I have a recovery code</button></div>'
-  +'<div id="amsg" class="mut" style="margin-top:10px;font-size:12.5px">There is no email sender yet: a new account gets a one-time recovery code to write down.</div>';
- m.classList.add('on'); $('#mclose').onclick=closeModal;
+  +'<div id="amsg" class="mut" style="margin-top:10px;font-size:12.5px">There is no email sender yet: a new account gets a one-time recovery code to write down.</div>'
+  +'<div style="margin-top:10px;font-size:12.5px"><a href="#" id="adlaw" style="color:var(--ac)">Your data</a> <span class="mut">- what we keep, and how to have it deleted</span></div>';
+ m.classList.add('on'); $('#mclose').onclick=closeModal; $('#adlaw').onclick=e=>{e.preventDefault();openData()};
  const go=async(signup)=>{const em=$('#aem').value.trim(),pw=$('#apw').value,nm=$('#anm').value.trim(),co=($('#aco')||{}).value||'';
   try{const r=await post(signup?'/api/signup':'/api/signin',{email:em,password:pw,name:nm,company:co});
    await loadMe(); doRefresh();
