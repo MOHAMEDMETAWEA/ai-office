@@ -61,7 +61,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 .md a{color:var(--ac)}.md hr{border:0;border-top:1px solid var(--bd)}.md em{color:var(--mut)}.md .cb{margin-right:6px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:20;justify-content:flex-end}#modal.on{display:flex}
 #sheet{background:var(--card);width:min(720px,100%);height:100%;overflow:auto;padding:16px;box-shadow:-10px 0 30px rgba(0,0,0,.25)}
-#sheet input{flex:none;height:44px}#sheet label.fl{display:block;font-size:12px;color:var(--mut);margin:2px 0 0;letter-spacing:0}
+#sheet input{flex:none;height:44px;width:100%;min-width:0;box-sizing:border-box}#sheet label.fl{display:block;font-size:12px;color:var(--mut);margin:2px 0 0;letter-spacing:0}
 #sheet .top{display:flex;gap:10px;align-items:flex-start}#sheet .top h2{margin:0;font-size:18px;text-transform:none;letter-spacing:0;color:var(--fg)}
 .skgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:10px}.sk{display:block;text-align:left;width:100%;border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--bg)}.sk:hover{border-color:var(--ac)}.sk b{display:block;font-size:13.5px}.sk .d{color:var(--mut);font-size:12.5px;margin:4px 0}.welcome{border:1px dashed var(--ac);border-radius:12px;padding:12px;margin:10px 0;background:var(--bg)}.welcome ol{margin:6px 0 0;padding-left:20px}.fb{width:100%;min-height:70px;margin-top:8px}
 .mtabs{display:flex;gap:6px;margin:12px 0}.mtabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
@@ -765,7 +765,7 @@ function authSheet(){const m=$('#modal');
  $('#sheet').innerHTML='<div class="top"><h2>Sign in</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
   +'<p class="mut" style="margin:10px 0">The open demo needs no account. Signing in gives you your own workspace, and nobody else can see it.</p>'
   +'<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">'
-  +'<label class="fl" for="aem">Email</label><input id="aem" type="email" placeholder="you@company.com" autocomplete="username">'
+  +'<label class="fl" for="aem">Email</label><input id="aem" type="email" dir="ltr" style="text-align:left" placeholder="you@company.com" autocomplete="username">'
   +'<label class="fl" for="apw">Password</label><input id="apw" type="password" placeholder="password (10+ characters)" autocomplete="current-password">'
   +'<label class="fl" for="anm">Your name</label><input id="anm" type="text" placeholder="your name (new accounts only)" autocomplete="name">'
   +'<label class="fl" for="aco">Company name</label><input id="aco" type="text" placeholder="company name (new accounts only)"></div>'
@@ -788,7 +788,7 @@ function recoverSheet(){const m=$('#modal');
  $('#sheet').innerHTML='<div class="top"><h2>Use a recovery code</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
   +'<p class="mut" style="margin:10px 0">The code you wrote down when the account was made. Setting a password here replaces it, so write the new one down.</p>'
   +'<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">'
-  +'<label class="fl" for="rem">Email</label><input id="rem" type="email" placeholder="you@company.com" autocomplete="username">'
+  +'<label class="fl" for="rem">Email</label><input id="rem" type="email" dir="ltr" style="text-align:left" placeholder="you@company.com" autocomplete="username">'
   +'<label class="fl" for="rcd">Recovery code</label><input id="rcd" type="text" placeholder="the code you wrote down" autocomplete="one-time-code">'
   +'<label class="fl" for="rpw">New password</label><input id="rpw" type="password" placeholder="new password (10+ characters)" autocomplete="new-password"></div>'
   +'<div class="row" style="margin-top:10px"><button class="p" id="rgo">Set my password</button></div>'
