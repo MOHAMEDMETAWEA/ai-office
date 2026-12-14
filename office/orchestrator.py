@@ -1,4 +1,5 @@
 """Goal lifecycle: GM plans -> owners execute in waves (research, makers, reviewers; parallel inside a wave) -> GM reviews and reports to the CEO."""
+import re
 from concurrent.futures import ThreadPoolExecutor
 from . import config, db, evals, events, intent
 from .agents import run_agent
@@ -38,6 +39,55 @@ def upstream_text(task, done_tasks):
         parts.append(f"### {who} - {t['title']}\n{t['output'][:CTX_CHARS]}")
     return "\n\n".join(parts)
 
+
+BUDGET_WORDS = ("budget", "used up", "429", "quota")
+
+def blocked_text(res, task, partial, reason=None):
+    """Why this task stopped, in the product's own words, ahead of whatever the teammate had written.
+
+    A blocked task used to show the agent's intention sentence ("I will build the week plan...") and nothing
+    else, so the customer read a plan where the product owed them a reason. The reason comes from the run,
+    not from the model: budget_exceeded, max_steps, or the exception that ended it.
+    """
+    goal_text = (db.get_goal(task.get("goal_id")) or {}).get("text", "")
+    ar = bool(re.search(r"[\u0600-\u06FF]", goal_text or ""))
+    status = getattr(res, "status", None)
+    err = reason or (getattr(res, "error", None) if res is not None else None)
+    if status == "budget_exceeded" or (err and any(w in str(err).lower() for w in BUDGET_WORDS)):
+        why_ar = "رصيد نداءات الموديل خلص قبل ما المهمة تخلص"
+        why_en = "the model call budget ran out before this task finished"
+    elif status == "max_steps":
+        why_ar = "الموظف استهلك كل خطواته المسموحة قبل ما يخلّص المهمة"
+        why_en = "the teammate used all of its allowed steps without finishing"
+    else:
+        why_ar = "النداء للموديل فشل"
+        why_en = "the model call failed"
+        if err:
+            why_ar += f": {err}"
+            why_en += f": {err}"
+    if ar:
+        head = f"**المهمة ما خلصتش:** {why_ar}."
+        tail = "اللي تحت هو اللي كان الموظف كتبه لحد ما وقف، ومش تسليم نهائي."
+    else:
+        head = f"**This task did not finish:** {why_en}."
+        tail = "What follows is what the teammate had written when it stopped; it is not a finished deliverable."
+    body = (partial or "").strip()
+    return f"{head}\n\n{tail}" + (f"\n\n---\n\n{body}" if body else "")
+
+
+def budget_note(tasks, goal_text):
+    """A line the product writes into the report when the run stopped because the model budget ran out."""
+    hit = any(any(w in (t.get("output") or "").lower() for w in ("budget", "رصيد نداءات الموديل"))
+              for t in tasks if t.get("status") != "done")
+    if not hit:
+        return ""
+    if re.search(r"[\u0600-\u06FF]", goal_text or ""):
+        return ("\n\n---\n\n**ملاحظة من المكتب:** رصيد نداءات الموديل خلص أثناء تنفيذ الهدف، فالشغل وقف قبل ما يخلص. "
+                "اللي فوق هو اللي اتسلّم فعلاً، والباقي محتاج إعادة تشغيل بعد ما الرصيد يتجدد (بيتجدد نص الليل UTC).")
+    return ("\n\n---\n\n**A note from the office:** the model call budget ran out while this goal was running, "
+            "so the work stopped before it finished. What is above is what was actually delivered; the rest needs "
+            "a re-run once the budget resets at midnight UTC.")
+
 def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # the goal was deleted or reset mid-run: write nothing
     emp = db.get_employee(task["owner_id"])
@@ -46,8 +96,10 @@ def work_task(task, llm, context="", feedback="", previous=""):
     try:
         res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('CEO feedback on your previous version (apply it; keep what was good):' + chr(10) + feedback + chr(10) + chr(10) + 'Your previous version:' + chr(10) + previous[:CTX_CHARS] + chr(10) + chr(10)) if feedback else ''}{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Return the finished deliverable as clean Markdown (headings, lists, tables where useful).", llm, task["goal_id"], task["id"])
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
+        if status == "blocked":
+            out = blocked_text(res, task, out)
     except Exception as e:
-        status, out = "blocked", f"Run failed: {e}"
+        status, out = "blocked", blocked_text(None, task, "", reason=f"{type(e).__name__}: {e}")
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
     db.add_version(task["id"], task.get("output"))       # keep what this replaces
     db.update_task(task["id"], status, out)
@@ -94,6 +146,7 @@ def execute_goal(goal_id, llm):
         db.update_goal(goal_id, "needs_attention", text)
         events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
         return db.get_goal(goal_id)
+    text = text + budget_note(tasks, goal.get("text", ""))
     db.update_goal(goal_id, "done" if all(t["status"] == "done" for t in tasks) else "needs_attention", text)
     events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
     return db.get_goal(goal_id)
