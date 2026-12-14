@@ -423,7 +423,7 @@ $('#send').onclick=send;$('#msg').onkeydown=e=>{if(e.key==='Enter')send()};
 $('#mstart').onclick=async()=>{const ids=[...document.querySelectorAll('#plist input:checked')].map(i=>i.value),topic=$('#topic').value.trim();
  if(!topic||!ids.length)return toast('Pick participants and a topic');try{const r=await post('/api/meetings',{topic,participants:ids});curMeeting=r.meeting_id;$('#mlog').innerHTML='';addMsg($('#mlog'),'a','Meeting starting…')}catch(e){toast(e.message,'err')}};
 document.addEventListener('click',async e=>{
- const ex=e.target.closest('button[data-ex]');if(ex){$('#goal').value=ex.dataset.ex;$('#goal').focus();return}
+ const ex=e.target.closest('button[data-ex]');if(ex){const v=ex.dataset.ex;$('#goal').value=LANG==='ar'?trText(v):v;$('#goal').focus();return}
  const sk=e.target.closest('[data-sk]');if(sk)return openSkill(sk.dataset.sk);
  const tk=e.target.closest('[data-task]');if(tk)return openTask(tk.dataset.task);
  const rr=e.target.closest('button[data-rerun]');if(rr){const g=D.goals.find(x=>x.id===rr.dataset.rerun);if(g){$('#goal').value=g.text;$('#run').click()}return}
@@ -687,10 +687,15 @@ Object.assign(AR,{
 });
 ARP.push([/^Your office comes with (\d+) teammates already\. Name it, say what the business does, and add the roles that business usually needs\.$/,'مكتبك جواه $1 زميل بالفعل. سمّيه، وقول بيعمل إيه، وضيف الوظايف اللي النشاط ده بيحتاجها.']);
 /* The two lines that sit beside the plan in the header are set as text, not markup, so they translate by pattern. */
-Object.assign(AR,{'- your own workspace needs an account; the demo above does not':'- مساحة شغل لوحدك محتاجة حساب؛ الديمو اللي فوق مش محتاج.'});
+Object.assign(AR,{'- your own workspace needs an account; the demo above does not':'- مساحة شغل لوحدك محتاجة حساب؛ الديمو اللي فوق مش محتاج.',
+ 'sign in to start work: the open demo is read-only. Create an account to run a goal.':'سجّل دخول عشان تبدأ شغل: الديمو المفتوح للقراءة بس. اعمل حساب عشان تشغّل هدف.',
+ 'too many requests this hour. Your allowance resets within the hour.':'طلبات كتير في الساعة دي. حصتك بتتجدد خلال ساعة.'});
 ARP.push([/^Live model: (.+)$/,'الموديل الشغال: $1'],
          [/^(\d+) of (\d+) calls left today$/,'$1 من $2 نداء متاح النهاردة'],
          [/^(\d+) calls left at the provider today$/,'$1 نداء متاح عند الموديل النهاردة'],
+         [/^today's model budget is used up: (\d+) of (\d+) calls left today\. Nothing was started\.$/,'ميزانية الموديل النهاردة خلصت: فاضل $1 من $2 نداء. مفيش حاجة اتبدأت.'],
+         [/^the hosted plan is (\d+) goal a day: this office has already started (\d+) today\. Nothing was started\. It resets at midnight UTC, or ask us to switch this office on\.$/,'الخطة المستضافة $1 هدف في اليوم: المكتب بدأ $2 النهاردة. مفيش حاجة اتبدأت. بتتجدد الساعة ٢ بالليل، أو اطلب مننا نفعّل المكتب.'],
+         [/^sign in to read (.+)$/,'سجّل دخول عشان تقرا $1'],
          [/^(\d+) of (\d+) goals used today$/,'$1 من $2 هدف النهاردة']);
 /* The evidence model's own words, so the board and the card say what the product means by proof. */
 Object.assign(AR,{'Backlog':'قائمة الانتظار','In progress':'شغال','Finished, no proof':'خلص من غير دليل','Done':'خلص','Blocked':'متوقف',
