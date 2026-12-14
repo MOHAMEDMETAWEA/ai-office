@@ -690,22 +690,22 @@ class Handler(BaseHTTPRequestHandler):
             print(f"admin recovery code minted for {email} at {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
             return self._send(200, {"email": email, "recovery_code": code,
                                     "note": "single use: the customer sets their own password with it, and it is replaced when they do"})
-            if p == "/api/admin/plan":
-                """Switch one workspace on, by hand. The first customer pays by Instapay and we flip this: there is no
-                payment code behind it, and the response says exactly which workspaces changed and to what."""
-                if not config.ADMIN_TOKEN: raise Err(404, "the operator path is off on this deployment")
-                if not self._admin(): raise Err(403, "the admin token is required")
-                email = str(b.get("email", "")).strip().lower()
-                plan = str(b.get("plan", "")).strip().lower()
-                user = accounts().find(email)
-                if not user: raise Err(404, "no account with that email")
-                held = [t["tenant_id"] for t in tenancy.Memberships().tenants(user["id"])]
-                if not held: raise Err(404, "that account holds no workspace")
-                try:
-                    for t in held: tenancy.Memberships().set_plan(t, plan)
-                except ValueError as e: raise Err(400, str(e))
-                print(f"admin set plan {plan} for {email}: workspaces {held}", flush=True)
-                return self._send(200, {"email": email, "plan": plan, "workspaces": held})
+        if p == "/api/admin/plan":
+            """Switch one workspace on, by hand. The first customer pays by Instapay and we flip this: there is no
+            payment code behind it, and the response says exactly which workspaces changed and to what."""
+            if not config.ADMIN_TOKEN: raise Err(404, "the operator path is off on this deployment")
+            if not self._admin(): raise Err(403, "the admin token is required")
+            email = str(b.get("email", "")).strip().lower()
+            plan = str(b.get("plan", "")).strip().lower()
+            user = accounts().find(email)
+            if not user: raise Err(404, "no account with that email")
+            held = [t["tenant_id"] for t in tenancy.Memberships().tenants(user["id"])]
+            if not held: raise Err(404, "that account holds no workspace")
+            try:
+                for t in held: tenancy.Memberships().set_plan(t, plan)
+            except ValueError as e: raise Err(400, str(e))
+            print(f"admin set plan {plan} for {email}: workspaces {held}", flush=True)
+            return self._send(200, {"email": email, "plan": plan, "workspaces": held})
         if m := re.fullmatch(r"/api/workspaces/([\w-]+)/invites", p):
             if not config.ACCOUNTS: raise Err(404, "accounts are off")
             role = tenancy.Memberships().role(tenancy.acting_user(), m[1])
