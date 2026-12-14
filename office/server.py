@@ -570,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
                 email = str(self._body().get("email", "")).strip().lower()
                 user = accounts().find(email)
                 if not user: raise Err(404, "no account with that email")
-                gone = tenancy.Memberships().tenants(user["id"])
+                gone = [t["tenant_id"] for t in tenancy.Memberships().tenants(user["id"])]
                 for t in gone: tenancy.Memberships().delete_tenant(t)
                 accounts().delete_user(user["id"])
                 print(f"admin closed the account for {email}: user {user['id']}, workspaces {gone}", flush=True)
