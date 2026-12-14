@@ -94,6 +94,20 @@ MODEL_FAIL_TEXT = ("The model did not answer, so nothing was planned and nothing
                    "still here to run again when the model is back. The free model quota resets at midnight UTC.")
 
 
+def model_fail_text(reason=""):
+    """Our sentence, chosen by what actually went wrong. A customer can act on a missing key or a dead network; nobody
+    can act on a provider's JSON, and that JSON carries its pricing and its links into the customer's own report. The
+    provider's words still go to the log, where the person who runs the install can read them."""
+    r = (reason or "").lower()
+    if "api_key" in r or "not set" in r:
+        return ("The model is not set up: OPENROUTER_API_KEY is missing, so nothing was planned and nothing ran. "
+                "No goal was used. Set the key and run the goal again.")
+    if "network" in r or "timed out" in r or "timeout" in r:
+        return ("The model could not be reached: network error. Nothing was planned and nothing ran, and no goal was "
+                "used. Run the goal again when the connection is back.")
+    return MODEL_FAIL_TEXT
+
+
 def unproven_text(out, arabic=False):
     """Said in the deliverable itself, because the person reads the report before they read the column."""
     if arabic or re.search(r"[\u0600-\u06FF]", out or ""):
@@ -188,16 +202,18 @@ def run_goal(goal_text, llm, goal_id=None):
         # The person who typed the goal gets our sentence, not the provider's. A raw provider error carried a third
         # party's "add credits" link into the customer's report: an upsell and a spend prompt inside our product.
         events.emit("error", message=f"planning failed for {goal_id}: {type(e).__name__}: {e}")
-        db.update_goal(goal_id, "failed", MODEL_FAIL_TEXT)
-        events.emit("report", goal_id=goal_id, text=MODEL_FAIL_TEXT, agent_id=gm["id"])
+        msg = model_fail_text(str(e))
+        db.update_goal(goal_id, "failed", msg)
+        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"])
         return db.get_goal(goal_id)
     if not db.get_goal(goal_id): return db.get_goal(goal_id)
     if plan.status != "ok":
         # The model call itself failed (bad key, quota, network). The customer gets our sentence and the technical
         # reason goes to the log; the goal was never planned, so the plan does not count it as started.
         events.emit("error", message=f"planning failed for {goal_id}: {plan.error or plan.text or plan.status}"[:500])
-        db.update_goal(goal_id, "failed", MODEL_FAIL_TEXT)
-        events.emit("report", goal_id=goal_id, text=MODEL_FAIL_TEXT, agent_id=gm["id"]); return db.get_goal(goal_id)
+        msg = model_fail_text(str(plan.error or plan.text or plan.status))
+        db.update_goal(goal_id, "failed", msg)
+        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
     if not db.list_tasks(goal_id):
         # A model that answers a planning prompt in prose has not planned. Ask once more, plainly, for tool calls only.
         strict = PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL) + \
