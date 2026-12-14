@@ -278,9 +278,7 @@ document.addEventListener('input',e=>{if(e.target.id==='coname'||e.target.id==='
 document.addEventListener('click',async e=>{
  const dg=e.target.closest('button[data-del-goal]');
  if(dg){if(!confirm('Delete this goal, its tasks and its report?'))return;try{await fetch('/api/goals/'+encodeURIComponent(dg.dataset.delGoal),{method:'DELETE'});toast('Goal deleted');refresh()}catch(err){toast(err.message)}return}
- if(e.target.closest('#reset')){const ar=LANG==='ar';
-  if(!confirm(ar?'هتحذف كل الأهداف والمهام والتقارير والموافقات في المكتب ده. الفريق والمهارات والشركة بيفضلوا. مفيش رجوع بعد كده.':'Delete every goal, task, report and approval in this office? The team, the skills and the company stay. This cannot be undone.'))return;
-  try{await post('/api/reset',{data:true});toast(ar?'تم حذف شغل المكتب':'Office work cleared');SK=[];refresh();renderSkills()}catch(err){toast(err.message)}return}
+ if(e.target.closest('#reset')){clearWorkSheet();return}
  const b=e.target.closest('#cosave,#coteam');if(!b)return;b.disabled=true;try{if(b.id==='cosave'){await post('/api/company',{name:$('#coname').value,type:$('#cotype').value,owner:$('#coowner').value});CODIRTY=null;toast('Company saved')}else{const r=await post('/api/company/team');toast(r.requested.length+' hire requests waiting in Approvals')}}catch(err){toast(err.message)}await renderCompany();await renderTeam();refresh()});
 renderCompany();
 
@@ -705,8 +703,38 @@ function openData(){
   ['Deleting it:', 'ask us and we delete your account and everything in it, by hand, usually within two working days.']
  ];
  $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'بياناتك':'Your data')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
-  +'<div class="doc">'+rows.map(r=>'<p><b>'+esc(r[0])+'</b> '+esc(r[1])+'</p>').join('')+'</div>';
- $('#modal').classList.add('on');$('#mclose').onclick=closeModal}
+  +'<div class="doc">'+rows.map(r=>'<p><b>'+esc(r[0])+'</b> '+esc(r[1])+'</p>').join('')+'</div>'
+  +((ACCT.user&&!ACCT.off)?'<div class="row" style="margin-top:12px"><button class="sm d" id="da-open">'+(ar?'اقفل حسابي':'Close my account')+'</button></div>':'');
+ $('#modal').classList.add('on');$('#mclose').onclick=closeModal;
+ if($('#da-open'))$('#da-open').onclick=deleteAccountSheet}
+
+/* ---------- confirmations as sheets, not browser dialogs: a warning a screenshot can show ---------- */
+function clearWorkSheet(){
+ const ar=LANG==='ar';
+ $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'حذف شغل المكتب':'Clear this office\'s work')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
+  +'<div class="doc"><p>'+(ar?'هيتحذف: كل الأهداف، وكل المهام، وكل التقارير، وكل طلبات الموافقة في المكتب ده.':'This deletes every goal, every task, every report and every approval request in this office.')+'</p>'
+  +'<p>'+(ar?'بيفضل زي ما هو: الفريق، والمهارات، والشركة، وحسابك.':'What stays: the team, the skills, the company and your account.')+'</p>'
+  +'<p><b>'+(ar?'مفيش رجوع بعد كده.':'This cannot be undone.')+'</b></p></div>'
+  +'<div class="row" style="margin-top:12px"><button class="d" id="cw-yes">'+(ar?'امسح شغل المكتب':'Delete the work')+'</button><button class="sm" id="cw-no">'+(ar?'إلغاء':'Cancel')+'</button></div>';
+ $('#modal').classList.add('on');$('#mclose').onclick=closeModal;$('#cw-no').onclick=closeModal;
+ $('#cw-yes').onclick=async()=>{const b=$('#cw-yes');b.disabled=true;
+  try{await post('/api/reset',{data:true});closeModal();toast(ar?'تم حذف شغل المكتب':'Office work cleared');SK=[];refresh();renderSkills()}
+  catch(err){b.disabled=false;toast(err.message)}}}
+function deleteAccountSheet(){
+ const ar=LANG==='ar', email=(ACCT.user&&ACCT.user.email)||'';
+ $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'إغلاق الحساب':'Close your account')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
+  +'<div class="doc"><p>'+(ar?'هيتحذف نهائي: حسابك، وكل جلسات الدخول بتاعتك، وكل مساحات الشغل اللي تملكها، وكل اللي جواها — الأهداف والمهام والتقارير.':'This deletes your account, every signed-in session of it, every workspace you own, and everything inside them - goals, tasks and reports.')+'</p>'
+  +'<p><b>'+(ar?'مفيش رجوع بعد كده، ومفيش استرجاع.':'This cannot be undone, and nothing can be recovered.')+'</b></p>'
+  +'<p>'+(ar?'اكتب إيميلك عشان تأكد:':'Type your email address to confirm:')+' <b>'+esc(email)+'</b></p></div>'
+  +'<input id="da-confirm" type="email" placeholder="'+esc(email)+'" autocomplete="off">'
+  +'<div class="row" style="margin-top:12px"><button class="d" id="da-yes">'+(ar?'اقفل حسابي':'Close my account')+'</button><button class="sm" id="da-no">'+(ar?'إلغاء':'Cancel')+'</button></div>';
+ $('#modal').classList.add('on');$('#mclose').onclick=closeModal;$('#da-no').onclick=closeModal;
+ $('#da-yes').onclick=async()=>{
+  if((($('#da-confirm').value||'').trim().toLowerCase())!==email.toLowerCase()){toast(ar?'اكتب إيميلك زي ما هو مكتوب':'Type your email exactly as shown');return}
+  const b=$('#da-yes');b.disabled=true;
+  try{await api('/api/account',{method:'DELETE',body:JSON.stringify({confirm:email})});
+   ACCT={user:null,csrf:'',workspace:null,workspaces:[]};dropStream();closeModal();resetAccountCaches();renderAcct();renderAll();toast(ar?'اتقفل الحساب':'Your account is closed')}
+  catch(err){b.disabled=false;toast(err.message)}}}
 
 /* ---------- accounts: sign in, recovery code, workspace switcher, invite ---------- */
 function renderAcct(){const el=document.querySelector('#acct');if(!el)return;
