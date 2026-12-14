@@ -285,7 +285,7 @@ def state():
         tasks.append(t)
     return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
             "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
-            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ACCOUNTS and tenancy.acting_user()),
+            "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ADMIN_TOKEN) or bool(config.ACCOUNTS and tenancy.acting_user()),
             "slots": {"limit": config.MAX_PARALLEL_GOALS, "goals": dict(_slots),
                       "waiting": _positions(tenancy.active()),
                       "running": sum(1 for v in _slots.values() if v == "running")},
@@ -560,6 +560,21 @@ class Handler(BaseHTTPRequestHandler):
                 if tenant == tenancy.DEMO_TENANT: raise Err(403, "the demo workspace cannot be deleted")
                 tenancy.Memberships().delete_tenant(tenant)
                 return self._send(200, {"deleted": tenant})
+
+            if p == "/api/admin/account":
+                """Close an account for a customer who asks us to. Header-only, like the recovery mint: there is no
+                email sender yet, so an operator does this on request. The account, every session of it and every
+                workspace it holds go, and the operator reads back exactly what was removed."""
+                if not config.ADMIN_TOKEN: raise Err(404, "the operator path is off on this deployment")
+                if not self._admin(): raise Err(403, "the admin token is required")
+                email = str(self._body().get("email", "")).strip().lower()
+                user = accounts().find(email)
+                if not user: raise Err(404, "no account with that email")
+                gone = tenancy.Memberships().tenants(user["id"])
+                for t in gone: tenancy.Memberships().delete_tenant(t)
+                accounts().delete_user(user["id"])
+                print(f"admin closed the account for {email}: user {user['id']}, workspaces {gone}", flush=True)
+                return self._send(200, {"deleted_user": user["id"], "email": email, "deleted_workspaces": gone})
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
                 # The lookup runs inside this request's workspace, so an id from another workspace is simply not
                 # found here: guessing an id cannot reach across tenants. Who may delete is decided after that.
