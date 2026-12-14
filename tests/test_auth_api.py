@@ -158,6 +158,38 @@ class AuthApi(unittest.TestCase):
         self.assertEqual(self.call("DELETE", "/api/goals/goal_not_mine_at_all", None, h)[0].status, 404,
                          "an id from another workspace must be not-found here, not deleted")
 
+    def test_the_operator_mints_a_recovery_code_and_the_customer_spends_it(self):
+        """There is no email sender yet, so a forgotten password used to be the end of the account. The operator
+        mints a one-time code with the admin token, the customer sets their own password with it, and the code
+        dies on use: the old password stops working and a second attempt with the same code is refused."""
+        r, _ = self.call("POST", "/api/signup", {"email": "rec@example.com", "password": "a long password"})
+        self.assertEqual(r.status, 201)
+        was = config.ADMIN_TOKEN
+        config.ADMIN_TOKEN = "operator-secret"
+        try:
+            self.assertEqual(self.call("POST", "/api/admin/recovery", {"email": "rec@example.com"})[0].status, 403,
+                             "without the operator token there is no way in")
+            self.assertEqual(self.call("POST", "/api/admin/recovery", {"email": "rec@example.com"},
+                                       {"X-Office-Admin": "wrong"})[0].status, 403)
+            self.assertEqual(self.call("POST", "/api/admin/recovery", {"email": "nobody@example.com"},
+                                       {"X-Office-Admin": "operator-secret"})[0].status, 404)
+            r, b = self.call("POST", "/api/admin/recovery", {"email": "rec@example.com"},
+                             {"X-Office-Admin": "operator-secret"})
+            self.assertEqual(r.status, 200, b)
+            code = b["recovery_code"]
+            self.assertTrue(code)
+        finally:
+            config.ADMIN_TOKEN = was
+        r, spent = self.call("POST", "/api/recover", {"email": "rec@example.com", "code": code, "new": "a brand new password"})
+        self.assertEqual(r.status, 200, spent)
+        self.assertTrue(spent["recovery_code"] and spent["recovery_code"] != code, "a spent code is replaced, not reused")
+        self.assertEqual(self.call("POST", "/api/signin", {"email": "rec@example.com", "password": "a long password"})[0].status,
+                         401, "the old password must stop working")
+        self.assertEqual(self.call("POST", "/api/signin", {"email": "rec@example.com", "password": "a brand new password"})[0].status,
+                         200, "the password the customer chose must work")
+        again = self.call("POST", "/api/recover", {"email": "rec@example.com", "code": code, "new": "another password here"})
+        self.assertEqual(again[0].status, 400, "a used recovery code is dead")
+
     def test_a_dead_session_cookie_says_the_session_ended(self):
         """A cookie that names no session is not a visitor: it is someone whose sign-in ran out, and telling
         them so is the difference between a product that respects them and one that quietly logs them out."""
