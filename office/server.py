@@ -126,6 +126,9 @@ def goal_plan():
     """The plan this workspace is on and the pace it carries. Accounts off means a private install: not metered here."""
     if not config.ACCOUNTS:
         return {"plan": "unmetered", "goals_today": 0, "goals_per_day": 0}
+    if not tenancy.active():
+        # The open demo is not a customer's office, so it carries no plan line and no pace of its own.
+        return {"plan": "demo", "goals_today": 0, "goals_per_day": 0}
     plan = tenancy.Memberships().plan(tenancy.active())
     return {"plan": plan, "goals_today": goals_started_today(),
             "goals_per_day": config.GOALS_FREE_DAILY if plan == tenancy.FREE_PLAN else 0}
