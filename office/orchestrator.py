@@ -88,6 +88,14 @@ def budget_note(tasks, goal_text):
             "so the work stopped before it finished. What is above is what was actually delivered; the rest needs "
             "a re-run once the budget resets at midnight UTC.")
 
+def unproven_text(out, arabic=False):
+    """Said in the deliverable itself, because the person reads the report before they read the column."""
+    if arabic or re.search(r"[\u0600-\u06FF]", out or ""):
+        return (out or "") + ("\n\n---\n\n**الشغل ده لسه مش متأكد منه:** المهمة خلصت من غير أي حاجة تقدر تفتحها "
+                              "(ملف، أو لينك اتفتح فعلاً). اللي فوق كلام لحد ما يبقى فيه دليل.")
+    return (out or "") + ("\n\n---\n\n**Not proven yet:** this task finished without anything the owner can open - "
+                          "no file and no URL that was actually fetched. What is above is a claim until it does.")
+
 def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # the goal was deleted or reset mid-run: write nothing
     emp = db.get_employee(task["owner_id"])
@@ -98,6 +106,10 @@ def work_task(task, llm, context="", feedback="", previous=""):
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
         if status == "blocked":
             out = blocked_text(res, task, out)
+        elif not (db.get_task(task["id"]) or {}).get("artefact"):
+            # A task that finished without something the owner can open is not done: it is a claim. It keeps the
+            # text it produced, sits in its own column, and says what would make it provable.
+            status, out = "unproven", unproven_text(out)
     except Exception as e:
         status, out = "blocked", blocked_text(None, task, "", reason=f"{type(e).__name__}: {e}")
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
