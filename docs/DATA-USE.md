@@ -15,8 +15,9 @@ panel in the interface must match it, and any change to the words changes this f
 > **Making the product better:** we may use your goals and the work they produced to improve the product. We do
 > not sell it and we do not publish it.
 >
-> **Deleting it:** ask us and we delete your account and everything in it, by hand, usually within two working
-> days.
+> **Deleting it:** you can clear this office's work yourself from the Goals tab, and close your account yourself
+> from this panel. If you cannot reach either, ask us and we delete the account and everything in it, by hand,
+> usually within two working days.
 
 ## Arabic (the panel)
 
@@ -29,7 +30,7 @@ panel in the interface must match it, and any change to the words changes this f
 >
 > **تحسين المنتج:** ممكن نستخدم أهدافك والشغل اللي طلع منها عشان نحسّن المنتج. مش بنبيعها ومش بننشرها.
 >
-> **الحذف:** اطلب مننا، وهنحذف حسابك وكل اللي فيه بإيدينا، عادةً في خلال يومين شغل.
+> **الحذف:** تقدر تمسح شغل المكتب بنفسك من تبويب الهدف، وتقفل حسابك بنفسك من اللوحة دي. ولو مش قادر توصل لأي منهم، اطلب مننا وهنحذف حسابك وكل اللي فيه بإيدينا، عادةً في خلال يومين شغل.
 
 ## How a customer asks for deletion
 
@@ -71,3 +72,11 @@ before an account exists. Bilingual through the same string map as the rest of t
   has no control in the interface. The one self-serve control that removes data is the "Reset demo" button, which
   clears every goal, task and report and keeps the team and skills - and its label says "demo" to a paying
   customer, which is its own defect to fix before the panel points at it.
+
+## Update, later on 14 Dec: self-serve deletion exists
+
+Two controls now do what this file used to say only we could do: "Clear this office's work" under the Goals list
+(every goal, task, report and approval goes; the team, the skills, the company and the account stay) and "Close my
+account" inside this panel (the account, every session of it and every workspace it owns go). Both confirm in an
+in-app sheet that says what goes, what stays and that it cannot be undone, and both were walked on a throwaway
+office before this note was written. The by-hand route stays as the fallback for anyone who cannot reach a button.
