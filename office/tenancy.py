@@ -122,6 +122,11 @@ import contextlib, contextvars, secrets, sqlite3, time
 from . import db
 
 ROLES = ("owner", "admin", "member")
+# A workspace's plan decides how much work it may start in a day. "free" is the hosted plan: one goal a day,
+# enforced where goals are created. "paid" is a workspace an operator has switched on by hand after the
+# customer paid, which is the honest state of this product until there is a payment route.
+PLANS = ("free", "paid")
+FREE_PLAN = "free"
 DEMO_TENANT = "demo"
 
 _active = contextvars.ContextVar("tenant", default=None)
@@ -222,6 +227,7 @@ class Memberships:
             for stmt in sql.statements("""
             CREATE TABLE IF NOT EXISTS memberships(user_id TEXT NOT NULL, tenant_id TEXT NOT NULL,
               role TEXT NOT NULL, created_at REAL, PRIMARY KEY(user_id, tenant_id));
+            CREATE TABLE IF NOT EXISTS plans(tenant_id TEXT PRIMARY KEY, plan TEXT NOT NULL, set_at REAL);
             """): self._x(c, stmt)
 
     def add(self, user_id, tenant_id, role="member"):
@@ -255,6 +261,24 @@ class Memberships:
     def remove(self, user_id, tenant_id):
         with self._conn() as c:
             self._x(c, "DELETE FROM memberships WHERE user_id=? AND tenant_id=?", (user_id, tenant_id))
+
+    def plan(self, tenant_id):
+        """The workspace's plan. No row means the hosted free plan, so a workspace cannot be unlimited by accident."""
+        if not tenant_id:
+            return FREE_PLAN
+        with self._conn() as c:
+            r = self._x(c, "SELECT plan FROM plans WHERE tenant_id=?", (tenant_id,)).fetchone()
+        return (r["plan"] if r else FREE_PLAN) or FREE_PLAN
+
+    def set_plan(self, tenant_id, plan):
+        """Switch one workspace on. Called by the operator endpoint, never by the customer's own session."""
+        if plan not in PLANS:
+            raise ValueError(f"unknown plan '{plan}'; known: {list(PLANS)}")
+        with self._conn() as c:
+            self._x(c, "INSERT INTO plans(tenant_id,plan,set_at) VALUES(?,?,?) "
+                      "ON CONFLICT(tenant_id) DO UPDATE SET plan=excluded.plan, set_at=excluded.set_at",
+                      (tenant_id, plan, time.time()))
+        return {"tenant_id": tenant_id, "plan": plan}
 
     def can_approve(self, user_id, tenant_id, requester_user_id=None):
         """Owner and admin approve anything. A member only their own request. The open demo approves freely."""
