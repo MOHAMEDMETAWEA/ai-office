@@ -44,7 +44,8 @@ class WithToken(Base):
     admin = "a-long-admin-token"
 
     def test_the_operator_can_delete_a_goal(self):
-        self.assertTrue(self.call("GET", "/api/state")[1]["can_delete"])
+        """The operator path is the header, never the page: a visitor is not shown a control the server refuses."""
+        self.assertFalse(self.call("GET", "/api/state")[1]["can_delete"])   # a token on the server is not a button for a visitor
         self.assertEqual(self.call("DELETE", f"/api/goals/{self.gid}")[0], 403)          # no header
         self.assertEqual(self.call("DELETE", f"/api/goals/{self.gid}", headers={"X-Office-Admin": "wrong"})[0], 403)
         self.assertEqual(self.call("DELETE", f"/api/goals/{self.gid}", headers={"X-Office-Admin": self.admin})[0], 200)
