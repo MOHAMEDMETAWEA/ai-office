@@ -117,9 +117,15 @@ def budget_spent():
 
 
 def goals_started_today():
-    """How many goals this workspace has started since UTC midnight, the boundary the model budget also resets at."""
+    """How many goals this workspace has started since UTC midnight, the boundary the model budget also resets at.
+
+    A goal whose planning never happened did not start any work, so it does not spend the day: a provider quota or a
+    bad key used to cost the customer their only free goal, with nothing to show for it. Counted from the goals table
+    so the header and the refusal cannot drift apart, as before."""
     midnight = time.time() - time.time() % 86400
-    return int(db.q1("SELECT count(*) AS n FROM goals WHERE created_at >= ?", (midnight,))["n"])
+    return int(db.q1("""SELECT count(*) AS n FROM goals g WHERE g.created_at >= ?
+                        AND NOT (g.status = 'failed' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.goal_id = g.id))""",
+                     (midnight,))["n"])
 
 
 def goal_plan():
