@@ -126,6 +126,7 @@ class OR(unittest.TestCase):
                 if n_tool == 0: return or_msg(None, [("create_task", {"owner": "Copywriter", "title": "Slogan", "description": "Write a slogan"}), ("create_task", {"owner": "Video Editor", "title": "Storyboard", "description": "3 shots"})], "tool_calls")
                 return or_msg("Plan done.")
             if "Role: General Manager" in sysm: return or_msg("CEO report: delivered both items.")
+            if n_tool == 0: return or_msg(None, [("write_file", {"name": "deliverable.md", "content": "Deliverable: " + first.splitlines()[0]})], "tool_calls")
             return or_msg("Deliverable: " + first.splitlines()[0])
         f = self.serve(smart); config.LLM_MODEL = "acme/paid-model"
         srv = server.make_server("127.0.0.1", 0); threading.Thread(target=srv.serve_forever, daemon=True).start(); self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
