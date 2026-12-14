@@ -10,6 +10,22 @@ class LLMError(Exception):
 
 _sleep = time.sleep      # indirection so tests can skip retry back-off without patching time.sleep globally
 
+# What the provider itself says is left today, when it tells us. The office's own count (evals.calls_today) counts
+# the calls THIS office made, while the provider's quota belongs to the API key and is shared by every office using
+# it, so the two disagree the moment a second office runs. Showing only ours told a customer "50 of 50 calls left"
+# while the provider had none left at all.
+PROVIDER_CALLS_LEFT = None
+
+
+def _set_provider_left(value):
+    global PROVIDER_CALLS_LEFT
+    if value is not None: PROVIDER_CALLS_LEFT = value
+
+
+def _left_from(headers):
+    try: return int(headers.get("x-ratelimit-remaining"))
+    except (AttributeError, TypeError, ValueError): return None
+
 @dataclass
 class Block:
     type: str
@@ -128,10 +144,14 @@ class OpenAICompatLLM:
         req = urllib.request.Request(config.OPENAI_BASE_URL.rstrip("/") + "/chat/completions", data=json.dumps(body).encode(), headers=hdr)
         for attempt in range(4):
             try:
-                with urllib.request.urlopen(req, timeout=120) as r: return json.loads(r.read())
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    _set_provider_left(_left_from(r.headers))      # the provider's own count, when it sends one
+                    return json.loads(r.read())
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf8", "replace")[:300]
                 daily = e.code == 429 and "per-day" in detail      # daily cap: waiting a few seconds cannot help
+                left = _left_from(e.headers)
+                _set_provider_left(left if left is not None else (0 if daily else None))
                 if e.code in self.RETRY and attempt < 3 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
                 hint = {401: "invalid API key", 402: "insufficient credits", 429: "rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"}.get(e.code, "")
                 raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=e.code in (404, 429, 502, 503) or (e.code == 400 and "tool" in detail.lower()))
