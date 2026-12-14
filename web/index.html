@@ -673,7 +673,7 @@ Object.assign(AR,{
  'accounts are off':'الحسابات مقفولة على النسخة دي','not signed in':'إنت مش مسجّل دخول',
  'something went wrong on our side. It has been logged.':'حصلت مشكلة عندنا. اتسجلت في اللوج.'
 });
-ARP.push([/^Write this down now: (.+)$/,'اكتب ده دلوقتي: $1'],[/^Switched to (.+)$/,'اتحولت لـ $1'],[/^password must be at least (\d+) characters$/,'الباسورد لازم يكون $1 حرف على الأقل'],[/^hosted plan: (\d+) of (\d+) goals used today$/,'الخطة المستضافة: $1 من $2 هدف النهاردة']);
+ARP.push([/^Write this down now: (.+)$/,'اكتب ده دلوقتي: $1'],[/^Switched to (.+)$/,'اتحولت لـ $1'],[/^password must be at least (\d+) characters$/,'الباسورد لازم يكون $1 حرف على الأقل'],[/^hosted plan: (\d+) of (\d+) goals used today$/,'الخطة المستضافة: $1 من $2 هدف النهاردة'],[/^the hosted plan is (\d+) goal a day: this office has already started (\d+) today\. Nothing was started\. It resets at midnight UTC, or ask us to switch this office on\.$/,'الخطة المستضافة هدف واحد في اليوم: المكتب ده بدأ $2 النهاردة. مفيش حاجة اشتغلت. بتترجع الساعة ١٢ بالليل بتوقيت UTC، أو اطلب مننا نشغّل المكتب.'],[/^the hosted plan is (\d+) goal a day and this office has already started (\d+) today, so this was not started\.$/,'الخطة المستضافة هدف واحد في اليوم والمكتب ده بدأ $2 النهاردة، فده ماتنفذش.']);
 let LANG=localStorage.getItem('lang')==='ar'?'ar':'en';
 function trText(t){const k=t.trim();if(!k)return t;let r=AR[k];if(!r){for(const[re,to]of ARP)if(re.test(k)){r=k.replace(re,to);break}}
  if(!r&&/(^|\s)[·—] /.test(k)){const parts=k.split(/(\s?[·—]\s)/);const o=parts.map(x=>AR[x.trim()]||x);if(o.join('')!==k)r=o.join('')}
