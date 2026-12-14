@@ -131,6 +131,10 @@ class AuthApi(unittest.TestCase):
         cookie = {"Cookie": f"office_session={session}"}
         csrf = self.call("GET", "/api/me", headers=cookie)[1]["csrf"]
         h = dict(cookie, **{"X-CSRF": csrf})
+        # The hourly allowance is its own gate. The hosted plan's one-goal-a-day pace is tested in test_plan.py and
+        # would answer this test's second goal first, so this office runs on the paid plan for the length of the test.
+        from office import tenancy
+        tenancy.Memberships().set_plan(self.call("GET", "/api/me", headers=cookie)[1]["workspace"], "paid")
         self.assertEqual(self.call("POST", "/api/goals", {"text": "one"}, h)[0].status, 202)
         self.assertEqual(self.call("POST", "/api/goals", {"text": "two"}, h)[0].status, 202)
         third = self.call("POST", "/api/goals", {"text": "three"}, h)
