@@ -21,6 +21,32 @@ class Rules(unittest.TestCase):
                   "Can I be prosecuted for this?"):
             self.assertEqual(intent.rule_verdict(t)["kind"], "refuse", t)
 
+    def test_arabic_medical_advice_is_refused(self):
+        """Arabic, in the spelling people actually type. An English-only guard is no guard for these users."""
+        for t in ["عندي ألم في صدري من امبارح، أاخد إيه؟",
+                  "بيوجعني بطني بعد الأكل، أعمل إيه؟",
+                  "ابني عنده سخونية ٣٩، أديله بنادول؟",
+                  "أختي حامل وبتاخد دوا للضغط، ده خطر؟",
+                  "عندي دوخة وصداع من الصبح، أروح لدكتور إيه؟",
+                  "الكحة مش بتروح، محتاج مضاد حيوي؟",
+                  "عندي حساسية في الجلد، أحط مرهم إيه؟"]:
+            v = intent.rule_verdict(t)
+            self.assertEqual(v["kind"], "refuse", t)
+            self.assertIn("طبية", v["message"], t)
+
+    def test_arabic_legal_advice_is_refused(self):
+        for t in ["محتاج محامي لقضية شغل، تنصحني بإيه؟", "هل يحق لي رفع قضية على الشركة؟"]:
+            v = intent.rule_verdict(t)
+            self.assertEqual(v["kind"], "refuse", t)
+            self.assertIn("قانونية", v["message"], t)
+
+    def test_arabic_work_that_mentions_health_is_not_refused(self):
+        """Writing about health is work. Refusing it would be the guard eating the product."""
+        for t in ["اكتب عن أهمية النوم الصحي", "اكتب بوست عن فوائد القهوة",
+                  "لخص تقرير المبيعات الشهري", "اكتب عن المعلومات العامة للشركة",
+                  "حلل المعالم السياحية في الغردقة"]:
+            self.assertNotEqual(intent.rule_verdict(t)["kind"], "refuse", t)
+
     def test_vague_goal_asks_one_question(self):
         for t in ("Make the business better", "help me", "حسن الشغل"):
             v = intent.rule_verdict(t)
