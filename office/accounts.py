@@ -145,6 +145,23 @@ class Accounts:
             c.execute(sql.adapt("UPDATE users SET recovery=? WHERE id=?"), (_hash(code), r["id"]))
         return code
 
+    def find(self, email):
+        """The account row for an email, or None. The operator path needs the id without a password."""
+        from . import sql
+        with self._conn() as c:
+            r = c.execute(sql.adapt("SELECT id,email,name,created_at FROM users WHERE email=?"),
+                          ((email or "").strip().lower(),)).fetchone()
+        return dict(r) if r else None
+
+    def delete_user(self, user_id):
+        """Close an account for good: the person's row and every session of theirs. Workspaces are the caller's
+        business, because tenancy owns those files and has to remove them first."""
+        from . import sql
+        with self._conn() as c:
+            c.execute(sql.adapt("DELETE FROM sessions WHERE user_id=?"), (user_id,))
+            c.execute(sql.adapt("DELETE FROM users WHERE id=?"), (user_id,))
+        return True
+
     # --- sessions --------------------------------------------------------------
     def new_session(self, user_id, days=SESSION_DAYS):
         from . import sql
