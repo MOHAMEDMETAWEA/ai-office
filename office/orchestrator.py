@@ -88,6 +88,12 @@ def budget_note(tasks, goal_text):
             "so the work stopped before it finished. What is above is what was actually delivered; the rest needs "
             "a re-run once the budget resets at midnight UTC.")
 
+# What the person sees when the model itself did not answer. Ours, because the provider's own words carry their pricing
+# and their links, and a customer's report is not a place for another company's sales copy.
+MODEL_FAIL_TEXT = ("The model did not answer, so nothing was planned and nothing ran. No goal was used: this one is "
+                   "still here to run again when the model is back. The free model quota resets at midnight UTC.")
+
+
 def unproven_text(out, arabic=False):
     """Said in the deliverable itself, because the person reads the report before they read the column."""
     if arabic or re.search(r"[\u0600-\u06FF]", out or ""):
@@ -179,15 +185,19 @@ def run_goal(goal_text, llm, goal_id=None):
     try:
         plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
     except Exception as e:
-        db.update_goal(goal_id, "failed", f"Planning failed: {e}")
-        events.emit("report", goal_id=goal_id, text=f"Planning failed: {e}", agent_id=gm["id"])
+        # The person who typed the goal gets our sentence, not the provider's. A raw provider error carried a third
+        # party's "add credits" link into the customer's report: an upsell and a spend prompt inside our product.
+        events.emit("error", message=f"planning failed for {goal_id}: {type(e).__name__}: {e}")
+        db.update_goal(goal_id, "failed", MODEL_FAIL_TEXT)
+        events.emit("report", goal_id=goal_id, text=MODEL_FAIL_TEXT, agent_id=gm["id"])
         return db.get_goal(goal_id)
     if not db.get_goal(goal_id): return db.get_goal(goal_id)
     if plan.status != "ok":
-        # The model call itself failed (bad key, quota, network). Say so: "created no tasks" would be a lie.
-        msg = f"Planning failed: {plan.error or plan.text or plan.status}"
-        db.update_goal(goal_id, "failed", msg)
-        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
+        # The model call itself failed (bad key, quota, network). The customer gets our sentence and the technical
+        # reason goes to the log; the goal was never planned, so the plan does not count it as started.
+        events.emit("error", message=f"planning failed for {goal_id}: {plan.error or plan.text or plan.status}"[:500])
+        db.update_goal(goal_id, "failed", MODEL_FAIL_TEXT)
+        events.emit("report", goal_id=goal_id, text=MODEL_FAIL_TEXT, agent_id=gm["id"]); return db.get_goal(goal_id)
     if not db.list_tasks(goal_id):
         # A model that answers a planning prompt in prose has not planned. Ask once more, plainly, for tool calls only.
         strict = PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL) + \
@@ -195,7 +205,9 @@ def run_goal(goal_text, llm, goal_id=None):
         try: run_agent(gm, strict, llm, goal_id)
         except Exception as e: events.emit("error", message=f"planning retry: {type(e).__name__}: {e}")
         if db.list_tasks(goal_id): return execute_goal(goal_id, llm)
-        msg = "The General Manager read the goal but created no tasks, twice: once as asked, and once when told to reply only with create_task calls." + (f" Model error: {plan.error}" if plan.error else "")
+        msg = ("The General Manager read the goal but planned nothing, twice: once as asked, and once when told to reply "
+               "only with create_task calls. No work started and no goal was used; run it again, or say the goal a different way.")
+        events.emit("error", message=f"no tasks for {goal_id}: {plan.error or ''}"[:500])
         db.update_goal(goal_id, "failed", msg)
         events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
     return execute_goal(goal_id, llm)
