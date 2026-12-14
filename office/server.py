@@ -561,6 +561,23 @@ class Handler(BaseHTTPRequestHandler):
                 tenancy.Memberships().delete_tenant(tenant)
                 return self._send(200, {"deleted": tenant})
 
+            if p == "/api/account":
+                """Close your own account: the member's path to what the operator does by hand, so nobody has to ask
+                us. The account row, every session of it and every workspace it holds go. Typing the email back is
+                the confirmation, because this cannot be undone."""
+                if not config.ACCOUNTS: raise Err(404, "accounts are off")
+                me = accounts().session_user(self._cookie(config.SESSION_COOKIE))
+                if not me: raise Err(401, "sign in first")
+                if str(self._body().get("confirm", "")).strip().lower() != me["email"]:
+                    raise Err(400, "type your email address to confirm: " + me["email"])
+                gone = [t["tenant_id"] for t in tenancy.Memberships().tenants(me["id"])
+                        if t["tenant_id"] != tenancy.DEMO_TENANT]
+                for t in gone: tenancy.Memberships().delete_tenant(t)
+                accounts().delete_user(me["id"])
+                print(f"account closed by its owner: {me['id']}, workspaces {gone}", flush=True)
+                return self._send(200, {"deleted_user": me["id"], "deleted_workspaces": gone},
+                                  headers={"Set-Cookie": f"{config.SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+
             if p == "/api/admin/account":
                 """Close an account for a customer who asks us to. Header-only, like the recovery mint: there is no
                 email sender yet, so an operator does this on request. The account, every session of it and every
