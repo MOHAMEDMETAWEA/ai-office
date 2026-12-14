@@ -145,12 +145,12 @@ class OpenAICompatLLM:
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
-                    _set_provider_left(_left_from(r.headers))      # the provider's own count, when it sends one
+                    _set_provider_left(_left_from(getattr(r, "headers", None)))      # the provider's own count, when it sends one
                     return json.loads(r.read())
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf8", "replace")[:300]
                 daily = e.code == 429 and "per-day" in detail      # daily cap: waiting a few seconds cannot help
-                left = _left_from(e.headers)
+                left = _left_from(getattr(e, "headers", None))
                 _set_provider_left(left if left is not None else (0 if daily else None))
                 if e.code in self.RETRY and attempt < 3 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
                 hint = {401: "invalid API key", 402: "insufficient credits", 429: "rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"}.get(e.code, "")
