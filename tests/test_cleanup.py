@@ -1,7 +1,7 @@
 """A stranger may use the public demo; a stranger may not wipe it."""
 import http.client, json, threading, unittest
 
-from office import config, db, server
+from office import config, db, server, tenancy
 from tests.helpers import fresh
 
 
@@ -50,6 +50,23 @@ class WithToken(Base):
         self.assertEqual(self.call("DELETE", f"/api/goals/{self.gid}", headers={"X-Office-Admin": "wrong"})[0], 403)
         self.assertEqual(self.call("DELETE", f"/api/goals/{self.gid}", headers={"X-Office-Admin": self.admin})[0], 200)
         self.assertIsNone(db.get_goal(self.gid))
+
+    def test_the_operator_can_close_an_account(self):
+        """A customer asks us to close their account: the account, its sessions and its workspace go, and the
+        person cannot sign in afterwards. Header-only, like every other operator path."""
+        user, _code = server.accounts().create_user("close-me@example.com", "a-long-password", "Close Me")
+        tenant = tenancy.new_tenant_id()
+        tenancy.Memberships().add(user["id"], tenant, "owner")
+        self.assertEqual(self.call("DELETE", "/api/admin/account", {"email": "close-me@example.com"})[0], 403)
+        self.assertEqual(self.call("DELETE", "/api/admin/account", {"email": "close-me@example.com"},
+                                   headers={"X-Office-Admin": "wrong"})[0], 403)
+        status, payload = self.call("DELETE", "/api/admin/account", {"email": "close-me@example.com"},
+                                    headers={"X-Office-Admin": self.admin})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["deleted_user"], user["id"])
+        self.assertEqual(payload["deleted_workspaces"], [tenant])
+        self.assertIsNone(server.accounts().find("close-me@example.com"))
+        self.assertIsNone(tenancy.Memberships().role(user["id"], tenant))
 
     def test_the_operator_can_reset(self):
         self.assertEqual(self.call("POST", "/api/reset", headers={"X-Office-Admin": self.admin})[0], 200)
