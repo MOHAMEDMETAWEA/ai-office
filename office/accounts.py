@@ -130,6 +130,21 @@ class Accounts:
             c.execute(sql.adapt("UPDATE sessions SET revoked=1 WHERE user_id=?"), (r["id"],))
         return fresh
 
+    def admin_new_recovery(self, email):
+        """Mint a fresh one-time recovery code for an account, for the operator when there is no email sender.
+
+        The operator reads the code to the customer, and the customer sets their own password with it, so nobody
+        at the desk ever chooses a customer's password. Only the hash is stored, and the code is replaced the
+        moment it is used."""
+        from . import sql
+        email = (email or "").strip().lower()
+        code = secrets.token_urlsafe(10)
+        with self._conn() as c:
+            r = c.execute(sql.adapt("SELECT id FROM users WHERE email=?"), (email,)).fetchone()
+            if not r: raise ValueError("no account with that email")
+            c.execute(sql.adapt("UPDATE users SET recovery=? WHERE id=?"), (_hash(code), r["id"]))
+        return code
+
     # --- sessions --------------------------------------------------------------
     def new_session(self, user_id, days=SESSION_DAYS):
         from . import sql
