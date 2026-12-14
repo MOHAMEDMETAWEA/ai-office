@@ -62,6 +62,11 @@ The eight skills added in v1.7 come with reference notes and six small Python sc
 ## Revising work
 Open any finished task card and use **Ask for changes**: the owner revises the previous version using your feedback (one extra model call). A blocked task has a **Retry task** button. API: `POST /api/tasks/<id>/revise {"feedback": "..."}` and `POST /api/tasks/<id>/retry`.
 
+## Proof, not claims (the evidence rule)
+A task is done only when its owner can open the file the employee actually wrote. Every employee has `write_file`, and the brief it is given says so. A task that ends without one keeps its text, moves to its own **Finished, no proof** column and is marked unproven instead of done; the card shows a **proof** chip that opens the file (`GET /api/artefacts/<task>/<name>`, served only to its own office).
+
+There is no exception for approval-only tasks. The artefact of an approval request is the request document itself: what is being asked, what it costs, what happens on approval, and what happens if it is refused. An employee that wants your signature and cannot show you the page you are signing is not ready to ask. A rule with a hole in it gets used as the hole.
+
 ## Run with Docker (one command)
 ```bash
 docker compose up --build        # then open http://localhost:8000
