@@ -695,12 +695,12 @@ function openData(){
   ['بنحفظ إيه:', 'حسابك (الاسم والإيميل)، ومكتبك، والشغل اللي جواه — الأهداف اللي بتكتبها، والمهام اللي فريقك بينفذها، والتقارير اللي مكتبك بيكتبها، والملفات اللي بترفعها.'],
   ['ليه:', 'عشان المكتب يشتغل ويعرضلك شغله.'],
   ['تحسين المنتج:', 'ممكن نستخدم أهدافك والشغل اللي طلع منها عشان نحسّن المنتج. مش بنبيعها ومش بننشرها.'],
-  ['الحذف:', 'اطلب مننا، وهنحذف حسابك وكل اللي فيه بإيدينا، عادةً في خلال يومين شغل.']
+  ['الحذف:', 'تقدر تمسح شغل المكتب بنفسك من تبويب الهدف، وتقفل حسابك بنفسك من اللوحة دي. ولو مش قادر توصل لأي منهم، اطلب مننا وهنحذف حسابك وكل اللي فيه بإيدينا، عادةً في خلال يومين شغل.']
  ] : [
   ['What we keep:', 'your account (your name and email), your office, and the work inside it - the goals you write, the tasks your team runs, the reports it writes, and the files you upload.'],
   ['Why:', 'to run your office and show you its work.'],
   ['Making the product better:', 'we may use your goals and the work they produced to improve the product. We do not sell it and we do not publish it.'],
-  ['Deleting it:', 'ask us and we delete your account and everything in it, by hand, usually within two working days.']
+  ['Deleting it:', 'you can clear this office\'s work yourself from the Goals tab, and close your account yourself from this panel. If you cannot reach either, ask us and we delete the account and everything in it, by hand, usually within two working days.']
  ];
  $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'بياناتك':'Your data')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
   +'<div class="doc">'+rows.map(r=>'<p><b>'+esc(r[0])+'</b> '+esc(r[1])+'</p>').join('')+'</div>'
