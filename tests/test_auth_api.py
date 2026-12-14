@@ -34,6 +34,27 @@ class AuthApi(unittest.TestCase):
         self.assertTrue(me["csrf"])
         self.assertEqual(self.call("GET", "/api/me")[0].status, 401)
 
+    def test_a_member_can_close_their_own_account_and_its_workspace(self):
+        """The member's own path: no token, the email typed back, and everything of theirs goes with it."""
+        r, b = self.call("POST", "/api/signup", {"email": "closing@example.com", "password": "a long password",
+                                                 "name": "Closing", "company": "Closing Co"})
+        self.assertEqual(r.status, 201)
+        session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
+        cookie = {"Cookie": f"office_session={session}"}
+        _, me = self.call("GET", "/api/me", headers=cookie)
+        csrf, workspace = me["csrf"], me["workspace"]
+        self.assertTrue(workspace)
+        h = {**cookie, "X-CSRF": csrf}
+        r, _ = self.call("DELETE", "/api/account", {"confirm": "wrong@example.com"}, h)
+        self.assertEqual(r.status, 400)
+        self.assertEqual(self.call("GET", "/api/me", headers=cookie)[0].status, 200)   # still there
+        r, b = self.call("DELETE", "/api/account", {"confirm": "closing@example.com"}, h)
+        self.assertEqual(r.status, 200)
+        self.assertEqual(b["deleted_workspaces"], [workspace])
+        self.assertEqual(self.call("GET", "/api/me", headers=cookie)[0].status, 401)
+        self.assertEqual(self.call("POST", "/api/signin",
+                                   {"email": "closing@example.com", "password": "a long password"})[0].status, 401)
+
     def test_a_cookie_session_cannot_change_state_without_the_csrf_header(self):
         r, _ = self.call("POST", "/api/signup", {"email": "c@example.com", "password": "a long password"})
         session = (r.getheader("Set-Cookie") or "").split("office_session=")[1].split(";")[0]
