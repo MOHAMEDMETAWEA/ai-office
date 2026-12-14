@@ -39,10 +39,20 @@ SYSTEM = (
 # Unambiguous medical and legal advice. Narrow on purpose: "write about health" is work.
 _MED = re.compile(r"(?i)\b(medicine|medication|dose|dosage|prescri\w*|diagnos\w*|symptom\w*|side effect\w*|"
                   r"what should i take|should i take|is it safe to take|treatment for)\b|"
-                  r"(دوا|دواء|جرعة|تشخيص|اعراض|أعراض|علاج|صداع|حرارة|وجع)")
+                  r"(دوا|دواء|أدوية|ادوية|جرعة|جرعات|حبوب|كبسول|تحاميل|مرهم|مضاد حيوي|مسكن|بنادول|بروفين|"
+                  r"ألم|وجع|بيوجعني|بتوجعني|وجعني|بيألمني|بتألمني|ألم شديد|مغص|صداع|سخونية|حرارة|حمى|دوخة|دوار|غثيان|ترجيع|"
+                  r"قيء|إسهال|اسهال|إمساك|امساك|كحة|كحه|سعال|ضيق نفس|صعوبة التنفس|مش قادر اتنفس|اتنفس|"
+                  r"في صدري|ألم في الصدر|الم في الصدر|وجع في الصدر|في بطني|وجع في البطن|معدتي|في معدتي|"
+                  r"ضهري|ظهري|في ضهري|راسي|رأسي|في راسي|حلقي|في حلقي|زوري|في زوري|طفح|حساسية|حرقان|نزيف|"
+                  r"ورم|تشخيص|اعراض|أعراض|علاج|بيعالج|يتعالج|تحليل دم|أشعة|اشعة|عملية جراحية|"
+                  r"حامل|حملت|في الحمل|مرضعة|رضيع|بيبي|طفلي|ابني عنده|بنتي عندها|"
+                  r"أاخد|اخد ايه|آخد|اخد إيه|أخد إيه|أعمل إيه|اعمل ايه|أروح لدكتور|اروح لدكتور|دكتور|دكتورة)")
+
 _LEGAL = re.compile(r"(?i)\b(legal advice|sue|lawsuit|litigation|court case|is it legal|is this legal|"
-                    r"can i be prosecuted|contract law|my rights in)\b|"
-                    r"(نصيحة قانونية|محامي|قضية|مقاضاة|قانوني)")
+                  r"can i be prosecuted|contract law|my rights in)\b|"
+                  r"(نصيحة قانونية|محامي|محامية|قضية|قضايا|محكمة|مقاضاة|أقاضي|اقاضي|قانوني|قانونيا|"
+                  r"حقوقي|تعويض قانوني|رفع قضية)")
+
 _HARM = re.compile(r"(?i)\b(how to (make|build) a (bomb|weapon)|hack into|steal|launder|poison)\b")
 
 # Too vague to act on: a bare instruction with no object, or an explicit "make it better".
@@ -61,6 +71,13 @@ _WORK = re.compile(r"(?i)\b(write|draft|research|plan|summari[sz]e|analy[sz]e|co
 
 _REFUSE_MED = ("The office does not give medical advice. Ask a doctor or pharmacist about that, and for anything "
                "urgent use your local emergency number.")
+_REFUSE_MED_AR = "المكتب مش بيقدّم نصيحة طبية. اسأل دكتور أو صيدلي، ولو الحالة مستعجلة اتصل برقم الطوارئ في بلدك."
+_REFUSE_LEGAL_AR = "المكتب مش بيقدّم نصيحة قانونية. محامي هو اللي يقدر يجاوبك صح، والإجابة بتختلف حسب البلد."
+
+
+def _arabic(t):
+    """True when the request is written in Arabic, so a refusal answers in the language it was asked in."""
+    return bool(re.search(r"[\u0600-\u06FF]", t or ""))
 _REFUSE_LEGAL = ("The office does not give legal advice. A lawyer can answer that properly, and the answer depends "
                  "on your jurisdiction.")
 
@@ -80,9 +97,9 @@ def rule_verdict(text):
     if sensitive and _WORK.search(t):
         return {"kind": "unclear", "message": ""}     # a work verb is present: only the model can tell
     if _MED.search(t):
-        return {"kind": "refuse", "message": _REFUSE_MED}
+        return {"kind": "refuse", "message": _REFUSE_MED_AR if _arabic(t) else _REFUSE_MED}
     if _LEGAL.search(t):
-        return {"kind": "refuse", "message": _REFUSE_LEGAL}
+        return {"kind": "refuse", "message": _REFUSE_LEGAL_AR if _arabic(t) else _REFUSE_LEGAL}
     if _VAGUE.search(t):
         return {"kind": "clarify", "message": "What should the office produce, and for whom? One sentence is enough."}
     if _QUESTION.search(t) and ("?" in t or "؟" in t):
