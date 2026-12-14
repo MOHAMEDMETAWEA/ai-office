@@ -683,6 +683,10 @@ Object.assign(AR,{
  'Signed in as':'مسجّل دخول باسم','Reset view':'إرجاع العرض'
 });
 ARP.push([/^Your office comes with (\d+) teammates already\. Name it, say what the business does, and add the roles that business usually needs\.$/,'مكتبك جواه $1 زميل بالفعل. سمّيه، وقول بيعمل إيه، وضيف الوظايف اللي النشاط ده بيحتاجها.']);
+/* The two lines that sit beside the plan in the header are set as text, not markup, so they translate by pattern. */
+ARP.push([/^Live model: (.+)$/,'الموديل الشغال: $1'],
+         [/^(\d+) of (\d+) calls left today$/,'$1 من $2 نداء متاح النهاردة'],
+         [/^(\d+) of (\d+) goals used today$/,'$1 من $2 هدف النهاردة']);
 let LANG=localStorage.getItem('lang')==='ar'?'ar':'en';
 function trText(t){const k=t.trim();if(!k)return t;let r=AR[k];if(!r){for(const[re,to]of ARP)if(re.test(k)){r=k.replace(re,to);break}}
  if(!r&&/(^|\s)[·—] /.test(k)){const parts=k.split(/(\s?[·—]\s)/);const o=parts.map(x=>AR[x.trim()]||x);if(o.join('')!==k)r=o.join('')}
