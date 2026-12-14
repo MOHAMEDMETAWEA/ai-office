@@ -239,7 +239,10 @@ class MockLLM:
             if p.startswith("MEETING_SUMMARY:"):
                 return [("create_task", {"owner": "Copywriter", "title": "Follow up on meeting", "description": "Write the follow-up note."})]
         if role == "HR Manager" and "Hire" in p:
-            return [("request_new_employee", {"name": "Dina", "role": "Social Media Manager",
+            # The task asks for a JD and a hire request, and a task without a file the owner can open is unproven.
+            # So the stand-in drafts the JD first, exactly as a real HR employee would.
+            return [("write_file", {"name": "job-description.md", "content": "**Job description - Social Media Manager**\n\nPlan and write social posts, track engagement, propose improvements."}),
+                    ("request_new_employee", {"name": "Dina", "role": "Social Media Manager",
                     "job_description": "Plan and write social posts, track engagement, propose improvements.",
                     "tools": ["load_skill", "remember"], "skills": ["copywriting-style"]})]
         if role == "Executive Assistant" and "brief" in p.lower():
