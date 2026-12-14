@@ -6,6 +6,7 @@ in work_task - and the file is tested through the route the owner actually click
 import http.client, json, os, threading, unittest
 
 from office import artefacts, config, db, server
+from office.agents import RunResult
 from tests.helpers import fresh
 
 
@@ -70,7 +71,7 @@ class Evidence(unittest.TestCase):
     def test_a_task_that_finishes_without_a_file_is_unproven_and_says_so(self):
         from office import orchestrator
         saved = orchestrator.run_agent
-        orchestrator.run_agent = lambda *a, **k: orchestrator.RunResult("here is my report", "ok", 1, 10, 10)
+        orchestrator.run_agent = lambda *a, **k: RunResult("here is my report", "ok", 1, 10, 10)
         try:
             t = self.a_task()
             orchestrator.work_task(db.get_task(t["id"]), None)
@@ -86,7 +87,7 @@ class Evidence(unittest.TestCase):
         saved = orchestrator.run_agent
         def fake(emp, prompt, llm, goal_id=None, task_id=None, **k):
             artefacts.write(task_id, "report.md", "# Report\n\nthe work")
-            return orchestrator.RunResult("# Report\n\nthe work", "ok", 1, 10, 10)
+            return RunResult("# Report\n\nthe work", "ok", 1, 10, 10)
         orchestrator.run_agent = fake
         try:
             t = self.a_task()
