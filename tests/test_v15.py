@@ -1,5 +1,5 @@
 import io, json, time, unittest, zipfile
-from office import config, db, evals, orchestrator, skills
+from office import artefacts, config, db, evals, orchestrator, skills
 from office.llm import ScriptedLLM, text_resp, tool_resp
 from tests.test_server import Api
 from tests.helpers import fresh
@@ -39,6 +39,9 @@ class AutoRevise(unittest.TestCase):
                 n["i"] += 1
                 return text_resp("ok" if n["i"] == 1 else "# Headlines\n1. Warm cups, warm days.\n2. Tea, unhurried.\n3. Steep a little joy.\n\nI recommend option 1 because it leads with the benefit.")
             llm = ScriptedLLM(h)
+            # This test is about the revision loop, so the proof a real employee would write is put on the task
+            # first; the evidence gate has its own tests and must not decide this one.
+            artefacts.write(t["id"], "headlines.md", "# Headlines\n1. Warm cups, warm days.")
             orchestrator.work_task(t, llm)
             self.assertEqual(n["i"], 2)
             self.assertIn("Automatic quality check", str(llm.calls[1][1][0]["content"]))
@@ -46,7 +49,8 @@ class AutoRevise(unittest.TestCase):
             self.assertEqual(db.q1("SELECT score FROM evals WHERE task_id=? ORDER BY id DESC LIMIT 1", (t["id"],))["score"], 1.0)
             # a second thin output after feedback does not loop
             n["i"] = -10; config.AUTO_REVISE = 0.9
-            t2 = db.create_task(gid, "Again", "x", copy["id"], None); llm2 = ScriptedLLM(lambda s, m: text_resp("no")); orchestrator.work_task(t2, llm2); self.assertEqual(len(llm2.calls), 2)
+            t2 = db.create_task(gid, "Again", "x", copy["id"], None); artefacts.write(t2["id"], "again.md", "again")
+            llm2 = ScriptedLLM(lambda s, m: text_resp("no")); orchestrator.work_task(t2, llm2); self.assertEqual(len(llm2.calls), 2)
         finally: config.AUTO_REVISE = 0
 
     def test_off_by_default(self):
