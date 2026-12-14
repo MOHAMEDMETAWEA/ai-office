@@ -711,6 +711,12 @@ function openData(){
 /* ---------- confirmations as sheets, not browser dialogs: a warning a screenshot can show ---------- */
 function clearWorkSheet(){
  const ar=LANG==='ar';
+ const goals=(D.goals||[]).length, tasks=(D.tasks||[]).length, apps=(D.approvals||[]).length;
+ if(!goals && !tasks && !apps){
+  $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'حذف شغل المكتب':'Clear this office\'s work')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
+   +'<div class="doc"><p>'+(ar?'مفيش حاجة تتحذف في المكتب ده دلوقتي: ولا هدف، ولا مهمة، ولا تقرير، ولا طلب موافقة.':'There is nothing to clear in this office right now - no goals, no tasks, no reports and no approval requests.')+'</p></div>'
+   +'<div class="row" style="margin-top:12px"><button class="sm" id="cw-no">'+(ar?'تمام':'Close')+'</button></div>';
+  $('#modal').classList.add('on');$('#mclose').onclick=closeModal;$('#cw-no').onclick=closeModal;return}
  $('#sheet').innerHTML='<div class="top"><div style="flex:1;min-width:0"><h2>'+(ar?'حذف شغل المكتب':'Clear this office\'s work')+'</h2></div><button id="mclose" aria-label="Close">✕</button></div>'
   +'<div class="doc"><p>'+(ar?'هيتحذف: كل الأهداف، وكل المهام، وكل التقارير، وكل طلبات الموافقة في المكتب ده.':'This deletes every goal, every task, every report and every approval request in this office.')+'</p>'
   +'<p>'+(ar?'بيفضل زي ما هو: الفريق، والمهارات، والشركة، وحسابك.':'What stays: the team, the skills, the company and your account.')+'</p>'
