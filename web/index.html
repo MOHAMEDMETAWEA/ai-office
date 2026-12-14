@@ -684,6 +684,7 @@ Object.assign(AR,{
 });
 ARP.push([/^Your office comes with (\d+) teammates already\. Name it, say what the business does, and add the roles that business usually needs\.$/,'مكتبك جواه $1 زميل بالفعل. سمّيه، وقول بيعمل إيه، وضيف الوظايف اللي النشاط ده بيحتاجها.']);
 /* The two lines that sit beside the plan in the header are set as text, not markup, so they translate by pattern. */
+Object.assign(AR,{'- your own workspace needs an account; the demo above does not':'- مساحة شغل لوحدك محتاجة حساب؛ الديمو اللي فوق مش محتاج.'});
 ARP.push([/^Live model: (.+)$/,'الموديل الشغال: $1'],
          [/^(\d+) of (\d+) calls left today$/,'$1 من $2 نداء متاح النهاردة'],
          [/^(\d+) of (\d+) goals used today$/,'$1 من $2 هدف النهاردة']);
