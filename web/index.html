@@ -713,7 +713,7 @@ function authSheet(){const m=$('#modal');
   +'<label class="fl" for="apw">Password</label><input id="apw" type="password" placeholder="password (10+ characters)" autocomplete="current-password">'
   +'<label class="fl" for="anm">Your name</label><input id="anm" type="text" placeholder="your name (new accounts only)" autocomplete="name">'
   +'<label class="fl" for="aco">Company name</label><input id="aco" type="text" placeholder="company name (new accounts only)"></div>'
-  +'<div class="row" style="margin-top:10px"><button class="p" id="adoin">Sign in</button><button class="sm" id="aup">Create account</button></div>'
+  +'<div class="row" style="margin-top:10px"><button class="p" id="adoin">Sign in</button><button class="sm" id="aup">Create account</button><button class="sm" id="arec">I have a recovery code</button></div>'
   +'<div id="amsg" class="mut" style="margin-top:10px;font-size:12.5px">There is no email sender yet: a new account gets a one-time recovery code to write down.</div>';
  m.classList.add('on'); $('#mclose').onclick=closeModal;
  const go=async(signup)=>{const em=$('#aem').value.trim(),pw=$('#apw').value,nm=$('#anm').value.trim(),co=($('#aco')||{}).value||'';
@@ -723,7 +723,25 @@ function authSheet(){const m=$('#modal');
     return}
    closeModal(); toast('Signed in');
   }catch(e){$('#amsg').textContent=e.message}};
- $('#adoin').onclick=()=>go(false); $('#aup').onclick=()=>go(true);
+ $('#adoin').onclick=()=>go(false); $('#aup').onclick=()=>go(true); $('#arec').onclick=recoverSheet;
+}
+/* There is no email sender, so a forgotten password used to be the end of the account. The recovery code is the
+   way back, and this is the screen that spends it. It always shows the replacement code: the old one dies here. */
+function recoverSheet(){const m=$('#modal');
+ $('#sheet').innerHTML='<div class="top"><h2>Use a recovery code</h2><span class="sp"></span><button id="mclose" aria-label="Close">x</button></div>'
+  +'<p class="mut" style="margin:10px 0">The code you wrote down when the account was made. Setting a password here replaces it, so write the new one down.</p>'
+  +'<div class="row" style="flex-direction:column;align-items:stretch;gap:8px">'
+  +'<label class="fl" for="rem">Email</label><input id="rem" type="email" placeholder="you@company.com" autocomplete="username">'
+  +'<label class="fl" for="rcd">Recovery code</label><input id="rcd" type="text" placeholder="the code you wrote down" autocomplete="one-time-code">'
+  +'<label class="fl" for="rpw">New password</label><input id="rpw" type="password" placeholder="new password (10+ characters)" autocomplete="new-password"></div>'
+  +'<div class="row" style="margin-top:10px"><button class="p" id="rgo">Set my password</button></div>'
+  +'<div id="rmsg" class="mut" style="margin-top:10px;font-size:12.5px">Lost the code too? Whoever runs your office can issue a new one.</div>';
+ m.classList.add('on'); $('#mclose').onclick=closeModal;
+ $('#rgo').onclick=async()=>{const em=$('#rem').value.trim(),cd=$('#rcd').value.trim(),pw=$('#rpw').value;
+  try{const r=await post('/api/recover',{email:em,code:cd,new:pw});
+   await loadMe(); doRefresh();
+   $('#rmsg').innerHTML='<b style="color:var(--warn)">Write this down now: '+esc(r.recovery_code)+'</b><br>That is your new recovery code; the old one no longer works.';
+  }catch(e){$('#rmsg').textContent=e.message}};
 }
 function switchSheet(others){const m=$('#modal');
  if(!others||!others.length){
