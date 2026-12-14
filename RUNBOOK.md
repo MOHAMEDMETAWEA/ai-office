@@ -70,3 +70,13 @@ Operational facts about this service, each one learned by doing it.
   one commit and the test that looked the employee up by name followed in the next, so the run in between was red by
   construction; with the audit test also red that evening, three consecutive runs failed for avoidable reasons. A red
   run you cannot explain trains everyone to ignore red, so the split is never worth it.
+
+## Known gaps
+
+- **Language is per browser, not per account.** `web/index.html` reads `LANG` from `localStorage`, so a customer
+  whose account is Arabic gets an English office until they find the عربي button. Parked on purpose while there is
+  one user; the trigger to fix it is the first real signup, and the fix is an account field that wins over the
+  browser, not a louder language button. Do not let an Arabic-speaking customer be the one who finds it.
+- **Costs are USD estimates from assumed token prices**, shown on the Stats and task screens. That is an internal
+  number, not a claim about anyone's money, because nothing is priced to a customer yet. It becomes a real claim
+  the moment the hosted plan is sold, and then it must read in the customer's currency.
