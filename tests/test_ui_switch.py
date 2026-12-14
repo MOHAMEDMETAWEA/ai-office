@@ -168,8 +168,11 @@ class AccountSwitch(unittest.TestCase):
         self.audit("account A after switching back", eventually=True, goals=lambda n: n >= 1,
                    setup_name=lambda v: v in (None, "", "Alpha Coffee Roasters"))
         self.sign_in("switch-b@example.com", "Switch-b-pass-1")
+        # The same read-once race the first audit was fixed for: signing in makes the session live before doRefresh
+        # has filled the page, so one read can catch the setup card still empty. Poll for the same values instead of
+        # reading once - the assertion does not change, only the patience behind it.
         self.audit(
-            "account B after a second switch",
+            "account B after a second switch", eventually=True,
             setup_stage=lambda t: "set up your office" in (t or "").lower(),
             setup_name="Beta Pottery Studio",
             goals=0, tasks=0, feed="", ticker="",
