@@ -241,6 +241,11 @@ class UIPolish(UI):
         self.assertEqual(pg.input_value("#coowner"), "")
         pg.fill("#coowner", "Mohamed M"); pg.fill("#coname", "Nile Shop"); pg.select_option("#cotype", "ecommerce"); pg.click("#cosave")
         pg.wait_for_function("document.getElementById('sub').textContent=='Nile Shop' && document.getElementById('coteam')", timeout=15000)
+        # The header name and the OWNER global come from two different places: #sub is drawn from the save response
+        # and OWNER is set inside renderCompany, which fetches /api/company after the save. Reading OWNER at the
+        # moment #sub changes caught it still holding "" and failed run 198, then passed on the next identical run.
+        # Poll for the value we know is coming, then assert it (RUNBOOK: never read once for a value in flight).
+        pg.wait_for_function("OWNER==='Mohamed M'", timeout=15000)
         self.assertEqual(pg.evaluate("OWNER"), "Mohamed M")
         n0 = pg.evaluate("window.__office.D.employees.length"); a0 = pg.evaluate("window.__office.D.approvals.length")
         pg.click("#coteam")
