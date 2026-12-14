@@ -64,13 +64,30 @@ def migrate_owner_name():
     db.x("UPDATE employees SET name='Mohamed' WHERE lower(role)='general manager' AND lower(name)='ramy'")
     db.meta_put("owner_name_migration", str(OWNER_NAME_MIGRATION))
 
+EVIDENCE_MIGRATION = 1
+
+def with_evidence(tools):
+    """Every employee delivers work as a file, so every employee needs the one tool that writes one. Without it a
+    task can never carry proof, and an office where nothing can be proven is the same as one where anything can."""
+    return list(tools) if "write_file" in tools else list(tools) + ["write_file"]
+
+def migrate_evidence_tools():
+    """Offices created before the evidence model gave nobody a way to produce proof. Give them all one, once."""
+    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    if db.q1("SELECT v FROM meta WHERE k='evidence_tools_migration'"): return
+    import json
+    for e in db.list_employees():
+        t = list(e.get("tools") or [])
+        if "write_file" not in t: db.x("UPDATE employees SET tools=? WHERE id=?", (json.dumps(t + ["write_file"]), e["id"]))
+    db.meta_put("evidence_tools_migration", str(EVIDENCE_MIGRATION))
+
 def seed():
     db.init(); db.migrate_audit_columns(); skills.install_defaults(); providers.seed_demo()
     # a restart kills in-flight work: never leave it looking "in progress" forever
     db.x("UPDATE tasks SET status='blocked', output=COALESCE(output,'Interrupted by a restart') WHERE status='in_progress'")
     db.x("UPDATE goals SET status='needs_attention' WHERE status IN ('planning','in_progress')")
-    if db.list_employees(): migrate_roster_skills(); migrate_owner_name(); return
-    for name, role, tools, sk, jd in ROSTER: db.create_employee(name, role, jd, tools, sk)
+    if db.list_employees(): migrate_roster_skills(); migrate_owner_name(); migrate_evidence_tools(); return
+    for name, role, tools, sk, jd in ROSTER: db.create_employee(name, role, jd, with_evidence(tools), sk)
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); db.meta_put("skills_migration", str(SKILLS_MIGRATION))
     r = db.employee_by_role("AI Researcher"); a = db.employee_by_role("Executive Assistant")
     db.add_schedule("Daily AI digest", r["id"], "Research the most important AI developments of the last 24 hours and write a sourced digest.", 86400)
