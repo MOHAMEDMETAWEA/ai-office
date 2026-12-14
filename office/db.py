@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS employees(id TEXT PRIMARY KEY, name TEXT, role TEXT, 
   tools TEXT, skills TEXT, model TEXT, status TEXT DEFAULT 'idle');
 CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, text TEXT, status TEXT, report TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, goal_id TEXT, title TEXT, description TEXT, owner_id TEXT,
-  creator_id TEXT, status TEXT, output TEXT, created_at REAL, updated_at REAL);
+  creator_id TEXT, status TEXT, output TEXT, created_at REAL, updated_at REAL,
+  artefact TEXT, artefact_kind TEXT, artefact_label TEXT);
 CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, employee_id TEXT, task_id TEXT, goal_id TEXT, steps INTEGER,
   input_tokens INTEGER, output_tokens INTEGER, status TEXT, error TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS audit_log(id @PK@, run_id TEXT, employee_id TEXT,
@@ -178,7 +179,8 @@ def create_task(goal_id, title, description, owner_id, creator_id):
     """Returns None when the goal was deleted between the check and the insert (reset/delete racing a run)."""
     tid, now = new_id("task"), time.time()
     with conn() as c:
-        cur = c.execute(sql.adapt("INSERT INTO tasks SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM goals WHERE id=?)"),
+        cur = c.execute(sql.adapt("INSERT INTO tasks(id,goal_id,title,description,owner_id,creator_id,status,output,created_at,updated_at) "
+                                  "SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM goals WHERE id=?)"),
                         (tid, goal_id, title, description, owner_id, creator_id, "backlog", None, now, now, goal_id))
         if cur.rowcount == 0: return None
     return get_task(tid)
@@ -190,6 +192,15 @@ def add_version(tid, output):
 
 def list_versions(tid):
     return q("SELECT id, ts, LENGTH(output) chars, output FROM task_versions WHERE task_id=? ORDER BY id DESC", (tid,))
+
+def set_artefact(tid, kind, value, label=""):
+    """The proof a task is done: something the owner can open, recorded on the task itself so the card, the
+    gate and the API all read the same fact instead of three opinions about it."""
+    x("UPDATE tasks SET artefact=?, artefact_kind=?, artefact_label=?, updated_at=? WHERE id=?",
+      (value, kind, label or value, time.time(), tid))
+
+def clear_artefact(tid):
+    x("UPDATE tasks SET artefact=NULL, artefact_kind=NULL, artefact_label=NULL, updated_at=? WHERE id=?", (time.time(), tid))
 
 def update_task(tid, status, output=None):
     x("UPDATE tasks SET status=?, output=COALESCE(?,output), updated_at=? WHERE id=?", (status, output, time.time(), tid))
@@ -304,6 +315,7 @@ def migrate_audit_columns():
     with conn() as c:
         for col in ("goal_id", "task_id", "user_id"): sql.add_column(c, "audit_log", col)
         sql.add_column(c, "approvals", "requested_by_user")
+        for col in ("artefact", "artefact_kind", "artefact_label"): sql.add_column(c, "tasks", col)
 
 def search_work(query, n=20):
     """Case-insensitive substring search over task titles/outputs and goal reports."""
