@@ -7,6 +7,11 @@ that refuses an unproven task and the route that serves it cannot disagree about
 Only files for now. A URL counts when the office actually fetched it and a screenshot counts when a browser ran,
 and neither of those paths exists yet: adding them to this module without the thing that produces them would be
 the decoration this whole feature exists to prevent.
+
+Where the bytes live: in the database, next to the row that names the file. They used to live only on the
+container's disk, which a deploy wipes, so the task row survived and the file did not - the board showed a proof
+chip and the link returned "that file is not there". The disk is now a cache in front of the store, and the
+store is what `exists` answers from.
 """
 import os, re
 
@@ -22,6 +27,16 @@ def safe_name(name):
     base = os.path.basename(str(name or "").replace("\\", "/")).strip().strip(".")
     base = SAFE.sub("-", base)[:120].strip("-")
     return base or "deliverable.md"
+
+
+def _ctype(name):
+    """The content type for the route, from the file's own extension."""
+    n = (name or "").lower()
+    if n.endswith((".md", ".markdown")): return "text/markdown; charset=utf-8"
+    if n.endswith((".html", ".htm")): return "text/html; charset=utf-8"
+    if n.endswith(".csv"): return "text/csv; charset=utf-8"
+    if n.endswith(".json"): return "application/json; charset=utf-8"
+    return "text/plain; charset=utf-8"
 
 
 def folder(task_id):
@@ -61,26 +76,71 @@ def write(task_id, name, content):
     if len(data) > MAX_BYTES:
         return f"Error: {len(data)} bytes is larger than one artefact may be ({MAX_BYTES}). Split it or trim it."
     n = unique_in_goal(task_id, safe_name(name))
+    ctype = _ctype(n)
+    try:
+        db.save_artefact_bytes(task_id, n, data, ctype)     # the copy a deploy cannot take away
+    except Exception as e:
+        return (f"Error: the file could not be kept where the owner can still open it after the next deploy "
+                f"({type(e).__name__}: {e}). Nothing was recorded, so this task stays unproven until it is.")
     p = path_for(task_id, n)
-    os.makedirs(folder(task_id), exist_ok=True)
-    with open(p, "wb") as f:
-        f.write(data)
+    try:
+        os.makedirs(folder(task_id), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(data)
+    except OSError:
+        pass                                                # the disk is a cache; the store is the copy that counts
     db.set_artefact(task_id, "file", n, n)
     return (f"Wrote {n} ({len(data)} bytes). The owner can open it from this task's card, and this file is what "
             f"makes the task provable.")
 
 
 def read(task_id, name):
-    """(bytes, content type) for the route, or (None, None) when there is nothing there."""
+    """(bytes, content type) for the route, or (None, None) when there is nothing there.
+
+    The disk first because it is local and free, the store second because a deploy empties the disk. A file
+    recovered from the store is written back to disk, so only the first read after a deploy crosses the network."""
     p = path_for(task_id, name)
-    if not p or not os.path.isfile(p):
+    if p and os.path.isfile(p):
+        with open(p, "rb") as f:
+            return f.read(), _ctype(p)
+    body, ctype = db.load_artefact_bytes(task_id, safe_name(name))
+    if body is None:
         return None, None
-    with open(p, "rb") as f:
-        body = f.read()
-    ctype = "text/markdown; charset=utf-8" if p.endswith((".md", ".markdown")) else "text/plain; charset=utf-8"
-    return body, ctype
+    if p:
+        try:
+            os.makedirs(folder(task_id), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(body)
+        except OSError:
+            pass
+    return body, ctype or _ctype(name)
 
 
-def exists(task_id, name):
+def exists(task_id, name, stored=None):
+    """Whether the owner can open this file right now - the question the board is supposed to be answering.
+
+    `stored` is the set from db.stored_artefact_names(); a caller rendering many cards passes it once so the
+    page costs one query instead of one per card."""
     p = path_for(task_id, name)
-    return bool(p and os.path.isfile(p))
+    if p and os.path.isfile(p):
+        return True
+    n = safe_name(name)
+    if stored is not None:
+        return (task_id, n) in stored
+    return db.has_artefact_bytes(task_id, n)
+
+
+def proven(task_id):
+    """A task is proven when it names a file and that file can be fetched.
+
+    One rule, asked by the gate that closes a task and by the board that shows it, so "done" cannot mean one
+    thing to the run and another to the person reading the card."""
+    t = db.get_task(task_id) or {}
+    return bool(t.get("artefact")) and exists(task_id, t["artefact"])
+
+
+def missing_in(tasks, stored=None):
+    """Ids of tasks marked done whose file cannot be fetched: the board's one source for "file missing"."""
+    stored = db.stored_artefact_names() if stored is None else stored
+    return {t["id"] for t in tasks
+            if t.get("status") == "done" and t.get("artefact") and not exists(t["id"], t["artefact"], stored)}
