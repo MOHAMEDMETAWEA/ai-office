@@ -96,9 +96,11 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
         try:
             from .llm import served_model
             _s = served_model()
-            if _s.get("model"):
+            # Only when the chain actually climbed: a run that stayed on the first model is not news, and an
+            # event on every run would bury the one case the page needs to show - which model rescued this task.
+            if _s.get("model") and (_s.get("climbs") or 0) > 0:
                 events.emit("model_served", task_id=task_id, goal_id=ctx.goal_id, model=_s["model"],
-                            climbs=_s.get("climbs") or 0, employee=emp["name"])
+                            climbs=_s["climbs"], employee=emp["name"])
         except Exception:
             pass      # legibility is not worth failing a finished run over
     if announce: events.emit("agent_state", agent_id=emp["id"], name=emp["name"], state="idle", run_status=status)
