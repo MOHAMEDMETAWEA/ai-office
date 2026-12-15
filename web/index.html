@@ -360,6 +360,7 @@ document.addEventListener('click',async e=>{
    // instead of claiming the office started work it never started.
    if(r&&r.status==='refused')toast(r.message||'The office will not help with that.','err');
    else if(r&&r.status==='needs_clarification')toast(r.message||'The office needs one more detail.');
+   else if(r&&r.status==='queued')toast(r.message||'Queued: this will run when the plan resets, and it is kept until then.');
    else toast('Sent to the General Manager');
   }catch(err){toast(err.message)}
   // refresh() debounces 150ms and then fetches, so the card sat there for a second after the toast, which reads
@@ -411,6 +412,7 @@ $('#run').onclick=async()=>{const t=$('#goal').value.trim();if(!t)return;$('#run
   // person can change it rather than retype it.
   if(r&&r.status==='refused')toast(r.message||'The office will not help with that.','err');
   else if(r&&r.status==='needs_clarification')toast(r.message||'The office needs one more detail.');
+  else if(r&&r.status==='queued'){toast(r.message||'Queued: this will run when the plan resets, and it is kept until then.');$('#goal').value='';}
   else $('#goal').value='';
   try{gcount()}catch(_){}await doRefresh()}catch(e){toast(e.message,'err')}
  $('#run').disabled=false};
