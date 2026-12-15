@@ -57,7 +57,14 @@ def metrics():
     by_status = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM tasks GROUP BY status")}
     ev = db.eval_summary()
     calls = calls_today()
+    # Capacity, counted from the tables rather than estimated: what one completed task costs in provider calls, and
+    # how many tasks needed a second run. The capacity model quotes these two numbers, so they are observed facts.
+    done = db.q1("SELECT COUNT(*) n FROM tasks WHERE status='done'")["n"]
+    steps = db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs")["n"]
+    reworked = db.q1("SELECT COUNT(*) n FROM (SELECT task_id FROM runs GROUP BY task_id HAVING COUNT(*)>1) AS r")["n"]
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
+            "completed_tasks": done, "reworked_tasks": reworked,
+            "calls_per_completed_task": (round(steps / done, 2) if done else None),
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),
             # The provider's own remaining count for the key, or None when it has not told us. The header prefers it,
             # because it is the number that actually decides whether the next call works.
