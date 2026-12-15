@@ -176,7 +176,9 @@ def drain_queue(llm=None, start=None):
     started = []
     while True:
         st = goal_plan()
-        if st["goals_per_day"] and st["goals_today"] >= st["goals_per_day"]: return started
+        # Count what this call has already started, not only what the table reports: a start this loop made must
+        # spend the allowance here even when the plan it re-reads has not caught up yet.
+        if st["goals_per_day"] and st["goals_today"] + len(started) >= st["goals_per_day"]: return started
         q = db.q("SELECT id, text FROM goals WHERE status=? ORDER BY created_at", (QUEUED,))
         if not q: return started
         g = q[0]
