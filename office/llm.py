@@ -160,7 +160,11 @@ class OpenAICompatLLM:
                 raise LLMError(f"network error: {e}")
 
     def _candidates(self, model):
-        if model != "auto-free": return [model]
+        # LLM_MODEL may be an ordered list, and the caller already moves to the next candidate when one answers 429
+        # with fallback set. Every free model is rate-limited at its upstream at some hour, and a planning call that
+        # dies because one provider is busy is not a product: the list is the whole mechanism.
+        if model and model != "auto-free":
+            return [m.strip() for m in model.split(",") if m.strip()]
         ids = free_tool_models(config.OPENAI_BASE_URL)[:4]
         if not ids: raise LLMError("no free tool-capable models found in the catalogue; set LLM_MODEL explicitly (python -m office.models)")
         if _sticky["model"] in ids: ids = [_sticky["model"]] + [i for i in ids if i != _sticky["model"]]
