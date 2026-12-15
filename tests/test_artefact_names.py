@@ -12,10 +12,10 @@ from office import artefacts, db, evals
 class UniqueNames(unittest.TestCase):
     def setUp(self):
         helpers.fresh()
-        self.goal = db.create_goal("morning brief", "in_progress")
+        self.gid = db.create_goal("morning brief", "in_progress")      # returns the goal id
         emp = db.list_employees()[0]
-        self.a = db.create_task(self.goal["id"], "first brief", "write it", emp["id"], emp["id"])
-        self.b = db.create_task(self.goal["id"], "second brief", "write it", emp["id"], emp["id"])
+        self.a = db.create_task(self.gid, "first brief", "write it", emp["id"], emp["id"])
+        self.b = db.create_task(self.gid, "second brief", "write it", emp["id"], emp["id"])
 
     def test_the_second_task_gets_its_own_name(self):
         artefacts.write(self.a["id"], "morning-brief.md", "# one\n\nfirst deliverable")
