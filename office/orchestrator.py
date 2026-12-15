@@ -9,12 +9,14 @@ PLAN = """PLAN: The CEO gave this goal:
 Team roster:
 {roster}
 Break the goal into at most {n} concrete tasks and assign each to the best teammate with the create_task tool.
+Create the tasks in the order they must happen: when a task uses another task's work (a report, a file, a set of drafts), create it after the task that produces that work.
 Hiring requests go to the HR Manager. Do not assign tasks to yourself. When done, reply with one line."""
 
 REVIEW = """REVIEW: Goal: \"\"\"{goal}\"\"\"
 Team outputs:
 {outputs}
-Write a short report to the CEO: what was delivered, key results, anything blocked or needing a decision."""
+Write a short report to the CEO: what was delivered, key results, anything blocked or needing a decision.
+Name only the files that appear on a File: line above, and only the tasks listed above. Never invent a file name, a draft id or a link that is not in this list: if something is missing, say it is missing."""
 
 def roster_text(exclude_id=None):
     return "\n".join(f"- {e['name']} — {e['role']}" for e in db.list_employees() if e["id"] != exclude_id)
@@ -36,7 +38,9 @@ def upstream_text(task, done_tasks):
     for t in done_tasks:
         if t["status"] != "done" or not t["output"]: continue
         who = (db.get_employee(t["owner_id"]) or {}).get("name", "teammate")
-        parts.append(f"### {who} - {t['title']}\n{t['output'][:CTX_CHARS]}")
+        art = t.get("artefact")
+        head = f"### {who} - {t['title']}" + (f"\nFile: {art}" if art else "")
+        parts.append(f"{head}\n{t['output'][:CTX_CHARS]}")
     return "\n\n".join(parts)
 
 
@@ -167,15 +171,19 @@ def execute_goal(goal_id, llm):
     if not backlog: return goal
     db.update_goal(goal_id, "in_progress")
     finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
-    for w in range(len(WAVES)):
-        batch = [t for t in backlog if wave_of(t) == w]
-        if not batch: continue
+    # One task at a time, in the order the General Manager created them. A task that uses another task's
+    # work has to see it: wave-by-role used to run the copywriter before the assistant who gathered the
+    # mail, so the writer asked the customer for content the office already had, and the packager running
+    # beside it invented file names to cover the gap. Parallelism is a speed feature; this is correctness.
+    for t in backlog:
         ctx = upstream_text(None, finished)
-        with ThreadPoolExecutor(max_workers=4) as ex: list(ex.map(_in_company(tenant, user, llm, ctx), batch))
-        if not db.get_goal(goal_id): return db.get_goal(goal_id)      # deleted or reset while the wave ran
+        _in_company(tenant, user, llm, ctx)(t)
+        if not db.get_goal(goal_id): return db.get_goal(goal_id)      # deleted or reset while the task ran
         finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
     tasks = db.list_tasks(goal_id)
-    outs = "\n\n".join(f"## {db.get_employee(t['owner_id'])['name']} — {t['title']} [{t['status']}]\n{t['output']}" for t in tasks)
+    outs = "\n\n".join(f"## {db.get_employee(t['owner_id'])['name']} — {t['title']} [{t['status']}]"
+                        + (f"\nFile: {t['artefact']}" if t.get("artefact") else "\nFile: none")
+                        + f"\n{t['output']}" for t in tasks)
     try:
         rep = run_agent(gm, REVIEW.format(goal=goal["text"], outputs=outs), llm, goal_id)
         text = rep.text
