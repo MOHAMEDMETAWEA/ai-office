@@ -1,7 +1,7 @@
 """Goal lifecycle: GM plans -> owners execute in waves (research, makers, reviewers; parallel inside a wave) -> GM reviews and reports to the CEO."""
 import re
 from concurrent.futures import ThreadPoolExecutor
-from . import config, db, evals, events, intent
+from . import artefacts, config, db, evals, events, intent
 from .agents import run_agent
 
 PLAN = """PLAN: The CEO gave this goal:
@@ -92,6 +92,23 @@ def budget_note(tasks, goal_text):
             "so the work stopped before it finished. What is above is what was actually delivered; the rest needs "
             "a re-run once the budget resets at midnight UTC.")
 
+def integrity_note(tasks, missing, goal_text):
+    """A line the product writes into the report when a file it promised cannot be fetched.
+
+    The board and the report disagreed about the same goal - the board said 2 of 2 done while the report opened
+    with "delivered in part" - because each computed its own answer from a different fact. The file's existence is
+    the fact. Both read it now, and when it is gone the report says so in the same words as the card."""
+    if not missing:
+        return ""
+    names = [t.get("artefact") or t["id"] for t in tasks if t["id"] in missing]
+    if re.search(r"[\u0600-\u06FF]", goal_text or ""):
+        return ("\n\n---\n\n**ملاحظة من المكتب:** الملفات دي اتسجلت كمُسلَّمة بس مش موجودة في المخزن دلوقتي، "
+                "فمينفعش تفتحها: " + "، ".join(names) + ". المهام دي مش محسوبة كـ«خلصت» لحد ما الملفات ترجع.")
+    return ("\n\n---\n\n**A note from the office:** these files were recorded as delivered but are not in the store, "
+            "so they cannot be opened: " + ", ".join(names) + ". Those tasks are not counted as done until the "
+            "files are back.")
+
+
 # What the person sees when the model itself did not answer. Ours, because the provider's own words carry their pricing
 # and their links, and a customer's report is not a place for another company's sales copy.
 MODEL_FAIL_TEXT = ("The model did not answer, so nothing was planned and nothing ran. No goal was used: this one is "
@@ -149,9 +166,10 @@ def work_task(task, llm, context="", feedback="", previous=""):
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
         if status == "blocked":
             out = blocked_text(res, task, out)
-        elif not (db.get_task(task["id"]) or {}).get("artefact"):
-            # A task that finished without something the owner can open is not done: it is a claim. It keeps the
-            # text it produced, sits in its own column, and says what would make it provable.
+        elif not artefacts.proven(task["id"]):
+            # A task that finished without something the owner can actually open is not done: it is a claim. It keeps
+            # the text it produced, sits in its own column, and says what would make it provable. The check is the
+            # file's existence, not the row that names it: a row survives a deploy and its bytes did not.
             status, out = "unproven", unproven_text(out)
     except Exception as e:
         status, out = "blocked", blocked_text(None, task, "", reason=f"{type(e).__name__}: {e}")
@@ -206,7 +224,10 @@ def execute_goal(goal_id, llm):
         events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
         return db.get_goal(goal_id)
     text = text + budget_note(tasks, goal.get("text", ""))
-    db.update_goal(goal_id, "done" if all(t["status"] == "done" for t in tasks) else "needs_attention", text)
+    missing = artefacts.missing_in(tasks)
+    text = text + integrity_note(tasks, missing, goal.get("text", ""))
+    delivered = all(t["status"] == "done" for t in tasks) and not missing
+    db.update_goal(goal_id, "done" if delivered else "needs_attention", text)
     events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
     return db.get_goal(goal_id)
 
