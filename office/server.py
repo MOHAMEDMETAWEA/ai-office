@@ -347,6 +347,32 @@ def spawn(fn, *a, key=None):
                     if key: _slots.pop(key, None)
     threading.Thread(target=run, daemon=True).start()
 
+def board_tasks(rows, stored=None):
+    """Task rows as the board has to show them: a done task whose file cannot be fetched reads "file missing".
+
+    The task row is a claim; the file is the evidence. They lived in different places with different lifetimes,
+    so the row could say done while the link said "that file is not there". This is the one place the board turns
+    a claim into what the owner can actually open."""
+    stored = db.stored_artefact_names() if stored is None else stored
+    missing = artefacts.missing_in(rows, stored)
+    for t in rows:
+        if t["id"] in missing:
+            t["artefact_missing"] = True
+            t["status"] = "file_missing"
+    return rows, missing
+
+
+def goal_view(g, missing=()):
+    """A goal as the board has to show it: never "done" while a file it promised cannot be fetched."""
+    if not g:
+        return g
+    g = dict(g)
+    if g.get("status") == "done" and missing:
+        g["status"] = "needs_attention"
+        g["file_missing"] = len(missing)
+    return g
+
+
 def state():
     emps = db.list_employees()
     scores = {r["task_id"]: r["score"] for r in db.q("SELECT task_id, score FROM evals ORDER BY id")}
@@ -356,7 +382,10 @@ def state():
         t["preview"] = re.sub(r"\s+", " ", out)[:240]      # the card only needs a preview; the modal fetches the full text
         t["score"] = scores.get(t["id"])
         tasks.append(t)
-    return {"employees": emps, "tasks": tasks, "goals": db.list_goals(10),
+    tasks, missing = board_tasks(tasks)
+    goals = [goal_view(g, {t["id"] for t in tasks if t["id"] in missing and t.get("goal_id") == g["id"]})
+             for g in db.list_goals(10)]
+    return {"employees": emps, "tasks": tasks, "goals": goals,
             "approvals": db.list_approvals("pending"), "decided": db.list_decided(20), "schedules": db.list_schedules(), "metrics": evals.metrics(),
             "demo_resets_at": tenancy.demo_resets_at(), "accounts": bool(config.ACCOUNTS), "can_delete": bool(config.ACCOUNTS and tenancy.acting_user()),
             "plan": goal_plan(),
@@ -369,6 +398,9 @@ def state():
 def task_detail(tid):
     t = db.get_task(tid)
     if not t: return None
+    # The card shows a link to this file. If the bytes are gone, the card says so instead of offering a 404.
+    if t.get("artefact"):
+        t["artefact_missing"] = not artefacts.exists(tid, t["artefact"])
     owner = db.get_employee(t["owner_id"]) or {}
     calls = db.q("SELECT a.tool, a.args, a.result_preview, a.ts FROM audit_log a JOIN runs r ON r.id=a.run_id WHERE r.task_id=? ORDER BY a.id", (tid,))
     ev = db.q1("SELECT score, details FROM evals WHERE task_id=? ORDER BY id DESC LIMIT 1", (tid,))
@@ -379,9 +411,11 @@ def task_detail(tid):
 
 def export_goal(g):
     names = {e["id"]: e for e in db.list_employees()}
+    tasks, missing = board_tasks(db.list_tasks(g["id"]))
+    g = goal_view(g, missing)
     out = [f"# {g['text']}", "", f"Status: {g['status']}", ""]
     if g.get("report"): out += ["## Report to the CEO", "", g["report"], ""]
-    for t in db.list_tasks(g["id"]):
+    for t in tasks:
         o = names.get(t["owner_id"], {})
         out += [f"## {t['title']} ({o.get('name', '?')}, {o.get('role', '?')}) [{t['status']}]", "", t.get("output") or "(no output)", ""]
     return "\n".join(out)
@@ -550,9 +584,10 @@ class Handler(BaseHTTPRequestHandler):
                 session_required("the live stream"); return self._sse()
             if p == "/api/chat": return self._send(200, db.history((qs.get("employee_id") or [""])[0], 40))
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
-                g = db.get_goal(m[1]); 
+                g = db.get_goal(m[1])
                 if not g: raise Err(404, "goal not found")
-                return self._send(200, {**g, "tasks": db.list_tasks(m[1]), "usage": db.usage_summary(m[1])})
+                gtasks, gmissing = board_tasks(db.list_tasks(m[1]))
+                return self._send(200, {**goal_view(g, gmissing), "tasks": gtasks, "usage": db.usage_summary(m[1])})
             if m := re.fullmatch(r"/api/tasks/([\w-]+)", p):
                 d = task_detail(m[1])
                 if not d: raise Err(404, "task not found")
