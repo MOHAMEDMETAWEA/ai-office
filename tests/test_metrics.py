@@ -22,7 +22,7 @@ class Metrics(unittest.TestCase):
 
     def test_calls_per_completed_task_counts_every_run_the_task_took(self):
         g = db.create_goal("prepare the morning brief")
-        t = db.create_task(g, "write the brief", "write it", None, None)
+        t = db.create_task(g, "write the brief", "write it", None, None)["id"]   # create_task returns the row
         db.update_task(t, "done", "the morning brief, long enough to be a real deliverable")
         db.log_run("run-1", None, t, g, 4, 100, 50, "done")
         db.log_run("run-2", None, t, g, 3, 100, 50, "done")   # a rework of the same task
