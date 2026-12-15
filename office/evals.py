@@ -19,6 +19,12 @@ def check_task(task, owner):
     if owner["role"] == "AI Researcher" and config.web_available(): checks["has_sources"] = bool(URL.search(out))
     for name, rx in ROLE_CHECKS.get(owner["role"], {}).items(): checks[name] = bool(re.search(rx, out, re.I))
     checks["no_placeholder_text"] = not PLACEHOLDER.search(out)
+    # A file name another task in the same goal already uses is not proof this task produced its own work: the
+    # owner cannot tell the two apart, so the check says so rather than counting the artefact twice.
+    art, gid = task.get("artefact"), task.get("goal_id")
+    if art and gid:
+        others = [t for t in db.list_tasks(gid) if t["id"] != task["id"]]
+        checks["unique_artefact"] = not any(o.get("artefact") == art for o in others)
     score = round(sum(checks.values()) / len(checks), 2)
     db.add_eval(task["id"], score, checks)
     return score, checks
@@ -31,7 +37,8 @@ def feedback_for(checks):
              "has_sources": "cite sources with title and URL", "has_acceptance_criteria": "add an Acceptance criteria checklist", "has_scope": "state the scope",
              "has_variants": "give several numbered options", "has_recommendation": "recommend one option and say why", "has_shot_table": "use a shot table",
              "has_timing": "give timing for each shot", "has_priorities": "prioritise findings (High, Medium, Low)",
-             "separates_confidence": "separate confirmed facts from assumptions and state your confidence", "no_placeholder_text": "remove placeholder text such as TODO, TBD or [insert ...]"}
+             "separates_confidence": "separate confirmed facts from assumptions and state your confidence", "no_placeholder_text": "remove placeholder text such as TODO, TBD or [insert ...]",
+             "unique_artefact": "give this deliverable its own file name; another task in this goal already uses that one"}
     return "Automatic quality check found problems: " + "; ".join(hints.get(k, k) for k in failed_checks(checks)) + "."
 
 def cost(i, o): return round(i / 1e6 * config.price_in() + o / 1e6 * config.price_out(), 4)
