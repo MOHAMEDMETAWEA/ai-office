@@ -123,7 +123,7 @@ def goals_started_today():
     bad key used to cost the customer their only free goal, with nothing to show for it. Counted from the goals table
     so the header and the refusal cannot drift apart, as before."""
     midnight = time.time() - time.time() % 86400
-    return int(db.q1("""SELECT count(*) AS n FROM goals g WHERE g.created_at >= ?
+    return int(db.q1("""SELECT count(*) AS n FROM goals g WHERE g.created_at >= ? AND g.status <> 'queued'
                         AND NOT (g.status = 'failed' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.goal_id = g.id))""",
                      (midnight,))["n"])
 
@@ -152,6 +152,39 @@ def plan_throttled():
                        f"or ask us to switch this office on.",
                  {"plan": st["plan"], "goals_today": st["goals_today"], "goals_per_day": st["goals_per_day"],
                   "resets_at": round(time.time() - time.time() % 86400 + 86400)})
+
+
+QUEUED = "queued"
+
+
+def queue_goal(text, why):
+    """Keep the goal and tell the owner when it will run, instead of refusing it.
+
+    The row is the queue. A thread would not survive the deploy that happens several times a day, and a promise
+    the page makes to the owner has to survive it."""
+    gid = db.create_goal(text)
+    db.update_goal(gid, QUEUED, why)
+    events.emit("goal_queued", goal_id=gid, text=text, why=why)
+    return gid
+
+
+def drain_queue(llm=None, start=None):
+    """Start queued goals while the plan allows it. Called at boot and every few minutes after.
+
+    Everything it needs is read from the table on each call, so a restart changes nothing: the goal is still
+    queued, the counter is still the counter, and the next call starts it."""
+    started = []
+    while True:
+        st = goal_plan()
+        if st["goals_per_day"] and st["goals_today"] >= st["goals_per_day"]: return started
+        q = db.q("SELECT id, text FROM goals WHERE status=? ORDER BY created_at", (QUEUED,))
+        if not q: return started
+        g = q[0]
+        db.update_goal(g["id"], "in_progress", None)
+        events.emit("goal_started", goal_id=g["id"], text=g["text"], from_queue=True)
+        if start: start(g["id"], g["text"])
+        else: spawn(orchestrator.run_goal, g["text"], llm or get_llm(), g["id"], key=g["id"])
+        started.append(g["id"])
 
 
 def spend_throttled(ip, user):
@@ -771,8 +804,14 @@ class Handler(BaseHTTPRequestHandler):
         if not free_post(p):
             spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
-            plan_throttled()      # the plan's pace, before a goal row exists
             text = need(b, "text", 2000)
+            try:
+                plan_throttled()      # the plan's pace, before a goal row exists
+            except Err as e:
+                # At the limit the work is kept, not thrown away: the goal waits for the reset and the page says so.
+                if e.code != 429: raise
+                gid = queue_goal(text, e.message)
+                return self._send(202, {"goal_id": gid, "status": QUEUED, "message": e.message})
             gid = db.create_goal(text)
             # The rules decide the obvious cases for free, so a refusal or a clarifying question is answered here
             # and now, in the response the person who typed the goal is waiting on. Sending it into the queue and
@@ -925,6 +964,16 @@ class Handler(BaseHTTPRequestHandler):
         # No CORS headers on purpose: this API is same-origin only, so a foreign page cannot preflight it.
         self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
 
+def _queue_loop():
+    """Start the goals queued while the plan was spent, as soon as the plan allows it.
+
+    Runs at boot as well as on the timer, because a deploy is exactly when a queued goal must not be forgotten."""
+    while True:
+        try: drain_queue()
+        except Exception as e: events.emit("error", message=f"queue drain failed: {type(e).__name__}: {e}"[:300])
+        time.sleep(300)
+
+
 def _demo_reset_loop():
     """The open demo tidies itself up on a schedule, so a visitor never inherits someone else's mess."""
     while True:
@@ -949,6 +998,7 @@ def make_server(host=None, port=None):
         print(f"ERROR: the database is unreachable ({DB_DOWN}). Serving 503 until it is fixed.", flush=True)
     if config.ACCOUNTS and not DB_DOWN:
         threading.Thread(target=_demo_reset_loop, daemon=True).start()
+        threading.Thread(target=_queue_loop, daemon=True).start()
     return ThreadingHTTPServer((host or config.HOST, config.PORT if port is None else port), Handler)
 
 def main():
