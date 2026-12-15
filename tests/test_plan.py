@@ -44,20 +44,20 @@ class PlanPace(unittest.TestCase):
         h = self.office("free@example.com")
         r, _ = self.call("POST", "/api/goals", {"text": "Write a welcome email for a new customer"}, h)
         self.assertIn(r.status, (200, 202))
+        # At the limit the work is kept rather than refused: the goal is queued for the reset and the answer says so.
         r, b = self.call("POST", "/api/goals", {"text": "Write a second welcome email"}, h)
-        self.assertEqual(r.status, 429)
-        self.assertIn("hosted plan is 1 goal a day", b["error"])
-        self.assertIn("Nothing was started", b["error"])
-        self.assertEqual(b["plan"], "free"); self.assertEqual(b["goals_per_day"], 1)
-        self.assertEqual(b["goals_today"], 1)
-        self.assertIn("resets_at", b)
+        self.assertEqual(r.status, 202)
+        self.assertEqual(b["status"], "queued")
+        self.assertIn("hosted plan is 1 goal a day", b["message"])
+        self.assertIn("resets at midnight UTC", b["message"])
         _, st = self.call("GET", "/api/state", headers=h)
+        # a queued goal has not started, so it does not spend the day
         self.assertEqual(st["plan"], {"plan": "free", "goals_today": 1, "goals_per_day": 1})
 
     def test_an_operator_switches_the_office_on_and_the_next_goal_runs(self):
         h = self.office("paid@example.com")
         self.assertIn(self.call("POST", "/api/goals", {"text": "the first goal"}, h)[0].status, (200, 202))
-        self.assertEqual(self.call("POST", "/api/goals", {"text": "the blocked one"}, h)[0].status, 429)
+        self.assertEqual(self.call("POST", "/api/goals", {"text": "the blocked one"}, h)[0].status, 202)
         self.assertEqual(self.call("POST", "/api/admin/plan",
                                    {"email": "paid@example.com", "plan": "paid"})[0].status, 403)
         r, b = self.call("POST", "/api/admin/plan", {"email": "paid@example.com", "plan": "paid"},
