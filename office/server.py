@@ -810,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
             except Err as e:
                 # At the limit the work is kept, not thrown away: the goal waits for the reset and the page says so.
                 if e.code != 429: raise
-                gid = queue_goal(text, e.message)
+                gid = queue_goal(text, e.msg + " This goal is queued and will run then, so nothing is lost.")
                 return self._send(202, {"goal_id": gid, "status": QUEUED, "message": e.message})
             gid = db.create_goal(text)
             # The rules decide the obvious cases for free, so a refusal or a clarifying question is answered here
