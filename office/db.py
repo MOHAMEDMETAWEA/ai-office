@@ -1,4 +1,4 @@
-import json, socket, sqlite3, time, uuid
+import base64, json, socket, sqlite3, time, uuid
 from contextlib import contextmanager
 from . import config, sql, tenancy
 
@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS meetings(id TEXT PRIMARY KEY, topic TEXT, participant
   summary TEXT, status TEXT, goal_id TEXT, created_at REAL);
 CREATE TABLE IF NOT EXISTS task_versions(id @PK@, task_id TEXT, output TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS evals(id @PK@, task_id TEXT, score REAL, details TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS artefact_files(task_id TEXT, name TEXT, body TEXT, ctype TEXT, bytes INTEGER,
+  created_at REAL, PRIMARY KEY(task_id, name));
 """
 JSONF = {"tools", "skills", "payload", "participants", "transcript", "details"}
 
@@ -202,6 +204,70 @@ def set_artefact(tid, kind, value, label=""):
 def clear_artefact(tid):
     x("UPDATE tasks SET artefact=NULL, artefact_kind=NULL, artefact_label=NULL, updated_at=? WHERE id=?", (time.time(), tid))
 
+# The bytes of a deliverable, kept in the database next to the row that names them.
+#
+# The task row said "done, file morning-brief.md" while the file itself lived on the container's disk, and a
+# container's disk is wiped by every deploy, restart and idle spin-down. So the record outlived the evidence: the
+# board showed a proof chip, the customer clicked it, and got "that file is not there". The row and the bytes have
+# to have the same lifetime, and the only thing on this deployment that survives a deploy is the database.
+#
+# Base64, not the raw text: one column and one code path for any bytes, so a PNG deliverable later needs no schema
+# change. 400 KB of text becomes about 533 KB, which both backends store without complaint.
+_STORE_READY = set()
+
+def ensure_artefact_store():
+    """Create the store in this database if it predates the table.
+
+    A workspace's database is created when the workspace is, so an office that already existed has a schema
+    without artefact_files. init() runs the CREATE for a new one; this covers the databases that were made
+    before this table existed, once per database per process rather than on every board render."""
+    key = ("pg", tenancy.pg_schema(tenancy.active())) if sql.backend() == "postgres" else ("sqlite", tenancy.db_path())
+    if key in _STORE_READY:
+        return
+    try:
+        x("CREATE TABLE IF NOT EXISTS artefact_files(task_id TEXT, name TEXT, body TEXT, ctype TEXT, bytes INTEGER, "
+          "created_at REAL, PRIMARY KEY(task_id, name))")
+    except Exception:
+        return            # a read path must not fail because it could not migrate; it answers "no bytes here"
+    _STORE_READY.add(key)
+
+
+def save_artefact_bytes(tid, name, data, ctype):
+    """Keep one deliverable's bytes where a deploy cannot reach them."""
+    ensure_artefact_store()
+    x(sql.upsert("artefact_files", ["task_id", "name", "body", "ctype", "bytes", "created_at"],
+                 ["task_id", "name"]),
+      (tid, name, base64.b64encode(data).decode("ascii"), ctype, len(data), time.time()))
+
+def load_artefact_bytes(tid, name):
+    """(bytes, content type) from the database, or (None, None) when this task has no such file."""
+    ensure_artefact_store()
+    r = q1("SELECT body, ctype FROM artefact_files WHERE task_id=? AND name=?", (tid, name))
+    if not r or not r.get("body"):
+        return None, None
+    try:
+        return base64.b64decode(r["body"]), r.get("ctype")
+    except (ValueError, TypeError):
+        return None, None
+
+def has_artefact_bytes(tid, name):
+    """Whether the store holds these bytes. One row read, for a caller that only needs the answer."""
+    ensure_artefact_store()
+    return bool(q1("SELECT 1 AS found FROM artefact_files WHERE task_id=? AND name=?", (tid, name)))
+
+def stored_artefact_names():
+    """Every (task id, file name) whose bytes are in the database, in one query.
+
+    The board asks this once per render instead of once per card: a page of sixty tasks would otherwise be sixty
+    round trips to a database that may be on another continent."""
+    ensure_artefact_store()
+    return {(r["task_id"], r["name"]) for r in q("SELECT task_id, name FROM artefact_files")}
+
+def delete_artefact_bytes(tid, name=None):
+    ensure_artefact_store()
+    if name is None: x("DELETE FROM artefact_files WHERE task_id=?", (tid,))
+    else: x("DELETE FROM artefact_files WHERE task_id=? AND name=?", (tid, name))
+
 def update_task(tid, status, output=None):
     x("UPDATE tasks SET status=?, output=COALESCE(?,output), updated_at=? WHERE id=?", (status, output, time.time(), tid))
 def list_tasks(goal_id=None, limit=200):
@@ -276,12 +342,14 @@ def prune_orphans():
         c.execute("DELETE FROM runs WHERE goal_id IS NOT NULL AND goal_id NOT IN (SELECT id FROM goals)")
         c.execute("DELETE FROM evals WHERE task_id NOT IN (SELECT id FROM tasks)")
         c.execute("DELETE FROM task_versions WHERE task_id NOT IN (SELECT id FROM tasks)")
+        c.execute("DELETE FROM artefact_files WHERE task_id NOT IN (SELECT id FROM tasks)")
         # audit_log is append-only on purpose: it records what happened, including work later deleted
 
 def delete_task(tid):
     with conn() as c:
         for query, args in (("DELETE FROM runs WHERE task_id=?", (tid,)), ("DELETE FROM evals WHERE task_id=?", (tid,)),
-                            ("DELETE FROM task_versions WHERE task_id=?", (tid,)), ("DELETE FROM tasks WHERE id=?", (tid,))):
+                            ("DELETE FROM task_versions WHERE task_id=?", (tid,)), ("DELETE FROM artefact_files WHERE task_id=?", (tid,)),
+                            ("DELETE FROM tasks WHERE id=?", (tid,))):
             c.execute(sql.adapt(query), args)
 
 def delete_goal(gid):
@@ -295,7 +363,8 @@ def delete_goal(gid):
 def reset_work():
     """Clear all work (goals, tasks, runs, reports, approvals, chats, meetings). Keeps the team, skills and company."""
     with conn() as c:
-        for table in ("evals", "task_versions", "runs", "tasks", "goals", "approvals", "messages", "meetings"):
+        for table in ("evals", "task_versions", "runs", "tasks", "goals", "approvals", "messages", "meetings",
+                      "artefact_files"):
             c.execute(f"DELETE FROM {table}")
     prune_orphans()
 
