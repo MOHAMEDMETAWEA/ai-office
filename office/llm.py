@@ -99,6 +99,19 @@ def serving_model():
 _catalog = {"t": 0.0, "ids": []}
 PREFER = ("gpt-oss", "llama-3.3", "qwen", "glm", "deepseek", "gemma")      # heuristic preference among free tool-capable models
 
+FREE_TOOL_FALLBACK = (
+    "meta/muse-ember-1.1:free",
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "recursive/flint-v1.1:free",
+    "scaledown/toolcall:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+)
+
 _served = {"model": None, "climbs": 0}
 
 
@@ -175,13 +188,13 @@ class OpenAICompatLLM:
         # dies because one provider is busy is not a product: the list is the whole mechanism.
         if model and model != "auto-free":
             mine = [m.strip() for m in model.split(",") if m.strip()]
-            # The configured order is a preference, not the limit. When every configured model is busy, the
-            # catalogue's free tool-capable models are the fallback: one provider answering 429 must not stop the
-            # office, which is the failure that ended most of its goals. Never a model without tools - a task that
-            # runs on one produces confident prose and no file, which is worse than a clean failure.
-            try: extra = [i for i in free_tool_models(config.OPENAI_BASE_URL) if i not in mine][:8]
-            except Exception: extra = []      # catalogue unreachable: the configured chain still stands
-            return mine + extra
+            # The configured order is a preference, not the limit. When every configured model is busy the rest of
+            # the free tool-capable catalogue is the fallback: one provider answering 429 must not stop the office,
+            # which is the failure that ended most of its goals. The list is fixed rather than fetched here so a
+            # model call never waits on a second request; every id in it advertised tool support in the public
+            # catalogue on 15 Dec 2026, and a model without tools is never in it - a task that runs on one produces
+            # confident prose and no file, which is worse than a clean failure.
+            return mine + [m for m in FREE_TOOL_FALLBACK if m not in mine]
         ids = free_tool_models(config.OPENAI_BASE_URL)[:4]
         if not ids: raise LLMError("no free tool-capable models found in the catalogue; set LLM_MODEL explicitly (python -m office.models)")
         if _sticky["model"] in ids: ids = [_sticky["model"]] + [i for i in ids if i != _sticky["model"]]
