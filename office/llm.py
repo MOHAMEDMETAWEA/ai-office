@@ -99,6 +99,16 @@ def serving_model():
 _catalog = {"t": 0.0, "ids": []}
 PREFER = ("gpt-oss", "llama-3.3", "qwen", "glm", "deepseek", "gemma")      # heuristic preference among free tool-capable models
 
+_served = {"model": None, "climbs": 0}
+
+
+def served_model():
+    """Which model answered the last call, and how many candidates were skipped to reach it.
+
+    A run that succeeds on the fourth model is not the same event as one that succeeds on the first, and
+    without this the page cannot tell them apart after the fact."""
+    return dict(_served)
+
 def to_openai_messages(system, messages):
     out = [{"role": "system", "content": system}]
     for m in messages:
@@ -164,7 +174,14 @@ class OpenAICompatLLM:
         # with fallback set. Every free model is rate-limited at its upstream at some hour, and a planning call that
         # dies because one provider is busy is not a product: the list is the whole mechanism.
         if model and model != "auto-free":
-            return [m.strip() for m in model.split(",") if m.strip()]
+            mine = [m.strip() for m in model.split(",") if m.strip()]
+            # The configured order is a preference, not the limit. When every configured model is busy, the
+            # catalogue's free tool-capable models are the fallback: one provider answering 429 must not stop the
+            # office, which is the failure that ended most of its goals. Never a model without tools - a task that
+            # runs on one produces confident prose and no file, which is worse than a clean failure.
+            try: extra = [i for i in free_tool_models(config.OPENAI_BASE_URL) if i not in mine][:8]
+            except Exception: extra = []      # catalogue unreachable: the configured chain still stands
+            return mine + extra
         ids = free_tool_models(config.OPENAI_BASE_URL)[:4]
         if not ids: raise LLMError("no free tool-capable models found in the catalogue; set LLM_MODEL explicitly (python -m office.models)")
         if _sticky["model"] in ids: ids = [_sticky["model"]] + [i for i in ids if i != _sticky["model"]]
@@ -176,6 +193,7 @@ class OpenAICompatLLM:
             try:
                 r = self._once(m, system, messages, tools, max_tokens)
                 if model == "auto-free": _sticky["model"] = m
+                _served.update(model=m, climbs=i)
                 return r
             except LLMError as e:
                 last = e
