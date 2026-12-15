@@ -93,6 +93,14 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
         db.prune_orphans()          # the goal was deleted or reset while this run was in flight: leave nothing behind
     else:
         db.log_run(run_id, emp["id"], task_id, ctx.goal_id, steps, in_tok, out_tok, status, err)
+        try:
+            from .llm import served_model
+            _s = served_model()
+            if _s.get("model"):
+                events.emit("model_served", task_id=task_id, goal_id=ctx.goal_id, model=_s["model"],
+                            climbs=_s.get("climbs") or 0, employee=emp["name"])
+        except Exception:
+            pass      # legibility is not worth failing a finished run over
     if announce: events.emit("agent_state", agent_id=emp["id"], name=emp["name"], state="idle", run_status=status)
     return RunResult(last_text, status, steps, in_tok, out_tok, ctx.goal_id, err)
 
