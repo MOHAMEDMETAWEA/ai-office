@@ -35,6 +35,24 @@ def path_for(task_id, name):
     return p if os.path.dirname(os.path.abspath(p)) == os.path.abspath(d) else None
 
 
+def unique_in_goal(task_id, name):
+    """The same file name twice in one goal is not evidence the owner can tell apart.
+
+    The bytes are already kept per task, so nothing is overwritten - but a report that names
+    "morning-brief.md" twice leaves the owner, and the General Manager approving it, unable to say which
+    version is which. On a collision the name gets a short, stable suffix from the task id, so the two are
+    distinguishable everywhere the name is shown."""
+    t = db.get_task(task_id) or {}
+    gid = t.get("goal_id")
+    if not gid: return name
+    for other in db.list_tasks(gid):
+        if other["id"] != task_id and other.get("artefact") == name:
+            stem, dot, ext = name.rpartition(".")
+            suffix = str(task_id).split("_")[-1][:6]
+            return f"{stem or name}-{suffix}{dot + ext if dot else ''}"
+    return name
+
+
 def write(task_id, name, content):
     """Keep the deliverable and record it on the task. Returns the sentence the employee reads back."""
     data = (content or "").encode("utf-8")
@@ -42,7 +60,7 @@ def write(task_id, name, content):
         return "Error: the file is empty, so it proves nothing. Write the deliverable first, then save it."
     if len(data) > MAX_BYTES:
         return f"Error: {len(data)} bytes is larger than one artefact may be ({MAX_BYTES}). Split it or trim it."
-    n = safe_name(name)
+    n = unique_in_goal(task_id, safe_name(name))
     p = path_for(task_id, n)
     os.makedirs(folder(task_id), exist_ok=True)
     with open(p, "wb") as f:
