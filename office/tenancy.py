@@ -170,12 +170,7 @@ _MIGRATED = set()
 
 def ensure_tenant(tenant_id, seed_fn=None):
     """Create a company's database (and seed its office) if it is not there yet, and run its migrations once per
-    process.
-
-    Seeding only on creation meant a deployed fix never reached an office that already existed: the demo's
-    employees kept the tool list they were created with, so a release that repaired them ran everywhere except
-    on the office a customer could actually open. seed_fn is idempotent (it returns early once employees exist,
-    after running the migrations), so calling it again is the repair, not a second office."""
+    process. Seeding only on creation meant a deployed fix never reached an office that already existed."""
     s = store()
     created = not s.exists(tenant_id)
     if created:
@@ -188,11 +183,7 @@ def ensure_tenant(tenant_id, seed_fn=None):
 
 
 def _repair(tid):
-    """Run an existing company's migrations the first time this process touches it.
-
-    ensure_tenant was only ever called when a company was created, so a workspace that already existed never ran
-    seed again and its employees kept the tool list they were born with. A repair that does not reach the offices
-    that already exist is a repair that nobody sees."""
+    """Run an existing company's migrations the first time this process touches it."""
     if not tid or tid in _MIGRATED: return
     try:
         from . import seed
@@ -226,6 +217,51 @@ def resolve(user_id=None, requested=None):
     tid = _resolve(user_id, requested)
     _repair(tid)
     return tid
+
+
+GUEST_PREFIX = "guest-"        # a visitor's own copy of the demo office, and the only ids purge may delete
+GUEST_HOURS = 6
+
+def is_guest(tid):
+    return bool(tid) and str(tid).startswith(GUEST_PREFIX)
+
+
+def new_guest():
+    """A visitor's own office, built from the same seed a real one gets.
+
+    Data only: no model call, so a visitor who looks and leaves costs a few rows and nothing else. Their work
+    lands here and never on the demo office everyone sees, which is the whole reason the copy exists."""
+    tid = GUEST_PREFIX + secrets.token_hex(8)
+    store().create(tid)
+    from . import seed
+    with scoped(tid, None):
+        seed.seed()
+        db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+        db.meta_put("guest_created_at", str(int(time.time())))
+    _MIGRATED.add(tid)
+    return tid
+
+
+def purge_guests(max_age_hours=None):
+    """Delete visitor offices only. The prefix is the entire condition, so the demo office and every real
+    company are unreachable from here even if the age check is wrong."""
+    hours = GUEST_HOURS if max_age_hours is None else max_age_hours
+    cutoff = time.time() - hours * 3600
+    s, killed = store(), []
+    for tid in s.list():
+        if not is_guest(tid): continue
+        try:
+            with scoped(tid, None):
+                row = db.q1("SELECT v FROM meta WHERE k='guest_created_at'")
+            born = int(row["v"]) if row else 0
+        except Exception:
+            born = 0
+        if born and born > cutoff: continue
+        try:
+            s.delete(tid); killed.append(tid)
+        except Exception:
+            pass
+    return killed
 
 
 def name_for(user_id):
