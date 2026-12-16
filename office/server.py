@@ -1069,7 +1069,9 @@ class Handler(BaseHTTPRequestHandler):
             g = self._cookie(GUEST_COOKIE)
             if g and tenancy.is_guest(g) and tenancy.store().exists(g):
                 tenant = g
-            elif wants_own_office(urlparse(self.path).path):
+            elif not self._stale and wants_own_office(urlparse(self.path).path):
+                # A cookie that names no session is not a visitor: that person is told their session ended, so the
+                # work they were doing does not silently continue in a stranger's office.
                 # Every visitor gets their own copy on their first request, reads included. Two visitors never
                 # look at the same board, so one cannot read the goal another typed, and nothing a visitor does
                 # can land on the showcase everybody sees.
