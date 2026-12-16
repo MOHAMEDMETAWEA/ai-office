@@ -29,10 +29,25 @@ _sem = None
 _RATE_LOCK = threading.Lock()
 _RATE = {}                      # (ip, method) -> deque[float]
 
-def rate_ok(ip, method):
+def rate_bucket(path):
+    """Which lane a write is counted in. Talking to an employee and setting the office up are different work:
+    a busy chat must never be the reason a skill cannot be saved or a task cannot be restarted."""
+    if path.startswith(("/api/signup", "/api/login", "/api/recover", "/api/password")):
+        return "auth"
+    if path.startswith(("/api/chat", "/api/meetings")):
+        return "talk"
+    if re.match(r"/api/tasks/[\w-]+/(revise|retry)$", path) or path.startswith("/api/approvals/"):
+        return "work"
+    if path.startswith(("/api/skills", "/api/company", "/api/catalog", "/api/goals")):
+        return "setup"
+    return "other"
+
+def rate_ok(who, method, bucket="other"):
+    """The pace is counted per session and per lane, not per address: an office of ten people behind one office
+    connection must not lock each other out, and a busy chat must not close the rest of the product."""
     limit = config.RATE_LIMIT_POST if method == "POST" else config.RATE_LIMIT_GET
     if limit <= 0: return True
-    now = time.time(); key = (ip, method)
+    now = time.time(); key = (who, method, bucket)
     with _RATE_LOCK:
         dq = _RATE.get(key)
         if dq is None: dq = _RATE[key] = collections.deque()
@@ -84,6 +99,11 @@ def reset_goal_rate():
 
 FREE_POSTS = ("/api/signup", "/api/signin", "/api/signout", "/api/reset", "/api/password")
 
+
+def wants_own_office(path):
+    """Which requests give a visitor a copy of their own. The page shell and the health check need no company
+    data, and a monitor pinging us every minute must not mint an office each time."""
+    return path.startswith("/api/") and path != "/api/health"
 
 def free_post(path):
     """The only POSTs that may run without an allowance. Everything else is treated as work that can spend
@@ -607,7 +627,7 @@ class Handler(BaseHTTPRequestHandler):
                 page = page.replace(b"<body>", b"<body>" + DEMO_BANNER, 1)
             return self._send(200, page, "text/html; charset=utf-8")
         if not p.startswith("/api/"): raise Err(404, "not found")
-        if not rate_ok(self.client_address[0], method): raise Err(429, "too many requests: slow down and try again in a minute")
+        if not rate_ok(self._rate_key(), method, rate_bucket(self.path)): raise Err(429, "too many requests: slow down and try again in a minute")
         if not self._auth(qs): raise Err(401, "unauthorized")
         if method in ("POST", "DELETE") and config.ACCOUNTS:
             tok = self._cookie(config.SESSION_COOKIE)
@@ -987,6 +1007,11 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError): pass
         finally: events.unsubscribe(push)
 
+    def _rate_key(self):
+        """Who the pace is counted against: the session if there is one, the visitor's own copy, and only a
+        request that has neither is counted by address."""
+        return self._cookie(config.SESSION_COOKIE) or self._cookie(GUEST_COOKIE) or ("ip:" + self.client_address[0])
+
     @contextlib.contextmanager
     def _workspace(self):
         """Who is acting, and which company's data this request touches. One place, so no route can forget."""
@@ -1009,9 +1034,10 @@ class Handler(BaseHTTPRequestHandler):
             g = self._cookie(GUEST_COOKIE)
             if g and tenancy.is_guest(g) and tenancy.store().exists(g):
                 tenant = g
-            elif self.command in ("POST", "DELETE") and not free_post(urlparse(self.path).path):
-                # The first thing a visitor writes - the office setup or a goal, whichever comes first - creates
-                # the copy. Otherwise the setup would edit the board everybody else is looking at.
+            elif wants_own_office(urlparse(self.path).path):
+                # Every visitor gets their own copy on their first request, reads included. Two visitors never
+                # look at the same board, so one cannot read the goal another typed, and nothing a visitor does
+                # can land on the showcase everybody sees.
                 tenant = tenancy.new_guest(); self._guest_cookie = tenant
         with tenancy.scoped(tenant, u["id"] if u else None):
             reconcile_stale_work()
