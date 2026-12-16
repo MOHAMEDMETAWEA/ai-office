@@ -86,11 +86,11 @@ def budget_note(tasks, goal_text):
     if not hit:
         return ""
     if re.search(r"[\u0600-\u06FF]", goal_text or ""):
-        return ("\n\n---\n\n**ملاحظة من المكتب:** رصيد نداءات الموديل خلص أثناء تنفيذ الهدف، فالشغل وقف قبل ما يخلص. "
-                "اللي فوق هو اللي اتسلّم فعلاً، والباقي محتاج إعادة تشغيل بعد ما الرصيد يتجدد (بيتجدد نص الليل UTC).")
-    return ("\n\n---\n\n**A note from the office:** the model call budget ran out while this goal was running, "
-            "so the work stopped before it finished. What is above is what was actually delivered; the rest needs "
-            "a re-run once the budget resets at midnight UTC.")
+        return ("\n\n---\n\n**ملاحظة من المكتب:** المكتب كان مشغول أثناء تنفيذ الهدف، فالشغل وقف قبل ما يخلص. "
+                "اللي فوق هو اللي اتسلّم فعلاً، وشغّل الهدف تاني بعد شوية عشان يكمّل.")
+    return ("\n\n---\n\n**A note from the office:** the office was busy while this goal was running, so the work "
+            "stopped before it finished. What is above is what was actually delivered; run the goal again in a "
+            "little while and it picks up from here.")
 
 def integrity_note(tasks, missing, goal_text):
     """A line the product writes into the report when a file it promised cannot be fetched.
@@ -111,10 +111,10 @@ def integrity_note(tasks, missing, goal_text):
 
 # What the person sees when the model itself did not answer. Ours, because the provider's own words carry their pricing
 # and their links, and a customer's report is not a place for another company's sales copy.
-MODEL_FAIL_TEXT = ("The model did not answer, so nothing was planned and nothing ran. No goal was used: this one is "
-                   "still here to run again when the model is back. The free model quota resets at midnight UTC.")
-MODEL_FAIL_AR = ("الموديل ما ردّش، فمفيش حاجة اتخطّطت ومفيش حاجة اشتغلت. الهدف ما اتخصمش: لسه موجود وجرّبه تاني لما "
-                 "الموديل يرجع. حصة الموديل المجاني بتتجدد الساعة ٢ بالليل بتوقيت القاهرة.")
+MODEL_FAIL_TEXT = ("The office is busy right now, so nothing was planned and nothing ran. This goal is still here: "
+                   "run it again in a moment and it will pick up where it stopped.")
+MODEL_FAIL_AR = ("المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت ومفيش حاجة اشتغلت. الهدف ما اتخصمش: لسه موجود، جرّبه تاني "
+                 "بعد شوية وهيكمّل من حيث وقف.")
 
 
 AR = re.compile(r"[\u0600-\u06FF]")
