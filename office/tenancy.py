@@ -166,14 +166,24 @@ def db_path():
     return s.path(tid)
 
 
+_MIGRATED = set()
+
 def ensure_tenant(tenant_id, seed_fn=None):
-    """Create a company's database (and seed its office) if it is not there yet."""
+    """Create a company's database (and seed its office) if it is not there yet, and run its migrations once per
+    process.
+
+    Seeding only on creation meant a deployed fix never reached an office that already existed: the demo's
+    employees kept the tool list they were created with, so a release that repaired them ran everywhere except
+    on the office a customer could actually open. seed_fn is idempotent (it returns early once employees exist,
+    after running the migrations), so calling it again is the repair, not a second office."""
     s = store()
-    if not s.exists(tenant_id):
+    created = not s.exists(tenant_id)
+    if created:
         s.create(tenant_id)
-        if seed_fn:
-            with scoped(tenant_id, None):
-                seed_fn()
+    if seed_fn and (created or tenant_id not in _MIGRATED):
+        with scoped(tenant_id, None):
+            seed_fn()
+        _MIGRATED.add(tenant_id)
     return s.path(tenant_id)
 
 
