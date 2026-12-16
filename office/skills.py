@@ -28,6 +28,23 @@ DEFAULTS = {
 
 # Skills live in the company's own database, not on the server's disk. A playbook a customer wrote is their data:
 # it must not disappear when the app is redeployed, and it must not be readable from another company's office.
+def _dir() -> Path:
+    """Where this company's skill files live on disk, when someone puts one there on purpose.
+
+    The database is the source of truth, but a file dropped in this folder is an explicit override: an operator
+    fixing a skill in a hurry, or a test proving an upgrade path. A file whose version is not older than the stored
+    one wins; anything else is ignored, so a stale leftover can never roll a skill backwards."""
+    p = Path(config.SKILLS_DIR)
+    try:
+        from . import tenancy
+        tid = tenancy.active()
+        if tid: p = p / str(tid)
+    except Exception:
+        pass
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def _fm(text):
     """Frontmatter and body of a SKILL.md: the description lives in the header, the instructions below it."""
     m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
@@ -189,8 +206,26 @@ def version(name) -> int:
     try: return int(r["version"]) if r else 1
     except (TypeError, ValueError): return 1
 
+def _apply_disk_overrides():
+    """A SKILL.md written into this company's folder is an explicit override, honoured only if it is not older than
+    what the office already has. Without the version check a leftover file could silently undo an upgrade."""
+    folder = _dir()
+    for d in sorted(folder.iterdir()) if folder.is_dir() else []:
+        f = d / "SKILL.md"
+        if not (d.is_dir() and f.exists() and NAME_RE.match(d.name)): continue
+        try:
+            meta, body = _fm(f.read_text("utf8"))
+            file_v = int(meta.get("version", 1))
+            if file_v < version(d.name): continue
+            if body.strip() and body.strip() != load(d.name):
+                _write(d.name, meta.get("description", ""), body.strip(), file_v, created_by=meta.get("created_by") or None)
+        except Exception:
+            pass
+
+
 def install_defaults():
     """Install every bundled skill folder (repo skills/) that is missing, then the built-in fallbacks."""
+    _apply_disk_overrides()
     have = list_skills()
     if BUNDLED.is_dir():
         for d in sorted(BUNDLED.iterdir()):
