@@ -7,4 +7,4 @@ made; GET /api/health reports it, so "what version is this" is answered by the
 running service rather than by reading a changelog.
 """
 
-__version__ = "2.0"
+__version__ = "2.1"
