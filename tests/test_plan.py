@@ -48,8 +48,11 @@ class PlanPace(unittest.TestCase):
         r, b = self.call("POST", "/api/goals", {"text": "Write a second welcome email"}, h)
         self.assertEqual(r.status, 202)
         self.assertEqual(b["status"], "queued")
-        self.assertIn("hosted plan is 1 goal a day", b["message"])
-        self.assertIn("resets at midnight UTC", b["message"])
+        self.assertIn("already started its work for today", b["message"])
+        self.assertIn("ready again tomorrow", b["message"])
+        # A customer is never told about quotas, providers or UTC: that is our plumbing, not their business.
+        for word in ("midnight", "UTC", "quota", "provider"):
+            self.assertNotIn(word, b["message"])
         _, st = self.call("GET", "/api/state", headers=h)
         # a queued goal has not started, so it does not spend the day
         self.assertEqual(st["plan"], {"plan": "free", "goals_today": 1, "goals_per_day": 1})
