@@ -64,7 +64,7 @@ def migrate_owner_name():
     db.x("UPDATE employees SET name='Mohamed' WHERE lower(role)='general manager' AND lower(name)='ramy'")
     db.meta_put("owner_name_migration", str(OWNER_NAME_MIGRATION))
 
-EVIDENCE_MIGRATION = 1
+EVIDENCE_MIGRATION = 2
 
 def with_evidence(tools):
     """Every employee delivers work as a file, so every employee needs the one tool that writes one. Without it a
@@ -72,9 +72,14 @@ def with_evidence(tools):
     return list(tools) if "write_file" in tools else list(tools) + ["write_file"]
 
 def migrate_evidence_tools():
-    """Offices created before the evidence model gave nobody a way to produce proof. Give them all one, once."""
+    """Offices created before the evidence model gave nobody a way to produce proof. Give them all one, once.
+
+    Version 2 re-runs the same repair for roles hired from the catalog before the hire path passed through
+    with_evidence: those employees were created without write_file, so every task they did ended unproven.
+    The check is the employee's own tool list, so running it again is harmless and fixes them in place."""
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
-    if db.q1("SELECT v FROM meta WHERE k='evidence_tools_migration'"): return
+    done = db.q1("SELECT v FROM meta WHERE k='evidence_tools_migration'")
+    if done and str(done["v"]).isdigit() and int(done["v"]) >= EVIDENCE_MIGRATION: return
     import json
     for e in db.list_employees():
         t = list(e.get("tools") or [])
