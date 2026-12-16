@@ -42,6 +42,14 @@ DAILY_REQUEST_LIMIT = _i("DAILY_REQUEST_LIMIT", -1)          # -1 = auto (50 for
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", "https://api.anthropic.com")
 MAX_OUTPUT_TOKENS = _i("MAX_OUTPUT_TOKENS", 4096)
+# Several providers behind one door, in the order to try them: "huggingface,ollama,openrouter". A provider that is
+# out of quota or down is skipped and the next takes the work, so nobody using the office hears about a quota.
+LLM_CHAIN = os.getenv("LLM_CHAIN", "")
+HF_BASE_URL = os.getenv("HF_BASE_URL", "https://router.huggingface.co/v1")
+HF_TOKEN = os.getenv("HF_TOKEN", "")
+HF_MODEL = os.getenv("HF_MODEL", "Qwen/Qwen2.5-7B-Instruct")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 # How many times one run may continue itself when a deliverable is longer than the output limit. Each
 # continuation is another model call, so this is the ceiling on a runaway writer.
 MAX_SEGMENTS = _i("MAX_SEGMENTS", 4)   # a real deliverable needs more than 2048; below this they get cut
