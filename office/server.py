@@ -9,6 +9,17 @@ from .llm import get_llm
 WEB = Path(__file__).resolve().parent.parent / "web"
 MAX_BODY = 65536
 COOKIE = "office_token"
+GUEST_COOKIE = "office_guest"
+
+# Shown to a visitor who is not signed in. It says what is true: the office is a demo, the work is not kept,
+# and there is a way to get a real one. Sticky and first in the body, because a notice under the fold is not a notice.
+DEMO_BANNER = ("<div style=\"position:sticky;top:0;z-index:9999;background:#2a1f00;color:#ffd479;"
+               "padding:10px 16px;font:14px/1.5 system-ui,sans-serif;display:flex;gap:14px;align-items:center;"
+               "justify-content:center;flex-wrap:wrap;border-bottom:1px solid #5c4700\">"
+               "<span dir=\"rtl\">ده مكتب تجريبي - شغلك مش محفوظ. جرّب هدف واحد، والمكتب بيتشال بعد ٦ ساعات.</span>"
+               "<span>Demo office - your work is not saved. One goal per visit.</span>"
+               "<a href=\"#signin\" style=\"background:#ffd479;color:#151004;padding:5px 12px;border-radius:6px;"
+               "text-decoration:none;font-weight:600\">سجّل حسابك / Sign up</a></div>").encode()
 _sem = None
 
 # Per-IP request budget (sliding 60s window). 0 disables the limit.
@@ -197,7 +208,16 @@ def spend_throttled(ip, user):
         budget_spent()               # single-tenant: no session to check, but the model budget still runs out
         return
     if not user:
-        raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
+        # A visitor is not refused: they get their own copy of the office (see _workspace) and one goal in it,
+        # so the thing we sell - a task that ends with a file the owner can open - can be seen before signing up.
+        if not tenancy.is_guest(tenancy.active()):
+            raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
+        if db.q1("SELECT v FROM meta WHERE k='guest_goal_used'"):
+            raise Err(429, "this demo office has already run its one goal. Sign up for an office of your own, or "
+                           "come back after the demo resets.")
+        budget_spent()
+        db.meta_put("guest_goal_used", str(int(time.time())))
+        return
     budget_spent()
     now = time.time()
     with _GOAL_LOCK:
@@ -475,6 +495,9 @@ class Handler(BaseHTTPRequestHandler):
         data = body if isinstance(body, bytes) else json.dumps(body, default=str).encode()
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(data)))
         for k, v in (headers or {}).items(): self.send_header(k, v)
+        if getattr(self, "_guest_cookie", ""):
+            secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+            self.send_header("Set-Cookie", f"{GUEST_COOKIE}={self._guest_cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400{secure}")
         self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY"); self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
@@ -564,7 +587,11 @@ class Handler(BaseHTTPRequestHandler):
                 secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
                 return self._send(302, b"", "text/plain; charset=utf-8",
                                   {"Location": "/", "Set-Cookie": f"{COOKIE}={config.TOKEN}; Path=/; HttpOnly; SameSite=Lax{secure}"})
-            return self._send(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8")
+            page = (WEB / "index.html").read_bytes()
+            tok = self._cookie(config.SESSION_COOKIE)
+            if config.ACCOUNTS and not (tok and accounts().session_user(tok)):
+                page = page.replace(b"<body>", b"<body>" + DEMO_BANNER, 1)
+            return self._send(200, page, "text/html; charset=utf-8")
         if not p.startswith("/api/"): raise Err(404, "not found")
         if not rate_ok(self.client_address[0], method): raise Err(429, "too many requests: slow down and try again in a minute")
         if not self._auth(qs): raise Err(401, "unauthorized")
@@ -955,6 +982,16 @@ class Handler(BaseHTTPRequestHandler):
             requested = (parse_qs(urlparse(self.path).query).get("tenant") or [""])[0]
         try: tenant = tenancy.resolve(u["id"] if u else None, requested)
         except PermissionError as e: raise Err(403, str(e))
+        if not u:
+            # A visitor with a copy of their own reads and writes in it, so the goal they ran is still on their
+            # board when the page reloads. Without a copy they look at the showcase, which nobody writes to.
+            g = self._cookie(GUEST_COOKIE)
+            if g and tenancy.is_guest(g) and tenancy.store().exists(g):
+                tenant = g
+            elif self.command == "POST" and urlparse(self.path).path == "/api/goals":
+                # The first goal creates the copy, before the goal row exists, so the whole request runs in their
+                # own space and nothing can leak into the board everybody else is looking at.
+                tenant = tenancy.new_guest(); self._guest_cookie = tenant
         with tenancy.scoped(tenant, u["id"] if u else None):
             reconcile_stale_work()
             yield
@@ -1016,6 +1053,8 @@ def _demo_reset_loop():
     """The open demo tidies itself up on a schedule, so a visitor never inherits someone else's mess."""
     while True:
         try: tenancy.demo_reset_if_due()
+        except Exception: pass
+        try: tenancy.purge_guests()      # visitor copies only: the prefix is the whole condition
         except Exception: pass
         time.sleep(300)
 
