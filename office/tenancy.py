@@ -524,6 +524,11 @@ def clone_showcase(dst):
     from . import sql
     rows = {}
     with scoped(DEMO_TENANT, None):
+        try:
+            from . import seed
+            if not db.list_employees(): seed.seed_showcase()   # the showcase is what every copy starts from
+        except Exception:
+            pass
         for table, cols in SHOWCASE_TABLES:
             try: rows[table] = db.q("SELECT " + ", ".join(cols) + " FROM " + table)
             except Exception: rows[table] = []
