@@ -32,8 +32,13 @@ def reject(aid, reason=""):
 @handler("create_employee")
 def _emp(p):
     from .tools import validate_new_employee
+    from .seed import with_evidence
     validate_new_employee(p)
-    e = db.create_employee(p["name"], p["role"], p["job_description"], p["tools"], p.get("skills", []))
+    # Every employee delivers work as a file, so every employee gets the one tool that writes one. This is the
+    # single place a new employee is created, so a role hired from the catalog or from the starter-team suggestion
+    # cannot arrive without it: a role that cannot write a file can never prove a task, and the evidence gate
+    # would mark all of its work unproven for ever.
+    e = db.create_employee(p["name"], p["role"], p["job_description"], with_evidence(p["tools"]), p.get("skills", []))
     events.emit("employee_created", employee=e); return f"Employee {e['name']} created ({e['id']})"
 
 @handler("update_jd")
