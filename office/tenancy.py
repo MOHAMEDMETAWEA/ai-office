@@ -238,6 +238,7 @@ def new_guest():
         seed.seed()
         db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
         db.meta_put("guest_created_at", str(int(time.time())))
+    clone_showcase(tid)          # the board they see in the first second, before they run anything
     _MIGRATED.add(tid)
     return tid
 
@@ -450,6 +451,15 @@ def demo_reset_if_due(hours=None, now=None):
         return False
     with scoped(DEMO_TENANT, None):
         db.reset_work()
+        # The showcase board is the demo, not somebody's work: a reset that left the office empty would take
+        # away the only thing a visitor came to see. Rewrite it after the clear.
+        db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+        db.x("DELETE FROM meta WHERE k='showcase_seeded'")
+        try:
+            from . import seed
+            seed.seed_showcase()
+        except Exception:
+            pass
     _meta_set("demo_reset", now)
     return True
 
@@ -494,3 +504,38 @@ def workspaces_for(user_id):
     for m in Memberships().tenants(user_id):
         out.append({"tenant_id": m["tenant_id"], "role": m["role"], "name": company_name(m["tenant_id"])})
     return out
+
+
+SHOWCASE_TABLES = [
+    ("employees", ["id", "name", "role", "job_description", "tools", "skills", "model"]),
+    ("goals", ["id", "text", "status", "report", "created_at"]),
+    ("tasks", ["id", "goal_id", "title", "description", "owner_id", "creator_id", "status", "output",
+               "created_at", "updated_at", "artefact", "artefact_kind", "artefact_label"]),
+    ("task_versions", ["id", "task_id", "output", "ts"]),
+    ("evals", ["id", "task_id", "score", "details", "ts"]),
+    ("artefact_files", ["task_id", "name", "body", "ctype", "bytes", "created_at"]),
+]
+
+def clone_showcase(dst):
+    """A visitor's office starts as a copy of the demo office, not an empty room.
+
+    The board they see in the first second is the evidence the product sells, so it has to be there before
+    they run anything. Rows keep their ids, which is what makes owner_id still point at the right employee."""
+    from . import sql
+    rows = {}
+    with scoped(DEMO_TENANT, None):
+        for table, cols in SHOWCASE_TABLES:
+            try: rows[table] = db.q("SELECT " + ", ".join(cols) + " FROM " + table)
+            except Exception: rows[table] = []
+    with scoped(dst, None):
+        for table, cols in SHOWCASE_TABLES:
+            if not rows.get(table): continue
+            try: db.x("DELETE FROM " + table)
+            except Exception: pass
+            keys = ["id"] if "id" in cols else ["task_id", "name"]
+            for r in rows[table]:
+                try:
+                    db.x(sql.upsert(table, cols, keys), tuple(r[c] for c in cols))
+                except Exception:
+                    pass
+    return True
