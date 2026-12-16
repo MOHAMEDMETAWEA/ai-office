@@ -1074,6 +1074,7 @@ def _prepare_showcase():
         with tenancy.scoped(tenancy.DEMO_TENANT, None):
             if not company.get().get("name"):
                 company.save("مكتب تجريبي / Demo office", "services", "Demo")
+            seed.seed_showcase()      # the board a visitor sees: four with proof, one without, two missing
     except Exception:
         pass
 
