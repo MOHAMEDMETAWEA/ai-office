@@ -97,3 +97,57 @@ def seed():
     r = db.employee_by_role("AI Researcher"); a = db.employee_by_role("Executive Assistant")
     db.add_schedule("Daily AI digest", r["id"], "Research the most important AI developments of the last 24 hours and write a sourced digest.", 86400)
     db.add_schedule("Morning brief", a["id"], "Prepare the CEO's morning brief: today's calendar, emails needing a reply, suggested drafts.", 86400)
+
+
+SHOWCASE_GOAL = "خطة إطلاق اشتراك قهوة لشهر ديسمبر"
+
+# What the demo office shows a stranger in the first second: four deliverables you can open, one task that
+# finished without one, and two whose files are gone. Written once, as rows, with no model call.
+SHOWCASE_TASKS = [
+ ("أبحاث سوق اشتراكات القهوة في القاهرة", "AI Researcher", "coffee-subscription-market-research-2026-12-15.md",
+  "# أبحاث سوق اشتراكات القهوة - القاهرة\n\n## الخلاصة\nسوق الاشتراكات الشهرية للقهوة المختصة في القاهرة لسه صغير، "
+  "والطلب بيتركّز في مناطق محددة (المعادي، الزمالك، مدينة نصر).\n\n## ما وجدناه\n- ثلاث علامات محلية بتقدم اشتراك شهري، "
+  "أسعارها بين ٤٥٠ و٧٥٠ جنيه.\n- أكتر شكوى متكررة: التوصيل بيتأخر أسبوع.\n- العميل بيسأل عن حبة واحدة ثابتة، مش تنويع.\n\n"
+  "## الخلاصة التنفيذية\nابدأ باشتراك حبة واحدة، تسليم أسبوعي ثابت، وسعر واحد واضح.", "proof"),
+ ("استراتيجية التموضع والتسعير", "Product Manager", "coffee-subscription-positioning-2026-12-15.md",
+  "# التموضع والتسعير\n\n## التموضع\n«قهوتك الأسبوعية، محمّصة قبل ما توصلك بيومين».\n\n## التسعير\n| الخطة | السعر | "
+  "المحتوى |\n|---|---|---|\n| أسبوعي | ١٤٠ ج | ٢٥٠ جم |\n| شهري | ٥٢٠ ج | ١ كجم على ٤ دفعات |\n\n## المخاطر\nهامش الحبة "
+  "المحمّصة لازم يتأكد من فاتورة المحمّص قبل الإطلاق.", "proof"),
+ ("محتوى خطة الإطلاق", "Copywriter", "launch-plan-2026-12-16.md",
+  "# خطة إطلاق صفحة واحدة\n\n## الرسالة\nقهوة طازة كل أسبوع، من غير ما تفتكر.\n\n## الأصول\n- عنوان الصفحة\n- "
+  "ثلاث بوستات\n- رسالة واتساب واحدة\n\n## ما ينقص\nالأسعار النهائية، ورقم طلب الواتساب، وعنوان الفرع.", "proof"),
+ ("مراجعة إعلانية للمحتوى", "Ads Reviewer", "ad-review-launch-plan-2026-12-16.md",
+  "# مراجعة الإعلان\n\n| المشكلة | الدليل | الإصلاح | الأولوية |\n|---|---|---|---|\n| سعرين مختلفين في نفس الحملة | "
+  "بوست ٢ يقول ٢٠٪ وبوست ٣ يقول ١٥٪ | رقم واحد في كل الأصول | عالية |\n| مفيش موعد نهائي | مفيش تاريخ في أي أصل | "
+  "أضف نهاية العرض | متوسطة |\n\nالحكم: **مش موافق للنشر** لحد ما السعر يتوحّد.", "proof"),
+ ("تجميع خطة الإطلاق في صفحة واحدة", "Executive Assistant", None,
+  "تم تجميع نسخة واحدة من خطة الإطلاق، لكن الملف النهائي لم يُكتب: المهمة انتهت قبل حفظ المستند.", "unproven"),
+ ("مسح الأخبار التقنية للصباح", "AI Researcher", "morning-brief-2026-12-15.md",
+  "ملخص صباحي أُعد صباح ١٥ ديسمبر. الملف كان موجودًا وقت التنفيذ.", "missing"),
+ ("تجميع ملخص الصباح التنفيذي", "Executive Assistant", "morning-brief-2026-12-15.md",
+  "ملخص تنفيذي أُعد لنفس الصباح. الملف كان موجودًا وقت التنفيذ.", "missing"),
+]
+
+def seed_showcase():
+    """Write the demo office's board once. Idempotent through a meta flag, so a restart does not double it."""
+    from . import artefacts
+    db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+    if db.q1("SELECT v FROM meta WHERE k='showcase_seeded'"): return False
+    gm = db.employee_by_role("General Manager")
+    if not gm: return False
+    gid = db.create_goal(SHOWCASE_GOAL, "needs_attention")
+    for title, role, fname, body, kind in SHOWCASE_TASKS:
+        owner = db.employee_by_role(role)
+        if not owner: continue
+        t = db.create_task(gid, title, body[:200], owner["id"], gm["id"])
+        if not t: continue
+        db.update_task(t["id"], "unproven" if kind == "unproven" else "done", body)
+        if kind == "proof" and fname:
+            artefacts.write(t["id"], fname, body)
+        elif kind == "missing" and fname:
+            db.set_artefact(t["id"], "file", fname, fname)      # recorded, but no bytes: the board must say so
+    db.update_goal(gid, "needs_attention",
+                   "٤ مهام اتسلّمت بملف يفتح، مهمة خلصت من غير دليل، ومهمتين الملف بتاعهم مش موجود. "
+                   "البورد بيوري الفرق بينهم بدل ما يعدّهم كلهم خلصوا.")
+    db.meta_put("showcase_seeded", "1")
+    return True
