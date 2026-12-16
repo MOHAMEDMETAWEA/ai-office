@@ -511,7 +511,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (headers or {}).items(): self.send_header(k, v)
         if getattr(self, "_guest_cookie", ""):
             secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
-            self.send_header("Set-Cookie", f"{GUEST_COOKIE}={self._guest_cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400{secure}")
+            self.send_header("Set-Cookie", f"{GUEST_COOKIE}={self._guest_cookie}; Path=/; HttpOnly; SameSite=Lax; {secure}")
         self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY"); self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
