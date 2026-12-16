@@ -344,6 +344,9 @@ class AProviderThatNeverAnswers(unittest.TestCase):
             def complete(self, *a, **k): raise L.LLMError("network error: the read operation timed out")
         g = orchestrator.run_goal("Prepare my morning brief", Silent())
         self.assertEqual(g["status"], "failed")
-        self.assertIn("network error", g["report"])
+        # The report is the customer's: it says the office is busy and never repeats the provider's wording.
+        self.assertIn("busy", g["report"].lower())
+        for word in ("network error", "quota", "provider", "UTC", "timed out"):
+            self.assertNotIn(word, g["report"])
 
 if __name__ == "__main__": unittest.main()
