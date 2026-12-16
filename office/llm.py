@@ -575,8 +575,9 @@ def _chain():
     that has a key is in it, so adding a key is all it takes to add capacity."""
     names = [n.strip().lower() for n in (config.LLM_CHAIN or "").split(",") if n.strip()]
     if not names:
-        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "ollama")
-                 if PROVIDERS[n]["key"]() or n == "ollama"]
+        # A provider is in the chain only if it has a key. A local model has to be asked for by name: a chain that
+        # quietly starts with a localhost address spends every first call waiting for a connection that is not there.
+        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface") if PROVIDERS[n]["key"]()]
     out = []
     for name in names:
         if name not in PROVIDERS: continue
