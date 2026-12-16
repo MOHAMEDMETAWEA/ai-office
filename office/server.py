@@ -101,8 +101,13 @@ FREE_POSTS = ("/api/signup", "/api/signin", "/api/signout", "/api/reset", "/api/
 
 
 def wants_own_office(path):
-    """Which requests give a visitor a copy of their own. The page shell and the health check need no company
-    data, and a monitor pinging us every minute must not mint an office each time."""
+    """Which requests give a visitor a copy of their own.
+
+    The page shell and the health check need no company data, and a monitor pinging us every minute must not mint
+    an office each time. Signing up, signing in and recovery are left out too: the person is about to have an
+    office of their own, and building one first left a dead copy behind for every account ever created."""
+    if path.startswith(("/api/signup", "/api/login", "/api/recover", "/api/password")):
+        return False
     return path.startswith("/api/") and path != "/api/health"
 
 def free_post(path):
@@ -1039,6 +1044,7 @@ class Handler(BaseHTTPRequestHandler):
                 # look at the same board, so one cannot read the goal another typed, and nothing a visitor does
                 # can land on the showcase everybody sees.
                 tenant = tenancy.new_guest(); self._guest_cookie = tenant
+        if not u: tenancy.touch_guest(tenant)      # evidence the copy is in use, so the purge leaves it alone
         with tenancy.scoped(tenant, u["id"] if u else None):
             reconcile_stale_work()
             yield
@@ -1063,7 +1069,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             # The detail goes to the operator's log, not to the caller: an exception message can carry a path,
             # a query, a provider's reply, or a stack the outside world has no business reading.
-            note_refusal(500, getattr(self, "path", "?"), self.client_address[0], f"{type(e).__name__}: {e}")
+            # Route, error and stack in one line: after a week of no 500s in this log, "no 500s" is a fact, not a hope.
+            import traceback as _tb
+            where = "%s %s" % (getattr(self, "command", "?"), getattr(self, "path", "?"))
+            note_refusal(500, getattr(self, "path", "?"), self.client_address[0],
+                         where + " | " + "".join(_tb.format_exception(type(e), e, e.__traceback__))[-1500:])
             try: self._send(500, {"error": "something went wrong on our side. It has been logged."})
             except Exception: pass
 
