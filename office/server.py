@@ -183,6 +183,10 @@ def goal_plan():
     if not tenancy.active():
         # The open demo is not a customer's office, so it carries no plan line and no pace of its own.
         return {"plan": "demo", "goals_today": 0, "goals_per_day": 0}
+    if tenancy.is_guest(tenancy.active()):
+        # A visitor's copy is paced by its own one-goal flag, not by the hosted plan. The board it inherits already
+        # carries the showcase's goal, and counting that against the visitor refused the first goal they clicked.
+        return {"plan": "demo", "goals_today": 0, "goals_per_day": 0}
     plan = tenancy.Memberships().plan(tenancy.active())
     return {"plan": plan, "goals_today": goals_started_today(),
             "goals_per_day": config.GOALS_FREE_DAILY if plan == tenancy.FREE_PLAN else 0}
