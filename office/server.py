@@ -391,7 +391,23 @@ def goal_view(g, missing=()):
     return g
 
 
+def ensure_showcase():
+    """The demo board is the product's own evidence, so it must never be missing: a reset, a failed deploy or a
+    half-finished seed would leave a visitor looking at an empty office. Rebuilt on read, for the demo tenant
+    only, and the reason is printed for the operator instead of being swallowed."""
+    if not config.ACCOUNTS: return
+    try:
+        if tenancy.active() != tenancy.DEMO_TENANT: return
+        if db.list_tasks(limit=1): return
+        db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+        db.x("DELETE FROM meta WHERE k='showcase_seeded'")
+        seed.seed_showcase()
+    except Exception as e:
+        print("showcase seed failed:", type(e).__name__, e, flush=True)
+
+
 def state():
+    ensure_showcase()
     emps = db.list_employees()
     scores = {r["task_id"]: r["score"] for r in db.q("SELECT task_id, score FROM evals ORDER BY id")}
     tasks = []
