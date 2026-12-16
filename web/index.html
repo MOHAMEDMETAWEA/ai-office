@@ -301,7 +301,7 @@ function renderSetup(){
  const section=document.getElementById('p-goal');
  // A goal that was refused, answered or failed is still a goal: the first-run card must get out of the way,
  // or it hides the row that explains what happened and the person never sees why nothing ran.
- const firstDone=(D.goals||[]).some(g=>['done','refused','needs_clarification','answered','failed'].includes(g.status));
+ const firstDone=(D.goals||[]).some(g=>['done','needs_attention','refused','needs_clarification','answered','failed'].includes(g.status));
  const on=!!D.accounts&&!firstDone&&!box.dataset.skip;        // one thing to do on the first screen, and only one
  if(section)section.classList.toggle('firstrun',on);
  if(!D.accounts||firstDone){box.innerHTML='';return}          // the open demo has nothing to set up; a finished goal means setup is over
@@ -310,7 +310,9 @@ function renderSetup(){
  // click failed on it. Seed the card from the same place the header reads, so the two cannot disagree.
  const wsName=((ACCT.workspaces||[]).find(w=>w.tenant_id===ACCT.workspace)||{}).name||'';
  const co=CO||{},hires=pendingHires();
- const running=(D.goals||[]).find(g=>g.status!=='done');
+ // A goal that ended is not running, whatever it ended as: needs_attention used to count as still working, so a
+ // half-delivered goal hid the goal box and left the owner with no way to start another one.
+ const running=(D.goals||[]).find(g=>['planning','in_progress','queued'].includes(g.status));
  if(!co.type){
   box.innerHTML=`<div class="setup"><h2 style="margin-top:0">Set up your office <span class="mut" style="text-transform:none;letter-spacing:0">(one minute)</span></h2>
    <div class="mut">Your office comes with ${(D.employees||[]).length} teammates already. Name it, say what the business does, and add the roles that business usually needs.</div>
