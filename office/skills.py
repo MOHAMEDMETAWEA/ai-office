@@ -27,7 +27,16 @@ DEFAULTS = {
 }
 
 def _dir() -> Path:
-    p = Path(config.SKILLS_DIR); p.mkdir(parents=True, exist_ok=True); return p
+    """Where this company's skills live. One folder per company: a customer's playbook is theirs, and a skill
+    one customer wrote must not appear in another customer's library. Single-tenant installs keep the old path."""
+    p = Path(config.SKILLS_DIR)
+    try:
+        from . import tenancy
+        tid = tenancy.active()
+        if tid: p = p / str(tid)
+    except Exception:
+        pass
+    p.mkdir(parents=True, exist_ok=True); return p
 
 def _fm(text):
     m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
