@@ -1,4 +1,4 @@
-import base64, json, socket, sqlite3, time, uuid
+import base64, json, os, socket, sqlite3, threading, time, uuid
 from contextlib import contextmanager
 from . import config, sql, tenancy
 
@@ -41,26 +41,57 @@ def _pg_addr(url):
     except Exception:
         return {}
 
+# A pool, because a Postgres connection is a network round trip: measured against Neon, opening one and running a
+# query costs ~500 ms while the same query on a reused connection costs ~80 ms. An office creation runs dozens of
+# queries, so a connection per query turned a two-second signup into minutes.
+_POOL = []
+_POOL_LOCK = threading.Lock()
+POOL_MAX = 12
+# Created at import, not lazily: two threads racing the lazy version could each build their own semaphore and
+# release into a different one, which leaks slots until every query blocks forever.
+_POOL_SLOTS = threading.Semaphore(POOL_MAX)
+CONNECT_TIMEOUT = int(os.getenv("PG_CONNECT_TIMEOUT", "10"))
+
+def _slot():
+    return _POOL_SLOTS
+
 @contextmanager
 def _postgres(schema=None):
-    """A Postgres connection, opened only when a connection string is configured, so a SQLite deployment
-    never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects.
+    """A Postgres connection from the pool, opened only when a connection string is configured, so a SQLite
+    deployment never needs the driver installed. Rows come back as dicts, which is what the rest of db.py expects.
 
     `schema` is the company whose data this connection may touch, as a search_path, which is the Postgres
     spelling of "this file". None means the application's own tables, which always live in public."""
     import psycopg                                  # imported here on purpose: not a dependency of the SQLite path
     from psycopg.rows import dict_row
-    with psycopg.connect(config.DATABASE_URL, row_factory=dict_row, **_pg_addr(config.DATABASE_URL)) as c:
+    slot = _slot()
+    slot.acquire()
+    c = None
+    try:
+        with _POOL_LOCK:
+            if _POOL: c = _POOL.pop()
+        if c is None or getattr(c, "closed", False) or getattr(c, "broken", False):
+            try:
+                c = psycopg.connect(config.DATABASE_URL, row_factory=dict_row,
+                                    connect_timeout=CONNECT_TIMEOUT, **_pg_addr(config.DATABASE_URL))
+            except Exception:
+                # a wrong IPv4 from DNS must not be the end of it: try the hostname as libpq would
+                c = psycopg.connect(config.DATABASE_URL, row_factory=dict_row, connect_timeout=CONNECT_TIMEOUT)
+        c.execute("SET search_path TO " + (sql.safe_ident(schema) + ", public" if schema else "public"))
         try:
-            if schema:
-                c.execute("SET search_path TO " + sql.safe_ident(schema) + ", public")
-            else:
-                c.execute("SET search_path TO public")
             yield c
             c.commit()
         except Exception:
-            c.rollback()
+            try: c.rollback()
+            except Exception: pass
             raise
+        with _POOL_LOCK:
+            if len(_POOL) < POOL_MAX: _POOL.append(c); c = None
+    finally:
+        if c is not None:
+            try: c.close()
+            except Exception: pass
+        slot.release()
 
 @contextmanager
 def app_conn(path=None):
