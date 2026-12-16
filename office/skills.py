@@ -40,12 +40,15 @@ TABLE = ("CREATE TABLE IF NOT EXISTS skills(name TEXT PRIMARY KEY, description T
 _ready = set()
 
 def _ensure():
-    """Make the table the first time this process touches a company, and copy in anything written to disk before."""
-    from . import tenancy
-    tid = tenancy.active() or "-"
-    if tid in _ready: return
+    """Make the table the first time this process touches a database, and copy in anything written to disk before.
+
+    The cache is keyed by the database itself, not by the company: a test, a fresh office or a reset points the
+    app at a new file with the same company id, and a company-keyed cache left that new file without the table."""
+    from . import tenancy, sql
+    key = ("pg", tenancy.active()) if sql.backend() == "postgres" else ("sqlite", tenancy.db_path())
+    if key in _ready: return
     db.x(TABLE)
-    _ready.add(tid)
+    _ready.add(key)
     _import_legacy()
 
 def _legacy_dir():
