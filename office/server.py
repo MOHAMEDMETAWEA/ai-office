@@ -13,11 +13,13 @@ GUEST_COOKIE = "office_guest"
 
 # Shown to a visitor who is not signed in. It says what is true: the office is a demo, the work is not kept,
 # and there is a way to get a real one. Sticky and first in the body, because a notice under the fold is not a notice.
-DEMO_BANNER = ("<div style=\"position:sticky;top:0;z-index:9999;background:#2a1f00;color:#ffd479;"
+DEMO_BANNER = ("<style>@media(max-width:640px){.dm-bn{padding:6px 10px!important;font-size:12px!important;gap:8px!important}"
+               ".dm-bn .dm-en{display:none}}@media(max-width:640px){.dm-bn .dm-ar{font-size:12px}}</style>"
+               "<div class=\"dm-bn\" style=\"position:sticky;top:0;z-index:9999;background:#2a1f00;color:#ffd479;"
                "padding:10px 16px;font:14px/1.5 system-ui,sans-serif;display:flex;gap:14px;align-items:center;"
                "justify-content:center;flex-wrap:wrap;border-bottom:1px solid #5c4700\">"
-               "<span dir=\"rtl\">ده مكتب تجريبي - شغلك مش محفوظ. جرّب هدف واحد، والمكتب بيتشال بعد ٦ ساعات.</span>"
-               "<span>Demo office - your work is not saved. One goal per visit.</span>"
+               "<span class=\"dm-ar\" dir=\"rtl\">ده مكتب تجريبي - شغلك مش محفوظ. جرّب هدف واحد.</span>"
+               "<span class=\"dm-en\">Demo office - your work is not saved. One goal per visit.</span>"
                "<a href=\"#signin\" style=\"background:#ffd479;color:#151004;padding:5px 12px;border-radius:6px;"
                "text-decoration:none;font-weight:600\">سجّل حسابك / Sign up</a></div>").encode()
 _sem = None
