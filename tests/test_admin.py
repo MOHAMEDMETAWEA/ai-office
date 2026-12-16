@@ -242,8 +242,11 @@ class RealErrors(Base):
         gid = db.create_goal("Prepare my morning brief")
         g = orchestrator.run_goal("Prepare my morning brief", Dead(), gid)
         self.assertEqual(g["status"], "failed")
-        self.assertIn("OPENROUTER_API_KEY", g["report"])
         self.assertNotIn("created no tasks", g["report"])
+        # The report is the customer's: it says the office is busy, and never names a key, a provider or a quota.
+        self.assertIn("busy", g["report"].lower())
+        for word in ("OPENROUTER", "API_KEY", "quota", "UTC"):
+            self.assertNotIn(word, g["report"])
 
     def test_a_failed_task_keeps_the_reason_in_its_output(self):
         from office import orchestrator
@@ -253,7 +256,9 @@ class RealErrors(Base):
         t = db.create_task(gid, "Write a headline", "one line", e["id"], db.employee_by_role("General Manager")["id"])
         orchestrator.work_task(t, Dead())
         self.assertEqual(db.get_task(t["id"])["status"], "blocked")
-        self.assertIn("quota exceeded", db.get_task(t["id"])["output"])
+        out = db.get_task(t["id"])["output"]
+        self.assertIn("busy", out.lower())
+        self.assertNotIn("quota exceeded", out)
 
 if __name__ == "__main__": unittest.main()
 
