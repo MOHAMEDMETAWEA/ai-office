@@ -125,16 +125,8 @@ def model_fail_text(reason="", arabic=False):
     can act on a provider's JSON, and that JSON carries its pricing and its links into the customer's own report. The
     provider's words still go to the log, where the person who runs the install can read them."""
     r = (reason or "").lower()
-    if "api_key" in r or "not set" in r:
-        return ("الموديل مش متظبط: OPENROUTER_API_KEY ناقص، فمفيش حاجة اتخطّطت ومفيش حاجة اشتغلت. الهدف ما اتخصمش. "
-                "ظبّط المفتاح وجرّب الهدف تاني." if arabic else
-                "The model is not set up: OPENROUTER_API_KEY is missing, so nothing was planned and nothing ran. "
-                "No goal was used. Set the key and run the goal again.")
-    if "network" in r or "timed out" in r or "timeout" in r:
-        return ("الموديل ما اتوصلناهوش: network error. مفيش حاجة اتخطّطت ومفيش حاجة اشتغلت، والهدف ما اتخصمش. "
-                "جرّب الهدف تاني لما الاتصال يرجع." if arabic else
-                "The model could not be reached: network error. Nothing was planned and nothing ran, and no goal was "
-                "used. Run the goal again when the connection is back.")
+    # One sentence for every way the model can fail. The customer is not told which provider answered, whether a key
+    # is missing, or that a quota exists: that is our plumbing, and naming it tells a stranger the product is a toy.
     return MODEL_FAIL_AR if arabic else MODEL_FAIL_TEXT
 
 
