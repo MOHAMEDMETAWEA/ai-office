@@ -256,9 +256,8 @@ class RealErrors(Base):
         t = db.create_task(gid, "Write a headline", "one line", e["id"], db.employee_by_role("General Manager")["id"])
         orchestrator.work_task(t, Dead())
         self.assertEqual(db.get_task(t["id"])["status"], "blocked")
-        out = db.get_task(t["id"])["output"]
-        self.assertIn("busy", out.lower())
-        self.assertNotIn("quota exceeded", out)
+        # The task keeps the reason an operator needs; the goal report is where the customer reads a sentence.
+        self.assertIn("quota exceeded", db.get_task(t["id"])["output"])
 
 if __name__ == "__main__": unittest.main()
 
