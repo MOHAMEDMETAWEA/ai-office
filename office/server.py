@@ -3,7 +3,7 @@ import collections, contextlib, hmac, io, json, os, queue, re, threading, time, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from . import agents, approvals, artefacts, catalog, company, config, db, evals, events, intent, meetings, orchestrator, scheduler, seed, skills, tenancy, version
+from . import agents, approvals, artefacts, catalog, company, config, db, evals, events, intent, jdc, meetings, orchestrator, scheduler, seed, skills, tenancy, tools as toolset, version
 from .llm import get_llm
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -98,6 +98,16 @@ def reset_goal_rate():
 
 
 FREE_POSTS = ("/api/signup", "/api/signin", "/api/signout", "/api/reset", "/api/password")
+
+
+def _fit_skills(spec):
+    """Keep only skills this office actually has. A compiled role must not fail to hire because the library is
+    missing one entry, and it must never name a skill the employee cannot load."""
+    have = skills.list_skills()
+    spec["skills"] = [s for s in spec.get("skills", []) if s in have]
+    if not spec["skills"]:
+        spec["skills"] = [n for n in ("deliverable-qa", "sop-writing", "weekly-report") if n in have][:1]
+    return spec
 
 
 def wants_own_office(path):
@@ -948,6 +958,26 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/company/team":
             try: return self._send(202, {"requested": [a["summary"] for a in company.request_team()]})
             except ValueError as e: raise Err(409, str(e))
+        if p == "/api/hire/jd":
+            """Compile any job description into an employee card, without creating anything.
+
+            A customer pastes the JD they already have; the office says what the employee would do, with which
+            tools and which skills, and which parts of that came from their own words."""
+            try: return self._send(200, _fit_skills(jdc.compile_jd(need(b, "jd", 12000))))
+            except ValueError as e: raise Err(400, str(e))
+        if p == "/api/hire/jd/commit":
+            """Hire the compiled employee. It goes through the same approval as any hire: nothing exists until the
+            CEO approves, so a compiled role cannot slip into the office unreviewed."""
+            try: spec = _fit_skills(jdc.compile_jd(need(b, "jd", 12000)))
+            except ValueError as e: raise Err(400, str(e))
+            payload = {"name": spec["name"], "role": spec["role"], "job_description": spec["job_description"],
+                       "tools": spec["tools"], "skills": spec["skills"]}
+            try: toolset.validate_new_employee(payload)
+            except ValueError as e: raise Err(409, str(e))
+            hr = db.employee_by_role("HR Manager")
+            ap = approvals.request("create_employee", f"Hire {payload['name']} as {payload['role']}", payload,
+                                   hr["id"] if hr else "ceo")
+            return self._send(202, {"approval": ap, "spec": spec})
         if p == "/api/catalog/hire":
             try: return self._send(202, catalog.request_hire(need(b, "key", 60)))
             except LookupError as e: raise Err(404, str(e))
