@@ -187,7 +187,21 @@ def ensure_tenant(tenant_id, seed_fn=None):
     return s.path(tenant_id)
 
 
-def resolve(user_id=None, requested=None):
+def _repair(tid):
+    """Run an existing company's migrations the first time this process touches it.
+
+    ensure_tenant was only ever called when a company was created, so a workspace that already existed never ran
+    seed again and its employees kept the tool list they were born with. A repair that does not reach the offices
+    that already exist is a repair that nobody sees."""
+    if not tid or tid in _MIGRATED: return
+    try:
+        from . import seed
+        ensure_tenant(tid, seed.seed)
+    except Exception:
+        pass          # a migration must never be the reason a request fails
+
+
+def _resolve(user_id=None, requested=None):
     """Which company a request is for. Raises PermissionError when it asks for one it may not have."""
     if not config.ACCOUNTS:
         return None
@@ -205,6 +219,13 @@ def resolve(user_id=None, requested=None):
     if mine:
         return sorted(mine)[0]
     return None
+
+
+def resolve(user_id=None, requested=None):
+    """Which company a request is for, repaired once per process before it is used."""
+    tid = _resolve(user_id, requested)
+    _repair(tid)
+    return tid
 
 
 def name_for(user_id):
