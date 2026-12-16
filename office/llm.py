@@ -490,10 +490,17 @@ class RouterLLM:
         if not self.providers: raise LLMError("no model provider is configured", fallback=False)
         failures = []
         for label, p in self.providers:
+            cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
+            if cap and spent(label) >= cap:
+                failures.append(f"{label}: spent its daily allowance")
+                continue
             try:
-                return p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
+                r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
+                charge(label)
+                return r
             except LLMError as e:
                 failures.append(f"{label}: {e}")
+                if "429" in str(e) or "402" in str(e): exhaust(label)
                 if not getattr(e, "fallback", True): raise
             except Exception as e:                     # a provider's bug is not this office's outage
                 failures.append(f"{label}: {type(e).__name__}")
@@ -502,18 +509,79 @@ class RouterLLM:
         raise LLMError("the model is busy right now; the work resumes automatically", fallback=False)
 
 
-def _chain():
-    """The providers to try, in order, from LLM_CHAIN (e.g. "huggingface,ollama,openrouter")."""
+# Free tiers that can stand behind the router. Each speaks the OpenAI chat API, so adding one is a key in the
+# environment and a line here - no new client, no new code path. "daily" is what that provider gives away per day;
+# the router counts what it has spent and moves on before a provider has to refuse.
+PROVIDERS = {
+    "openrouter": {"base": lambda: config.OPENAI_BASE_URL, "key": lambda: config.OPENROUTER_API_KEY or config.OPENAI_API_KEY,
+                   "model": lambda: None, "daily": lambda: config.DAILY_OPENROUTER},
+    "groq": {"base": lambda: config.GROQ_BASE_URL, "key": lambda: config.GROQ_API_KEY,
+             "model": lambda: config.GROQ_MODEL, "daily": lambda: config.DAILY_GROQ},
+    "cerebras": {"base": lambda: config.CEREBRAS_BASE_URL, "key": lambda: config.CEREBRAS_API_KEY,
+                 "model": lambda: config.CEREBRAS_MODEL, "daily": lambda: config.DAILY_CEREBRAS},
+    "gemini": {"base": lambda: config.GEMINI_BASE_URL, "key": lambda: config.GEMINI_API_KEY,
+               "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI},
+    "huggingface": {"base": lambda: config.HF_BASE_URL, "key": lambda: config.HF_TOKEN,
+                    "model": lambda: config.HF_MODEL, "daily": lambda: config.DAILY_HF},
+    "ollama": {"base": lambda: config.OLLAMA_BASE_URL, "key": lambda: "", "model": lambda: config.OLLAMA_MODEL,
+               "daily": lambda: 0},
+}
+
+_SPENT = {}                      # (provider, utc day) -> calls spent, so the router can move on before a refusal
+_SPENT_LOCK = threading.Lock()
+
+
+def _day():
+    return int(time.time() // 86400)
+
+
+def spent(provider):
+    with _SPENT_LOCK:
+        return _SPENT.get((provider, _day()), 0)
+
+
+def charge(provider, n=1):
+    with _SPENT_LOCK:
+        key = (provider, _day())
+        _SPENT[key] = _SPENT.get(key, 0) + n
+
+
+def exhaust(provider):
+    """The provider refused for the day: count it as spent so the router stops asking until tomorrow."""
+    with _SPENT_LOCK:
+        _SPENT[(provider, _day())] = 10 ** 9
+
+
+def provider_report():
+    """What the router knows right now: who is in the chain, what each has spent today, and what it can give."""
     out = []
-    for name in [n.strip().lower() for n in (config.LLM_CHAIN or "").split(",") if n.strip()]:
-        if name in ("huggingface", "hf"):
-            out.append(("huggingface", OpenAICompatLLM(config.HF_BASE_URL, config.HF_TOKEN, config.HF_MODEL, "huggingface")))
-        elif name in ("ollama", "local"):
-            out.append(("ollama", OpenAICompatLLM(config.OLLAMA_BASE_URL, "", config.OLLAMA_MODEL, "ollama")))
-        elif name in ("openrouter", "openai_compat", "openai"):
-            out.append((name, OpenAICompatLLM(None, None, None, name)))
-        elif name == "anthropic":
-            out.append(("anthropic", AnthropicLLM()))
+    for label, p in _chain():
+        d = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
+        out.append({"provider": label, "spent_today": spent(label), "daily": d})
+    return out
+
+
+def _make(label):
+    spec = PROVIDERS[label]
+    base = spec["base"]()
+    key = spec["key"]()
+    if not base: return None
+    if not key and "127.0.0.1" not in base and "localhost" not in base: return None
+    return OpenAICompatLLM(base, key, spec["model"](), label)
+
+
+def _chain():
+    """The providers to try, in order. LLM_CHAIN names them ("groq,openrouter"); with no chain set, every provider
+    that has a key is in it, so adding a key is all it takes to add capacity."""
+    names = [n.strip().lower() for n in (config.LLM_CHAIN or "").split(",") if n.strip()]
+    if not names:
+        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "ollama")
+                 if PROVIDERS[n]["key"]() or n == "ollama"]
+    out = []
+    for name in names:
+        if name not in PROVIDERS: continue
+        llm = _make(name)
+        if llm is not None: out.append((name, llm))
     return out
 
 
