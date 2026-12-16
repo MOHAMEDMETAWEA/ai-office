@@ -59,7 +59,8 @@ class AnthropicLLM:
         if tools: body["tools"] = tools
         req = urllib.request.Request(config.ANTHROPIC_BASE_URL.rstrip("/") + "/v1/messages", data=json.dumps(body).encode(),
               headers={"content-type": "application/json", "x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"})
-        for attempt in range(4):
+        attempts = 1 if self.label else 4      # behind a router, a refusal means try the next provider, not wait
+        for attempt in range(attempts):
             try:
                 with urllib.request.urlopen(req, timeout=120) as r: data = json.loads(r.read())
                 break
@@ -147,12 +148,23 @@ def free_tool_models(base_url, ttl=3600):
 class OpenAICompatLLM:
     RETRY = (429, 500, 502, 503, 504)
 
+    def __init__(self, base_url=None, key=None, model=None, label=""):
+        """Any provider that speaks the OpenAI chat API - OpenRouter, Hugging Face, a local Ollama, a gateway.
+        The three settings are per instance so several of them can stand behind one router."""
+        self.base_url = (base_url or config.OPENAI_BASE_URL).rstrip("/")
+        self.key = key if key is not None else config.api_key()
+        self.model = model
+        self.label = label
+
     def _post(self, body):
-        key = config.api_key()
-        if not key: raise LLMError("OPENROUTER_API_KEY (or OPENAI_API_KEY) is not set")
-        hdr = {"content-type": "application/json", "authorization": "Bearer " + key, "x-title": "AI Office", "http-referer": "http://localhost"}
-        req = urllib.request.Request(config.OPENAI_BASE_URL.rstrip("/") + "/chat/completions", data=json.dumps(body).encode(), headers=hdr)
-        for attempt in range(4):
+        key = self.key
+        if not key and "127.0.0.1" not in self.base_url and "localhost" not in self.base_url:
+            raise LLMError(f"{self.label or 'provider'}: no API key set")
+        hdr = {"content-type": "application/json", "x-title": "AI Office", "http-referer": "http://localhost"}
+        if key: hdr["authorization"] = "Bearer " + key
+        req = urllib.request.Request(self.base_url + "/chat/completions", data=json.dumps(body).encode(), headers=hdr)
+        attempts = 1 if self.label else 4      # behind a router, a refusal means try the next provider, not wait
+        for attempt in range(attempts):
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
                     _set_provider_left(_left_from(getattr(r, "headers", None)))      # the provider's own count, when it sends one
@@ -162,14 +174,15 @@ class OpenAICompatLLM:
                 daily = e.code == 429 and "per-day" in detail      # daily cap: waiting a few seconds cannot help
                 left = _left_from(getattr(e, "headers", None))
                 _set_provider_left(left if left is not None else (0 if daily else None))
-                if e.code in self.RETRY and attempt < 3 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
+                if e.code in self.RETRY and attempt < attempts - 1 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
                 hint = {401: "invalid API key", 402: "insufficient credits", 429: "rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"}.get(e.code, "")
                 raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=e.code in (404, 429, 502, 503) or (e.code == 400 and "tool" in detail.lower()))
             except (urllib.error.URLError, TimeoutError) as e:
-                if attempt < 3: _sleep(2 ** attempt); continue
+                if attempt < attempts - 1: _sleep(2 ** attempt); continue
                 raise LLMError(f"network error: {e}")
 
     def _candidates(self, model):
+        if self.model: return [self.model]
         # LLM_MODEL may be an ordered list, and the caller already moves to the next candidate when one answers 429
         # with fallback set. Every free model is rate-limited at its upstream at some hour, and a planning call that
         # dies because one provider is busy is not a product: the list is the whole mechanism.
@@ -461,6 +474,51 @@ def task_doc(title, topic, role):
 DELIVERABLES = {"AI Researcher": _research, "Copywriter": _copy, "Video Editor": _video, "Product Manager": _spec,
                 "Ads Reviewer": _ads, "Executive Assistant": _assistant, "HR Manager": _hr}
 
+class RouterLLM:
+    """Several providers behind one door.
+
+    The first one that answers takes the work. A provider that is out of quota, rate limited or down is skipped and
+    the next takes over, so the person using the office never sees a provider's name or hears that a quota ran out.
+    Only when every provider has failed does the run stop, and even then the message says the work resumes, not that
+    the customer has used something up."""
+
+    def __init__(self, providers):
+        self.providers = [(label, p) for label, p in providers if p is not None]
+
+    def complete(self, system, messages, tools, model=None, max_tokens=None):
+        if not self.providers: raise LLMError("no model provider is configured", fallback=False)
+        failures = []
+        for label, p in self.providers:
+            try:
+                return p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
+            except LLMError as e:
+                failures.append(f"{label}: {e}")
+                if not getattr(e, "fallback", True): raise
+            except Exception as e:                     # a provider's bug is not this office's outage
+                failures.append(f"{label}: {type(e).__name__}")
+        # The provider's own wording stays in the operator's log: a customer must never be told a quota ran out.
+        print("every provider failed: " + "; ".join(failures)[:400], flush=True)
+        raise LLMError("the model is busy right now; the work resumes automatically", fallback=False)
+
+
+def _chain():
+    """The providers to try, in order, from LLM_CHAIN (e.g. "huggingface,ollama,openrouter")."""
+    out = []
+    for name in [n.strip().lower() for n in (config.LLM_CHAIN or "").split(",") if n.strip()]:
+        if name in ("huggingface", "hf"):
+            out.append(("huggingface", OpenAICompatLLM(config.HF_BASE_URL, config.HF_TOKEN, config.HF_MODEL, "huggingface")))
+        elif name in ("ollama", "local"):
+            out.append(("ollama", OpenAICompatLLM(config.OLLAMA_BASE_URL, "", config.OLLAMA_MODEL, "ollama")))
+        elif name in ("openrouter", "openai_compat", "openai"):
+            out.append((name, OpenAICompatLLM(None, None, None, name)))
+        elif name == "anthropic":
+            out.append(("anthropic", AnthropicLLM()))
+    return out
+
+
 def get_llm():
     if config.LLM_PROVIDER == "mock": return MockLLM()
+    chain = _chain()
+    if len(chain) > 1: return RouterLLM(chain)
+    if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
