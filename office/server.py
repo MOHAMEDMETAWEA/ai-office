@@ -199,9 +199,9 @@ def plan_throttled():
     cannot drift apart. A paid workspace, and a private install with accounts off, is not capped here."""
     st = goal_plan()
     if st["goals_per_day"] and st["goals_today"] >= st["goals_per_day"]:
-        raise Err(429, f"the hosted plan is {st['goals_per_day']} goal a day: this office has already started "
-                       f"{st['goals_today']} today. Nothing was started. It resets at midnight UTC, "
-                       f"or ask us to switch this office on.",
+        raise Err(429, f"this office has already started its work for today ({st['goals_today']} of "
+                       f"{st['goals_per_day']}). Nothing was started; it is ready again tomorrow, or ask us to "
+                       f"switch this office on.",
                  {"plan": st["plan"], "goals_today": st["goals_today"], "goals_per_day": st["goals_per_day"],
                   "resets_at": round(time.time() - time.time() % 86400 + 86400)})
 
@@ -659,7 +659,11 @@ class Handler(BaseHTTPRequestHandler):
                                                     "note": "the database is unreachable; the service is up and will answer as soon as it is fixed"})
                 return self._send(200, {"ok": True, "version": version.__version__, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
-            if p == "/api/metrics": return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS)})
+            if p == "/api/metrics":
+                # What the router has spent per provider today is an operator number, not a customer's: it is here so
+                # capacity can be read without a database client, and it names no provider anywhere in the UI.
+                return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS),
+                                        "providers": __import__("office.llm", fromlist=["x"]).provider_report()})
             if p == "/api/events":
                 session_required("the live stream"); return self._sse()
             if p == "/api/chat": return self._send(200, db.history((qs.get("employee_id") or [""])[0], 40))
