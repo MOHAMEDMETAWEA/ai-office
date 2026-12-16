@@ -243,6 +243,22 @@ def new_guest():
     return tid
 
 
+_SEEN = {}
+
+def touch_guest(tid):
+    """Mark a visitor's office as in use right now. Written at most once a minute per copy: the purge needs
+    evidence of use, not a timestamp on every request."""
+    if not tid or not is_guest(tid): return
+    now = time.time()
+    if now - _SEEN.get(tid, 0) < 60: return
+    _SEEN[tid] = now
+    try:
+        with scoped(tid, None):
+            db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)")
+            db.meta_put("guest_seen_at", str(int(now)))
+    except Exception:
+        pass
+
 def purge_guests(max_age_hours=None):
     """Delete visitor offices only. The prefix is the entire condition, so the demo office and every real
     company are unreachable from here even if the age check is wrong."""
@@ -253,11 +269,14 @@ def purge_guests(max_age_hours=None):
         if not is_guest(tid): continue
         try:
             with scoped(tid, None):
+                seen = db.q1("SELECT v FROM meta WHERE k='guest_seen_at'")
                 row = db.q1("SELECT v FROM meta WHERE k='guest_created_at'")
-            born = int(row["v"]) if row else 0
+            born = int((seen or row or {}).get("v") or 0)      # last use wins: a copy in use is never "old"
         except Exception:
             born = 0
-        if born and born > cutoff: continue
+        if not born: continue          # no record of when it was made: never guess, and never delete work in flight
+        if born > cutoff: continue
+        if born > time.time() - 3600: continue   # a copy in its first hour may still be someone's open office
         try:
             s.delete(tid); killed.append(tid)
         except Exception:
