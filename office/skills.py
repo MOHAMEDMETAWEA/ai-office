@@ -28,6 +28,13 @@ DEFAULTS = {
 
 # Skills live in the company's own database, not on the server's disk. A playbook a customer wrote is their data:
 # it must not disappear when the app is redeployed, and it must not be readable from another company's office.
+def _fm(text):
+    """Frontmatter and body of a SKILL.md: the description lives in the header, the instructions below it."""
+    m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
+    if not m: return {}, text
+    meta = dict(l.split(":", 1) for l in m.group(1).splitlines() if ":" in l)
+    return {k.strip(): v.strip() for k, v in meta.items()}, m.group(2)
+
 TABLE = ("CREATE TABLE IF NOT EXISTS skills(name TEXT PRIMARY KEY, description TEXT, body TEXT, "
          "version INTEGER, created_at REAL, updated_at REAL, created_by TEXT)")
 _ready = set()
