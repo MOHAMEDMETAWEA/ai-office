@@ -212,11 +212,7 @@ def spend_throttled(ip, user):
         # so the thing we sell - a task that ends with a file the owner can open - can be seen before signing up.
         if not tenancy.is_guest(tenancy.active()):
             raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
-        if db.q1("SELECT v FROM meta WHERE k='guest_goal_used'"):
-            raise Err(429, "this demo office has already run its one goal. Sign up for an office of your own, or "
-                           "come back after the demo resets.")
-        budget_spent()
-        db.meta_put("guest_goal_used", str(int(time.time())))
+        budget_spent()          # the one-goal cap is the goal route's business, not every write's
         return
     budget_spent()
     now = time.time()
@@ -868,6 +864,13 @@ class Handler(BaseHTTPRequestHandler):
         if not free_post(p):
             spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
+            if config.ACCOUNTS and not tenancy.acting_user() and tenancy.is_guest(tenancy.active()):
+                # One goal per visitor, counted on the goal itself: setting up the office is not a goal, and a
+                # visitor who is told they used their goal before they ever ran one is a dead end with a message.
+                if db.q1("SELECT v FROM meta WHERE k='guest_goal_used'"):
+                    raise Err(429, "this demo office has already run its one goal. Sign up for an office of your "
+                                   "own, or come back after the demo resets.")
+                db.meta_put("guest_goal_used", str(int(time.time())))
             text = need(b, "text", 2000)
             try:
                 plan_throttled()      # the plan's pace, before a goal row exists
@@ -988,9 +991,9 @@ class Handler(BaseHTTPRequestHandler):
             g = self._cookie(GUEST_COOKIE)
             if g and tenancy.is_guest(g) and tenancy.store().exists(g):
                 tenant = g
-            elif self.command == "POST" and urlparse(self.path).path == "/api/goals":
-                # The first goal creates the copy, before the goal row exists, so the whole request runs in their
-                # own space and nothing can leak into the board everybody else is looking at.
+            elif self.command in ("POST", "DELETE") and not free_post(urlparse(self.path).path):
+                # The first thing a visitor writes - the office setup or a goal, whichever comes first - creates
+                # the copy. Otherwise the setup would edit the board everybody else is looking at.
                 tenant = tenancy.new_guest(); self._guest_cookie = tenant
         with tenancy.scoped(tenant, u["id"] if u else None):
             reconcile_stale_work()
@@ -1061,13 +1064,27 @@ def _demo_reset_loop():
 
 DB_DOWN = ""          # set when the database cannot be reached at startup; the process still serves
 
+def _prepare_showcase():
+    """The demo office is the first thing a stranger sees, so it must not open on a setup card. A name and a
+    business type are rows, not a model call, and they are set once."""
+    try:
+        from . import company
+        with tenancy.scoped(tenancy.DEMO_TENANT, None):
+            if not company.get().get("name"):
+                company.save("مكتب تجريبي / Demo office", "services", "Demo")
+    except Exception:
+        pass
+
+
 def make_server(host=None, port=None):
     global _sem, DB_DOWN
     reset_rate()                      # a fresh server starts with a clean request budget
     _sem = threading.BoundedSemaphore(config.MAX_PARALLEL_GOALS)
     try:
         seed.seed()
-        if config.ACCOUNTS: tenancy.ensure_tenant(tenancy.DEMO_TENANT, seed.seed)
+        if config.ACCOUNTS:
+            tenancy.ensure_tenant(tenancy.DEMO_TENANT, seed.seed)
+            _prepare_showcase()
     except Exception as e:
         # A wrong connection string must not take the service down: a process that is up and says what is
         # wrong can be fixed by setting one variable, and a crash loop cannot be read at all.
