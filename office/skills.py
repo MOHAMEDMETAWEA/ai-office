@@ -116,8 +116,24 @@ def _import_legacy():
             except Exception:
                 pass          # an unreadable leftover must never stop a company from loading its skills
 
+def _mirror(name, description, body, ver):
+    """Keep a readable copy of the skill on this company's disk as well.
+
+    The database is what the office reads and what survives a redeploy; the file is there so an operator can look at
+    a skill, drop in a replacement, and so a skill can be inspected without a database client."""
+    try:
+        d = _dir() / name
+        d.mkdir(parents=True, exist_ok=True)
+        head = f"---\nname: {name}\ndescription: {(description or '').replace(chr(10), ' ')[:200]}\n"
+        head += f"version: {int(ver)}\n" if int(ver) > 1 else ""
+        (d / "SKILL.md").write_text(head + "---\n" + body + "\n", "utf8")
+    except Exception:
+        pass          # a read-only filesystem must never stop a skill from being saved in the database
+
+
 def _write(name, description, body, ver, created_by=None):
     from . import sql
+    _mirror(name, description, body, ver)
     now = time.time()
     db.x(sql.upsert("skills", ["name", "description", "body", "version", "created_at", "updated_at", "created_by"],
                     ["name"]),
