@@ -159,11 +159,7 @@ def provider_models(label="groq", ttl=600):
     except Exception: return []
     if not (key and base): return []
     if _MODELS["ids"] and time.time() - _MODELS["t"] < ttl: return _MODELS["ids"]
-    # The same honest User-Agent the chat call sends: the provider's edge turns away urllib's own signature with
-    # error 1010, and that 403 on the model list looked exactly like a broken key.
-    req = urllib.request.Request(base.rstrip("/") + "/models",
-                                 headers={"Authorization": f"Bearer {key}",
-                                          "user-agent": "ai-office/1.9 (+https://ai-office-zi0k.onrender.com)"})
+    req = urllib.request.Request(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             ids = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
@@ -541,8 +537,20 @@ class RouterLLM:
                 charge(label)
                 return r
             except LLMError as e:
-                failures.append(f"{label}: {e}")
-                if "429" in str(e) or "402" in str(e): exhaust(label)
+                msg = str(e); low = msg.lower()
+                failures.append(f"{label}: {msg}")
+                if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
+                    exhaust(label)          # a quota wall: do not ask this one again today
+                elif "429" in msg or "rate limit" in low:
+                    # A rate limit is a wait, not a wall. Reading a per-minute 429 as "finished for the day" took the
+                    # whole office down at 61 calls out of a thousand, and the customer saw "the office is busy".
+                    time.sleep(RATE_WAIT)
+                    try:
+                        r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
+                        charge(label); return r
+                    except LLMError as e2:
+                        failures.append(f"{label}: {e2}")
+                        if "429" in str(e2) or "rate limit" in str(e2).lower(): exhaust(label)
                 if not getattr(e, "fallback", True): raise
             except Exception as e:                     # a provider's bug is not this office's outage
                 failures.append(f"{label}: {type(e).__name__}")
@@ -575,6 +583,7 @@ PROVIDERS = {
 }
 
 _SPENT = {}                      # (provider, utc day) -> calls spent, so the router can move on before a refusal
+RATE_WAIT = 20                    # seconds to wait when a provider rate-limits us, before asking once more
 LAST_ERRORS = []                 # the last few "every provider failed" reasons, newest last, for the operator
 LAST_ERRORS_LOCK = threading.Lock()
 _SPENT_LOCK = threading.Lock()
@@ -641,4 +650,5 @@ def get_llm():
     if len(chain) > 1: return RouterLLM(chain)
     if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
+
 
