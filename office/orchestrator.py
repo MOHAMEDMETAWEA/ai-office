@@ -1,4 +1,5 @@
 """Goal lifecycle: GM plans -> owners execute in waves (research, makers, reviewers; parallel inside a wave) -> GM reviews and reports to the CEO."""
+import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from . import artefacts, config, db, evals, events, intent
@@ -11,6 +12,19 @@ Team roster:
 Break the goal into at most {n} concrete tasks and assign each to the best teammate with the create_task tool.
 Create the tasks in the order they must happen: when a task uses another task's work (a report, a file, a set of drafts), create it after the task that produces that work.
 Hiring requests go to the HR Manager. Do not assign tasks to yourself. When done, reply with one line."""
+
+PLAN_JSON = """PLAN: The CEO gave this goal:
+<<<{goal}>>>
+Team roster (use a role exactly as written here):
+{roster}
+Break the goal into at most {n} tasks that deliver what the goal itself asks for.
+Every task must serve the goal's own words: a goal that asks for a market study is not a hiring plan, a launch plan
+or a strategy memo. If the goal names a document, the tasks produce that document.
+Each description carries the concrete deliverable and how the work will be judged, so the owner can finish without asking.
+Order the tasks so one that uses another's work comes after the task that produces it.
+Hiring requests go to the HR Manager. Never assign a task to the General Manager.
+Reply with JSON only, no prose and no code fences:
+{{"tasks": [{{"owner": "<role from the roster>", "title": "<short title>", "description": "<deliverable and acceptance criteria>"}}]}}"""
 
 REVIEW = """REVIEW: Goal: \"\"\"{goal}\"\"\"
 Team outputs:
@@ -260,6 +274,55 @@ def execute_goal(goal_id, llm):
     events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
     return db.get_goal(goal_id)
 
+class _PlanCtx:
+    """Just enough of an agent context for the create_task tool: the plan runs without an agent loop, but each
+    task goes through the same door as one the General Manager typed, so the role's deliverable travels with it
+    and the board gets the same event."""
+    def __init__(self, employee, goal_id): self.employee, self.goal_id = employee, goal_id
+    def ensure_goal(self): return self.goal_id
+
+
+def _plan_tasks(payload, gm, goal_id):
+    """Create the tasks a plan describes. Zero means the model did not plan and the caller falls back."""
+    from . import tools as tool_mod
+    if isinstance(payload, dict): items = payload.get("tasks") or payload.get("plan") or []
+    elif isinstance(payload, list): items = payload
+    else: items = []
+    made = 0
+    for it in items[:config.MAX_TASKS_PER_GOAL]:
+        if not isinstance(it, dict): continue
+        owner = str(it.get("owner") or it.get("role") or "").strip()
+        title = str(it.get("title") or "").strip()[:200]
+        desc = str(it.get("description") or it.get("deliverable") or "").strip()[:4000]
+        if not (owner and title and desc): continue
+        tool_mod.REGISTRY["create_task"].fn(_PlanCtx(gm, goal_id), {"owner": owner, "title": title, "description": desc})
+        made += 1
+    return made
+
+
+def plan_once(gm, goal_text, llm, goal_id):
+    """The whole plan from one model call.
+
+    The tool-calling plan made the General Manager create tasks one round trip at a time: four tasks took minutes
+    of wall clock, and the board said "planning" the whole time with nothing moving, which reads as broken even
+    while the work is happening. One call returns the plan as data: it is faster, and the plan can be read and
+    judged in one place instead of being reconstructed from a chat log."""
+    prompt = PLAN_JSON.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL)
+    r = llm.complete("You are the General Manager of a small company. You answer with JSON.",
+                     [{"role": "user", "content": prompt}], None, None, 2500)
+    text = "".join(getattr(b, "text", "") for b in (getattr(r, "blocks", None) or [])
+                   if getattr(b, "type", "") == "text").strip() or (getattr(r, "text", "") or "").strip()
+    if getattr(r, "stop_reason", "") == "max_tokens": return 0     # a cut-off plan is not a plan
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start, end = text.find("{"), text.rfind("}")
+    if start >= 0 and end > start: text = text[start:end + 1]
+    try: payload = json.loads(text)
+    except Exception: return 0
+    return _plan_tasks(payload, gm, goal_id)
+
+
 def run_goal(goal_text, llm, goal_id=None):
     goal_id = goal_id or db.create_goal(goal_text)
     gm = db.employee_by_role("General Manager")
@@ -274,6 +337,13 @@ def run_goal(goal_text, llm, goal_id=None):
         events.emit("report", goal_id=goal_id, text=verdict["message"], agent_id=gm["id"])
         return db.get_goal(goal_id)
     try:
+        try:
+            if plan_once(gm, goal_text, llm, goal_id) and db.list_tasks(goal_id):
+                return execute_goal(goal_id, llm)
+        except Exception as e:
+            # The single call is a speed path, never a new way to fail: a planner that breaks falls back to the
+            # tool-calling plan the office has always used, and the operator reads why in the log.
+            events.emit("error", message=f"single-call plan failed for {goal_id}: {type(e).__name__}: {e}"[:400])
         plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
     except Exception as e:
         # The person who typed the goal gets our sentence, not the provider's. A raw provider error carried a third
