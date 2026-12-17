@@ -134,9 +134,13 @@ def seed():
     if db.list_employees(): migrate_roster_skills(); migrate_owner_name(); migrate_evidence_tools(); migrate_honest_roles(); return
     for name, role, tools, sk, jd in ROSTER: db.create_employee(name, role, jd, with_evidence(tools), sk)
     db.x("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT)"); db.meta_put("skills_migration", str(SKILLS_MIGRATION))
-    r = db.employee_by_role("AI Researcher"); a = db.employee_by_role("Executive Assistant")
-    db.add_schedule("Daily AI digest", r["id"], "Research the most important AI developments of the last 24 hours and write a sourced digest.", 86400)
-    db.add_schedule("Morning brief", a["id"], "Prepare the CEO's morning brief: today's calendar, emails needing a reply, suggested drafts.", 86400)
+    # The two standing schedules follow the work, not a title: whichever role owns research or drafts gets them, and
+    # an office whose team has neither gets no schedule instead of a crash. Naming a role that is not on the roster
+    # used to take seeding down for every new office, which is how an empty demo room happens.
+    r = db.employee_by_role("Research Writer") or db.employee_by_role("Product Manager")
+    a = db.employee_by_role("Drafts Writer")
+    if r: db.add_schedule("Daily AI digest", r["id"], "Research the most important AI developments of the last 24 hours and write a sourced digest.", 86400)
+    if a: db.add_schedule("Morning brief", a["id"], "Prepare the CEO's morning brief: what needs a reply today, and the drafts for it.", 86400)
 
 
 SHOWCASE_GOAL = "خطة إطلاق اشتراك قهوة لشهر ديسمبر"
