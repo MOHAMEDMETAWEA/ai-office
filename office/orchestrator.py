@@ -138,6 +138,39 @@ def unproven_text(out, arabic=False):
     return (out or "") + ("\n\n---\n\n**Not proven yet:** this task finished without anything the owner can open - "
                           "no file and no URL that was actually fetched. What is above is a claim until it does.")
 
+URL_RE = re.compile(r"https?://[^\s\)\]<>\"'`]+")
+
+
+def _clean_url(u):
+    return u.rstrip(".,;:!?،؛").rstrip(")")
+
+
+def sources_proven(task):
+    """A deliverable that cites sources the run never received is invented, and an invented source is worse than a
+    missing file because it looks finished. Every URL the deliverable cites has to appear in a tool result this task
+    actually got back; a link the office never fetched cannot be handed to the owner as research."""
+    cited = {_clean_url(u) for u in URL_RE.findall(task.get("output") or "")}
+    if not cited: return True
+    got = set()
+    for c in (task.get("tool_calls") or []):
+        for u in URL_RE.findall(str((c or {}).get("result_preview") or "")):
+            got.add(_clean_url(u))
+        for u in URL_RE.findall(str((c or {}).get("args") or "")):
+            got.add(_clean_url(u))
+    return cited <= got
+
+
+def sources_unproven_text(out, arabic=False):
+    """Said in the deliverable itself: the sources are the claim, so the claim is what failed."""
+    if arabic or re.search(r"[\u0600-\u06FF]", out or ""):
+        return (out or "") + ("\n\n---\n\n**الشغل ده مش متأكد منه:** فيه مصادر مكتوبة في التقرير مش جاية من نتايج "
+                              "بحث فعلية اترجعت للموظف، يعني مش مضمون إنها حقيقية. لحد ما كل لينك يبقى جاي من بحث اتعمل "
+                              "فعلاً، ده مش تسليم.")
+    return (out or "") + ("\n\n---\n\n**Not proven yet:** this report cites sources that did not come back from any "
+                          "search the office actually ran, so they cannot be trusted as real. Until every link traces to a "
+                          "result that was received, this is not a delivery.")
+
+
 def today_iso():
     """Today's date, for the deliverable and its file name.
 
@@ -158,6 +191,10 @@ def work_task(task, llm, context="", feedback="", previous=""):
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
         if status == "blocked":
             out = blocked_text(res, task, out)
+        elif not sources_proven(task):
+            # The file gate below says a task without a file is a claim. This one says a file whose sources the run
+            # never received is a worse claim: it looks finished, and the owner builds on an invented link.
+            status, out = "unproven", sources_unproven_text(out)
         elif not artefacts.proven(task["id"]):
             # A task that finished without something the owner can actually open is not done: it is a claim. It keeps
             # the text it produced, sits in its own column, and says what would make it provable. The check is the
@@ -283,3 +320,4 @@ def revise_task(task_id, llm, feedback=""):
         ts = db.list_tasks(t["goal_id"])
         db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
     return db.get_task(task_id)
+
