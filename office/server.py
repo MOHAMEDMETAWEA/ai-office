@@ -164,6 +164,19 @@ def budget_spent():
                   "daily_limit": limit})
 
 
+def goals_started_this_month():
+    """How many goals this workspace has started since the first of the month, in UTC.
+
+    The product limit is goals per month because that is what the plan sells; a daily goal cap turned a customer who
+    had bought forty goals into someone who could run two, and the refusal arrived in the middle of their work."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    start = datetime(now.year, now.month, 1, tzinfo=timezone.utc).timestamp()
+    return int(db.q1("""SELECT count(*) AS n FROM goals g WHERE g.created_at >= ? AND g.status <> 'queued'
+                        AND NOT (g.status = 'failed' AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.goal_id = g.id))""",
+                     (start,))["n"])
+
+
 def goals_started_today():
     """How many goals this workspace has started since UTC midnight, the boundary the model budget also resets at.
 
@@ -188,8 +201,11 @@ def goal_plan():
         # carries the showcase's goal, and counting that against the visitor refused the first goal they clicked.
         return {"plan": "demo", "goals_today": 0, "goals_per_day": 0}
     plan = tenancy.Memberships().plan(tenancy.active())
-    return {"plan": plan, "goals_today": goals_started_today(),
-            "goals_per_day": config.GOALS_FREE_DAILY if plan == tenancy.FREE_PLAN else 0}
+    # A hosted plan is capped per month, not per day. goals_per_day stays in the payload as 0 so a client that still
+    # reads it shows no daily wall, and the monthly line carries the real limit.
+    monthly = config.GOALS_PER_MONTH if plan == tenancy.FREE_PLAN else 0
+    return {"plan": plan, "goals_today": goals_started_today(), "goals_per_day": 0,
+            "goals_this_month": goals_started_this_month(), "goals_per_month": monthly}
 
 
 def plan_throttled():
@@ -197,12 +213,15 @@ def plan_throttled():
 
     The count comes from the goals table itself, so the number in the header and the number that refuses work
     cannot drift apart. A paid workspace, and a private install with accounts off, is not capped here."""
+    if config.ACCOUNTS and tenancy.active() in config.TEST_TENANTS:
+        return                       # our own test offices: they never spend a customer's plan
     st = goal_plan()
-    if st["goals_per_day"] and st["goals_today"] >= st["goals_per_day"]:
-        raise Err(429, f"this office has already started its work for today ({st['goals_today']} of "
-                       f"{st['goals_per_day']}). Nothing was started; it is ready again tomorrow, or ask us to "
-                       f"switch this office on.",
-                 {"plan": st["plan"], "goals_today": st["goals_today"], "goals_per_day": st["goals_per_day"],
+    cap = st.get("goals_per_month") or 0
+    if cap and (st.get("goals_this_month") or 0) >= cap:
+        raise Err(429, f"this office has used its {cap} goals for this month "
+                       f"({st['goals_this_month']} of {cap}). Nothing was started; it is ready again on the 1st, "
+                       f"or ask us to add goals to this office.",
+                 {"plan": st["plan"], "goals_this_month": st["goals_this_month"], "goals_per_month": cap,
                   "resets_at": round(time.time() - time.time() % 86400 + 86400)})
 
 
@@ -1205,3 +1224,4 @@ def main():
     except KeyboardInterrupt: pass
 
 if __name__ == "__main__": main()
+

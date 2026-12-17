@@ -50,6 +50,11 @@ HF_TOKEN = os.getenv("HF_TOKEN", "")
 HF_MODEL = os.getenv("HF_MODEL", "Qwen/Qwen2.5-7B-Instruct")
 DAILY_OPENROUTER = _i("DAILY_OPENROUTER", 50)
 DAILY_GROQ = _i("DAILY_GROQ", 1000)
+# The product limit is goals per month, per the plan. The call budget above is a safety valve for a runaway loop,
+# not a product limit: a customer who bought 40 goals may run five in one day and none the next.
+GOALS_PER_MONTH = _i("GOALS_PER_MONTH", 40)
+# Workspaces we run ourselves. Their experiments must not eat a customer's allowance.
+TEST_TENANTS = [t.strip() for t in os.getenv("TEST_TENANTS", "").split(",") if t.strip()]
 DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
 DAILY_GEMINI = _i("DAILY_GEMINI", 200)
 DAILY_HF = _i("DAILY_HF", 100)
