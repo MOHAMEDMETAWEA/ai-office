@@ -161,7 +161,10 @@ class OpenAICompatLLM:
         key = self.key
         if not key and "127.0.0.1" not in self.base_url and "localhost" not in self.base_url:
             raise LLMError(f"{self.label or 'provider'}: no API key set")
-        hdr = {"content-type": "application/json", "x-title": "AI Office", "http-referer": "http://localhost"}
+        # A plain, honest User-Agent. Python-urllib's own signature is what Cloudflare turns away with error 1010 on
+        # a provider's edge, which reached the office as an unexplained 403 on every call.
+        hdr = {"content-type": "application/json", "x-title": "AI Office", "http-referer": "http://localhost",
+               "user-agent": "ai-office/1.9 (+https://ai-office-zi0k.onrender.com)"}
         if key: hdr["authorization"] = "Bearer " + key
         req = urllib.request.Request(self.base_url + "/chat/completions", data=json.dumps(body).encode(), headers=hdr)
         attempts = 1 if self.label else 4      # behind a router, a refusal means try the next provider, not wait
@@ -177,7 +180,13 @@ class OpenAICompatLLM:
                 _set_provider_left(left if left is not None else (0 if daily else None))
                 if e.code in self.RETRY and attempt < attempts - 1 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
                 hint = {401: "invalid API key", 402: "insufficient credits", 429: "rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"}.get(e.code, "")
-                raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=e.code in (404, 429, 502, 503) or (e.code == 400 and "tool" in detail.lower()))
+                # fallback: another provider may still answer. A 403 from one provider's edge (Cloudflare 1010 on
+                # a datacenter IP, a blocked client signature) or a dead key is that provider's problem, not the
+                # office's: the router must climb to the next one exactly as it does on a 429. Only a request the
+                # provider itself judged malformed stays with this provider.
+                fallback = e.code in (401, 402, 403, 404, 408, 409, 425, 429, 500, 502, 503, 504) or \
+                    (e.code == 400 and "tool" in detail.lower())
+                raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=fallback)
             except (urllib.error.URLError, TimeoutError) as e:
                 if attempt < attempts - 1: _sleep(2 ** attempt); continue
                 raise LLMError(f"network error: {e}")
@@ -592,3 +601,4 @@ def get_llm():
     if len(chain) > 1: return RouterLLM(chain)
     if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
+
