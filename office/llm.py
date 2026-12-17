@@ -163,8 +163,15 @@ def provider_models(label="groq", ttl=600):
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             ids = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
+    except urllib.error.HTTPError as e:
+        # The status and the provider's own sentence, because an empty list cannot tell a wrong key from a key
+        # with no models enabled, and that difference decides whether the fix is a new key or a new provider.
+        try: detail = e.read().decode("utf8", "replace")[:200]
+        except Exception: detail = ""
+        print("model list failed:", e.code, detail, flush=True)
+        return [f"HTTP {e.code}: {detail}"]
     except Exception as e:
-        print("model list failed:", type(e).__name__, flush=True); return []
+        print("model list failed:", type(e).__name__, flush=True); return [f"{type(e).__name__}: {e}"]
     _MODELS.update(t=time.time(), ids=ids[:60]); return _MODELS["ids"]
 
 
