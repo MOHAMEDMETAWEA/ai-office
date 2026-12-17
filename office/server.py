@@ -1,3 +1,4 @@
+import os
 """HTTP + SSE server (stdlib only). Run: python -m office.server"""
 import collections, contextlib, hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -676,7 +677,12 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/health":
                 if DB_DOWN: return self._send(503, {"ok": False, "version": version.__version__, "database": DB_DOWN,
                                                     "note": "the database is unreachable; the service is up and will answer as soon as it is fixed"})
-                return self._send(200, {"ok": True, "version": version.__version__, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
+                # Which commit is actually running. The platform injects this; without it "is the fix live?" was
+                # answered by watching a goal fail, which is not an answer.
+                commit = (os.getenv("RENDER_GIT_COMMIT") or os.getenv("VERCEL_GIT_COMMIT_SHA")
+                          or os.getenv("GIT_COMMIT") or "")
+                return self._send(200, {"ok": True, "version": version.__version__, "commit": commit[:12],
+                                        "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics":
                 # Behind the session, because every number here is read out of one workspace's own rows: without a

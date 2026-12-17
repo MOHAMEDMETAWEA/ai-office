@@ -476,6 +476,12 @@ def run_goal(goal_text, llm, goal_id=None):
                                 "error": f"{type(e).__name__}: {e}", "where": traceback.format_exc()[-700:]})
             del PLAN_ERRORS[:-5]
             events.emit("error", message=f"single-call plan failed for {goal_id}: {type(e).__name__}: {e}"[:400])
+        if db.list_tasks(goal_id):
+            # Tasks already exist, so this goal has a plan even though the single call did not return one cleanly.
+            # Planning again made the same work a second time: two goals reached the board with six tasks, two of
+            # them the same sentence. What exists is the plan; run it.
+            events.emit("error", message=f"plan already created for {goal_id}, executing what exists")
+            return execute_goal(goal_id, llm)
         plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
     except Exception as e:
         # The person who typed the goal gets our sentence, not the provider's. A raw provider error carried a third
