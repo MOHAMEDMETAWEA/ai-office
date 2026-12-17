@@ -82,6 +82,12 @@ def migrate_evidence_tools():
         if "write_file" not in t: db.x("UPDATE employees SET tools=? WHERE id=?", (json.dumps(t + ["write_file"]), e["id"]))
     db.meta_put("evidence_tools_migration", str(EVIDENCE_MIGRATION))
 
+def _tools_of(e):
+    """An employee row's tool list, whichever way the database layer handed it over: a JSON column comes back as a
+    list on one driver and as a JSON string on another, and a migration that guesses wrong takes the office down."""
+    t = e.get("tools") or []
+    return json.loads(t) if isinstance(t, str) else list(t)
+
 HONEST_ROLES_MIGRATION = 1
 
 def migrate_honest_roles():
@@ -112,12 +118,12 @@ def migrate_honest_roles():
             owns = db.q1("SELECT count(*) AS n FROM tasks WHERE owner_id=?", (e["id"],))["n"]
             if old != "Executive Assistant" and not owns:
                 db.x("DELETE FROM employees WHERE id=?", (e["id"],)); continue
-            tools = [t for t in json.loads(e["tools"] or "[]") if t not in drop]
+            tools = [t for t in _tools_of(e) if t not in drop]
             db.update("employees", e["id"], role=new, job_description=jd, tools=tools)
     for role in ("Skills Lead", "Marketing Manager"):
         for e in db.q("SELECT id, tools FROM employees WHERE role=?", (role,)):
-            tools = [t for t in json.loads(e["tools"] or "[]") if t != "web_search"]
-            if len(tools) != len(json.loads(e["tools"] or "[]")): db.update("employees", e["id"], tools=tools)
+            tools = [t for t in _tools_of(e) if t != "web_search"]
+            if len(tools) != len(_tools_of(e)): db.update("employees", e["id"], tools=tools)
     db.meta_put("honest_roles", str(HONEST_ROLES_MIGRATION))
 
 def seed():
@@ -185,4 +191,3 @@ def seed_showcase():
                    "البورد بيوري الفرق بينهم بدل ما يعدّهم كلهم خلصوا.")
     db.meta_put("showcase_seeded", "1")
     return True
-
