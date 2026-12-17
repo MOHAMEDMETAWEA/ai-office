@@ -599,7 +599,7 @@ class RouterLLM:
             LAST_ERRORS.append({"ts": int(time.time()), "failures": failures[-4:]})
             del LAST_ERRORS[:-10]
         print("every provider failed: " + "; ".join(failures)[:400], flush=True)
-        raise LLMError("the model is busy right now; the work resumes automatically", fallback=False)
+        raise LLMError("the model is busy right now: every provider in the chain refused this request", fallback=False)
 
 
 # Free tiers that can stand behind the router. Each speaks the OpenAI chat API, so adding one is a key in the
