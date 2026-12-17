@@ -495,6 +495,7 @@ def task_detail(tid):
     if t.get("artefact"):
         t["artefact_missing"] = not artefacts.exists(tid, t["artefact"])
         t["artefact_share"] = artefacts.share_token(tid, t["artefact"])
+        t["artefact_tenant"] = tenancy.active() or ""
     owner = db.get_employee(t["owner_id"]) or {}
     calls = db.q("SELECT a.tool, a.args, a.result_preview, a.ts FROM audit_log a JOIN runs r ON r.id=a.run_id WHERE r.task_id=? ORDER BY a.id", (tid,))
     ev = db.q1("SELECT score, details FROM evals WHERE task_id=? ORDER BY id DESC LIMIT 1", (tid,))
@@ -724,12 +725,20 @@ class Handler(BaseHTTPRequestHandler):
             if m := re.fullmatch(r"/api/artefacts/([\w-]+)/([^/]+)", p):
                 # The lookup runs inside this request's workspace, so an artefact of another office is simply not
                 # found here, and the path is built in one place so a name cannot climb out of its task folder.
+                k = (qs.get("k") or [""])[0]
+                t = (qs.get("t") or [""])[0]
+                # The key is the permission: it names the company the file belongs to, so a request with no session
+                # knows where to look. Checking the session first is what made a correct key answer "not there".
+                if k and t and not tenancy.acting_user():
+                    with tenancy.scoped(t):
+                        if not artefacts.shared(m[1], m[2], k, t):
+                            raise Err(404, "that file is not there")
+                        if not db.get_task(m[1]): raise Err(404, "task not found")
+                        body, ctype = artefacts.read(m[1], m[2])
+                        if body is None: raise Err(404, "that file is not there")
+                        return self._send(200, body, ctype,
+                                          {"Content-Disposition": f'inline; filename="{m[2]}"'})
                 if not db.get_task(m[1]): raise Err(404, "task not found")
-                # A file's own key opens it without a session, so the customer can send the deliverable on. Without
-                # the key the request stays inside its workspace, exactly as before.
-                if not artefacts.shared(m[1], m[2], (qs.get("k") or [""])[0]):
-                    if not tenancy.acting_user():
-                        raise Err(404, "that file is not there")
                 body, ctype = artefacts.read(m[1], m[2])
                 if body is None: raise Err(404, "that file is not there")
                 return self._send(200, body, ctype, {"Content-Disposition": f'inline; filename="{m[2]}"'})
