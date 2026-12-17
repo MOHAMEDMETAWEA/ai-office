@@ -13,7 +13,7 @@ container's disk, which a deploy wipes, so the task row survived and the file di
 chip and the link returned "that file is not there". The disk is now a cache in front of the store, and the
 store is what `exists` answers from.
 """
-import os, re
+import json, os, re
 
 from . import config, db
 
@@ -36,7 +36,58 @@ def _ctype(name):
     if n.endswith((".html", ".htm")): return "text/html; charset=utf-8"
     if n.endswith(".csv"): return "text/csv; charset=utf-8"
     if n.endswith(".json"): return "application/json; charset=utf-8"
+    if n.endswith(".rtf"): return "application/rtf"
     return "text/plain; charset=utf-8"
+
+
+# What a text deliverable can actually be, checked against the bytes instead of trusted from the writer's name.
+# A teammate that was asked for Word wrote an RTF document and called it .docx; the customer opened it and their
+# machine said the file was broken. The extension is now a fact about the content, not a label someone chose.
+_SNIFF = (
+    ("{\\rtf", ".rtf", "application/rtf"),
+    ("<!doctype html", ".html", "text/html; charset=utf-8"),
+    ("<html", ".html", "text/html; charset=utf-8"),
+)
+BINARY_EXT = (".docx", ".xlsx", ".pptx", ".pdf", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mp3", ".webp")
+TEXT_EXT = (".md", ".markdown", ".txt", ".csv", ".json", ".html", ".htm", ".rtf")
+
+
+def sniff(content):
+    """(extension, content type) read from the content itself. Only for text the office writes; a real binary
+    never reaches here, because write() only ever receives text."""
+    s = (content or "").lstrip()
+    for prefix, ext, ctype in _SNIFF:
+        if s.lower().startswith(prefix): return ext, ctype
+    if s[:1] in ("{", "["):
+        try:
+            json.loads(s); return ".json", "application/json; charset=utf-8"
+        except ValueError:
+            pass
+    if s.startswith("#") or "\n## " in s or "\n- " in s or "\n|" in s:
+        return ".md", "text/markdown; charset=utf-8"
+    return ".txt", "text/plain; charset=utf-8"
+
+
+def honest_name(name, content):
+    """The writer's name, with an extension that matches the content. Returns (name, note).
+
+    The stem is the writer's: it is what the person asked for and what the task is about. Only the extension is
+    corrected, and only when the content says it is something else - so a Markdown report saved as .docx becomes
+    .md, and an RTF document saved as .docx becomes .rtf, which is the file the customer can actually open."""
+    base = safe_name(name)
+    ext, _ctype_now = sniff(content)
+    stem, dot, given = base.rpartition(".")
+    given = (dot + given.lower()) if dot else ""
+    if given in TEXT_EXT or given in BINARY_EXT:
+        if given in BINARY_EXT and ext in (".md", ".txt", ".rtf", ".json", ".html"):
+            fixed = (stem or base) + ext
+            label = {".md": "Markdown", ".txt": "plain text", ".rtf": "RTF", ".json": "JSON", ".html": "HTML"}[ext]
+            return fixed, (f" The name said {given}, but the content is {label}, so it is saved as {fixed} - "
+                           f"the extension now says what the file really is.")
+        if given == ".markdown" and ext == ".md":
+            return (stem or base) + ".md", ""
+        return base, ""
+    return (base or "deliverable") + ext, ""
 
 
 def folder(task_id):
@@ -75,7 +126,8 @@ def write(task_id, name, content):
         return "Error: the file is empty, so it proves nothing. Write the deliverable first, then save it."
     if len(data) > MAX_BYTES:
         return f"Error: {len(data)} bytes is larger than one artefact may be ({MAX_BYTES}). Split it or trim it."
-    n = unique_in_goal(task_id, safe_name(name))
+    n, note = honest_name(name, content)
+    n = unique_in_goal(task_id, n)
     ctype = _ctype(n)
     try:
         db.save_artefact_bytes(task_id, n, data, ctype)     # the copy a deploy cannot take away
@@ -91,7 +143,7 @@ def write(task_id, name, content):
         pass                                                # the disk is a cache; the store is the copy that counts
     db.set_artefact(task_id, "file", n, n)
     return (f"Wrote {n} ({len(data)} bytes). The owner can open it from this task's card, and this file is what "
-            f"makes the task provable.")
+            f"makes the task provable." + note)
 
 
 def read(task_id, name):
@@ -150,4 +202,5 @@ def missing_in(tasks, stored=None):
     stored = db.stored_artefact_names() if stored is None else stored
     return {t["id"] for t in tasks
             if t.get("status") == "done" and t.get("artefact") and not exists(t["id"], t["artefact"], stored)}
+
 
