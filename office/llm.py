@@ -159,7 +159,11 @@ def provider_models(label="groq", ttl=600):
     except Exception: return []
     if not (key and base): return []
     if _MODELS["ids"] and time.time() - _MODELS["t"] < ttl: return _MODELS["ids"]
-    req = urllib.request.Request(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"})
+    # The same honest User-Agent the chat call sends: the provider's edge turns away urllib's own signature with
+    # error 1010, and that 403 on the model list looked exactly like a broken key.
+    req = urllib.request.Request(base.rstrip("/") + "/models",
+                                 headers={"Authorization": f"Bearer {key}",
+                                          "user-agent": "ai-office/1.9 (+https://ai-office-zi0k.onrender.com)"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             ids = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
