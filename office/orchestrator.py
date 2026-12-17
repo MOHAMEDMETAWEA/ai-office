@@ -370,6 +370,14 @@ def _needs_web(title, desc):
     return any(w in blob for w in RESEARCH_WORDS)
 
 
+def _plan_note(goal_id, why, text):
+    """Keep why a plan did not arrive, with the model's own words. Without it a goal sat on "planning" for minutes
+    and the only thing anyone could say was that it was still planning."""
+    PLAN_ERRORS.append({"ts": int(time.time()), "goal_id": goal_id, "error": why,
+                        "reply": (text or "")[:600], "where": "plan_once"})
+    del PLAN_ERRORS[:-5]
+
+
 def _plan_tasks(payload, gm, goal_id):
     """Create the tasks a plan describes. Returns (made, rejected): zero made means the model did not plan.
 
@@ -409,15 +417,23 @@ def plan_once(gm, goal_text, llm, goal_id):
                      [{"role": "user", "content": prompt}], None, None, 2500)
     text = "".join(getattr(b, "text", "") for b in (getattr(r, "blocks", None) or [])
                    if getattr(b, "type", "") == "text").strip() or (getattr(r, "text", "") or "").strip()
-    if getattr(r, "stop_reason", "") == "max_tokens": return 0     # a cut-off plan is not a plan
+    if getattr(r, "stop_reason", "") == "max_tokens":
+        # A cut-off plan is not a plan - but it is also the one failure nobody can guess from the outside, so what
+        # the model actually sent is kept for the operator instead of leaving "planning" on the board.
+        _plan_note(goal_id, "the plan reply was cut off at the output limit", text)
+        return 0, []
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
     start, end = text.find("{"), text.rfind("}")
     if start >= 0 and end > start: text = text[start:end + 1]
     try: payload = json.loads(text)
-    except Exception: return 0, []
-    return _plan_tasks(payload, gm, goal_id)
+    except Exception:
+        _plan_note(goal_id, "the plan reply was not JSON", text)
+        return 0, []
+    made, rejected = _plan_tasks(payload, gm, goal_id)
+    if not made: _plan_note(goal_id, "the plan JSON carried no usable tasks", text)
+    return made, rejected
 
 
 def run_goal(goal_text, llm, goal_id=None):
@@ -446,6 +462,12 @@ def run_goal(goal_text, llm, goal_id=None):
             if made and db.list_tasks(goal_id):
                 return execute_goal(goal_id, llm)
         except Exception as e:
+            if db.list_tasks(goal_id):
+                # The single call already created tasks before it broke. Falling through to the tool-calling planner
+                # made it plan the same work again: one goal reached the board with six tasks, two of them the same
+                # sentence. What exists is the plan; run it.
+                events.emit("error", message=f"plan partially created for {goal_id}, executing what exists")
+                return execute_goal(goal_id, llm)
             # The single call is a speed path, never a new way to fail: a planner that breaks falls back to the
             # tool-calling plan the office has always used. The traceback is kept for the operator, because
             # "plan failed" with no line number is what sent us hunting through frozen logs twice today.

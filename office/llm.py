@@ -579,7 +579,13 @@ class RouterLLM:
                         failures.append(f"{label}: {e2}")
                 if not getattr(e, "fallback", True): raise
             except Exception as e:                     # a provider's bug is not this office's outage
-                failures.append(f"{label}: {type(e).__name__}")
+                failures.append(f"{label}: {type(e).__name__}: {e}"[:300])
+                # Kept as well: a refusal that arrives as anything other than an LLMError used to leave the
+                # operator log empty, which is how a whole day of failures was attributed to the wrong provider.
+                with LAST_ERRORS_LOCK:
+                    PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label,
+                                            "error": f"{type(e).__name__}: {e}"[:300]})
+                    del PROVIDER_ERRORS[:-20]
         # The provider's own wording stays in the operator's log: a customer must never be told a quota ran out.
         # It is also kept in memory, because a frozen log stream left the operator with no way to tell a bad key
         # from a full quota from a dead route, and "the office is busy" was the only thing anyone could read.
