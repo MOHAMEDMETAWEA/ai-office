@@ -8,7 +8,7 @@ SERVER_TOOLS = {"web_search": {"type": "web_search_20250305", "name": "web_searc
 GRANTABLE = {"web_search", "load_skill", "load_skill_file", "run_skill_script", "lint_skill", "remember", "recall",
              "calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft",
              "write_file"}
-MAX_RESULT = 8000
+MAX_RESULT = config.MAX_TOOL_RESULT_CHARS
 
 @dataclass
 class ToolContext:

@@ -38,6 +38,25 @@ def build_system(emp):
                  "are UNVERIFIED, and never invent URLs or sources.\n")
     return SYSTEM.format(name=emp["name"], role=emp["role"], jd=emp["job_description"], skills=sk_txt, memory=mem + noweb)
 
+HISTORY_CHARS = config.MAX_HISTORY_CHARS   # what the whole conversation may weigh before old tool output is dropped
+
+
+def _fit_history(messages):
+    """Keep one request inside the provider's own ceiling.
+
+    Tool results pile up: six searches of a few thousand characters each is already more than Groq's free tier
+    accepts in a single request, and the task dies with HTTP 413 after doing the work. The newest three results are
+    kept whole; older ones keep their place in the conversation with a line saying the output was dropped."""
+    total = sum(len(str(m.get("content") or "")) for m in messages)
+    if total <= config.MAX_HISTORY_CHARS: return
+    for m in messages[:-3]:
+        c = m.get("content")
+        if not isinstance(c, list): continue
+        for block in c:
+            if isinstance(block, dict) and block.get("type") == "tool_result" and len(str(block.get("content") or "")) > 400:
+                block["content"] = "[earlier tool output dropped to keep the request inside the provider limit]"
+
+
 def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announce=True) -> RunResult:
     run_id = db.new_id("run")
     ctx = tools.ToolContext(emp, goal_id, task_id, run_id)
@@ -70,7 +89,7 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
                     res = str(res)[:tools.MAX_RESULT]
                     db.log_tool(run_id, emp["id"], b.name, b.input, res, ctx.goal_id, task_id)
                     results.append({"type": "tool_result", "tool_use_id": b.id, "content": res})
-                messages.append({"role": "user", "content": results}); continue
+                messages.append({"role": "user", "content": results}); _fit_history(messages); continue
             if r.stop_reason == "max_tokens":
                 # A deliverable longer than the output limit is written in segments rather than cut off: ask for
                 # the continuation and keep going, up to a bounded number of segments. Only then say it was cut.
@@ -114,3 +133,4 @@ def chat(emp_id, text, llm) -> RunResult:
     db.add_message(emp_id, "user", text); db.add_message(emp_id, "assistant", res.text or "(no reply)")
     events.emit("message", agent_id=emp_id, text=(res.text or "")[:200], kind="chat")
     return res
+

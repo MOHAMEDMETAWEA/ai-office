@@ -56,6 +56,10 @@ GOALS_PER_MONTH = _i("GOALS_PER_MONTH", 40)
 # One request has to fit inside the provider's own ceiling: Groq's free tier refuses a request over 8,000
 # tokens with HTTP 413, and a task carrying every teammate's output crosses it with the report already written.
 MAX_PROMPT_CHARS = _i("MAX_PROMPT_CHARS", 14000)
+# What one tool result may carry, and what the whole conversation may weigh before old tool output is dropped.
+# Both are provider ceilings, not product rules, so they are settings: a new provider means a new number, not a deploy.
+MAX_TOOL_RESULT_CHARS = _i("MAX_TOOL_RESULT_CHARS", 2500)
+MAX_HISTORY_CHARS = _i("MAX_HISTORY_CHARS", 22000)
 # Workspaces we run ourselves. Their experiments must not eat a customer's allowance.
 TEST_TENANTS = [t.strip() for t in os.getenv("TEST_TENANTS", "").split(",") if t.strip()]
 DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
