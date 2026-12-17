@@ -3,7 +3,7 @@ import os
 import collections, contextlib, hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 from . import agents, approvals, artefacts, catalog, company, config, db, evals, events, intent, jdc, meetings, orchestrator, scheduler, seed, skills, tenancy, tools as toolset, version
 from .llm import get_llm
 
@@ -645,7 +645,10 @@ class Handler(BaseHTTPRequestHandler):
         return b
 
     def _route(self, method):
-        u = urlparse(self.path); qs = parse_qs(u.query); p = u.path
+        u = urlparse(self.path); qs = parse_qs(u.query)
+        # A file name with a space arrives percent-encoded and urlparse keeps the %20. Matching the raw path
+        # meant the file was written and recorded but its link answered "that file is not there".
+        p = unquote(u.path)
         if method == "GET" and p == "/favicon.ico":
             ico = b'\x00\x00\x01\x00\x01\x00\x10\x10\x00\x00\x01\x00 \x00h\x04\x00\x00\x16\x00\x00\x00'
             self.send_response(200); self.send_header("Content-Type", "image/x-icon"); self.send_header("Content-Length", str(len(ico))); self.send_header("Cache-Control", "max-age=86400"); self.end_headers(); self.wfile.write(ico)
@@ -1234,5 +1237,6 @@ def main():
     except KeyboardInterrupt: pass
 
 if __name__ == "__main__": main()
+
 
 

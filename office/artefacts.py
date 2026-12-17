@@ -25,7 +25,9 @@ KINDS = ("file",)
 def safe_name(name):
     """A file name that cannot climb out of its task folder, in Arabic or Latin."""
     base = os.path.basename(str(name or "").replace("\\", "/")).strip().strip(".")
-    base = SAFE.sub("-", base)[:120].strip("-")
+    base = SAFE.sub("-", base)
+    base = re.sub(r"\s+", "-", base).strip("-")      # a space in a name is a link that does not open
+    base = base[:120].strip("-")
     return base or "deliverable.md"
 
 
@@ -265,5 +267,6 @@ def missing_in(tasks, stored=None):
     stored = db.stored_artefact_names() if stored is None else stored
     return {t["id"] for t in tasks
             if t.get("status") == "done" and t.get("artefact") and not exists(t["id"], t["artefact"], stored)}
+
 
 
