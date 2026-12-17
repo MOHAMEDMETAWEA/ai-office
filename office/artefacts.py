@@ -248,6 +248,23 @@ def read(task_id, name):
     return body, ctype or _ctype(name)
 
 
+def share_token(task_id, name):
+    """A key that opens exactly one file without a session, so a deliverable can be sent on to the customer's client.
+
+    The office's links were session-only: the owner could open their own file and anyone they forwarded it to got
+    "that file is not there", which makes a deliverable that cannot be delivered. The key is an HMAC of the file's
+    own path, so it cannot be guessed or widened to another file, and it stays the same across deploys."""
+    import hashlib, hmac
+    secret = (config.TOKEN or "office").encode()
+    return hmac.new(secret, f"{task_id}/{name}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def shared(task_id, name, token):
+    """Whether a supplied key is this file's key."""
+    import hmac
+    return bool(token) and hmac.compare_digest(str(token), share_token(task_id, name))
+
+
 def exists(task_id, name, stored=None):
     """Whether the owner can open this file right now - the question the board is supposed to be answering.
 
