@@ -39,6 +39,7 @@ def roster_text(exclude_id=None):
 # receive the finished outputs of earlier ones, so reviewers have something to review.
 WAVES = [("AI Researcher",), None, ("Ads Reviewer", "Executive Assistant")]
 CTX_CHARS = 3500
+PLAN_ERRORS = []          # the last few single-call planning failures, with where they happened
 
 def wave_of(task):
     role = (db.get_employee(task["owner_id"]) or {}).get("role")
@@ -342,7 +343,12 @@ def run_goal(goal_text, llm, goal_id=None):
                 return execute_goal(goal_id, llm)
         except Exception as e:
             # The single call is a speed path, never a new way to fail: a planner that breaks falls back to the
-            # tool-calling plan the office has always used, and the operator reads why in the log.
+            # tool-calling plan the office has always used. The traceback is kept for the operator, because
+            # "plan failed" with no line number is what sent us hunting through frozen logs twice today.
+            import traceback
+            PLAN_ERRORS.append({"ts": int(time.time()), "goal_id": goal_id,
+                                "error": f"{type(e).__name__}: {e}", "where": traceback.format_exc()[-700:]})
+            del PLAN_ERRORS[:-5]
             events.emit("error", message=f"single-call plan failed for {goal_id}: {type(e).__name__}: {e}"[:400])
         plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
     except Exception as e:
@@ -390,4 +396,5 @@ def revise_task(task_id, llm, feedback=""):
         ts = db.list_tasks(t["goal_id"])
         db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
     return db.get_task(task_id)
+
 
