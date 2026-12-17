@@ -417,6 +417,13 @@ def plan_once(gm, goal_text, llm, goal_id):
                      [{"role": "user", "content": prompt}], None, None, 2500)
     text = "".join(getattr(b, "text", "") for b in (getattr(r, "blocks", None) or [])
                    if getattr(b, "type", "") == "text").strip() or (getattr(r, "text", "") or "").strip()
+    # The planner's own reply, kept where a restart cannot lose it. "The planner returned nothing" is not a
+    # diagnosis: the reply says whether it refused, wrote prose, or was cut off, and that decides the fix.
+    try:
+        db.meta_put("last_plan_reply", (text or "")[:2000])
+        db.meta_put("last_plan_stop", str(getattr(r, "stop_reason", "") or ""))
+    except Exception:
+        pass
     if getattr(r, "stop_reason", "") == "max_tokens":
         # A cut-off plan is not a plan - but it is also the one failure nobody can guess from the outside, so what
         # the model actually sent is kept for the operator instead of leaving "planning" on the board.
