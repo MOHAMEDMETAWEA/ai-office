@@ -378,6 +378,20 @@ def _plan_note(goal_id, why, text):
     del PLAN_ERRORS[:-5]
 
 
+def _resolve_owner(text):
+    """Who the plan meant. The roster line is "Name — Role", and a model that copies it whole still means a person."""
+    text = str(text or "").strip()
+    if not text: return None
+    who = db.employee_by_role(text)
+    if who: return who
+    for part in re.split(r"\s*[\u2014\u2013\-:|/]\s*", text):
+        part = part.strip()
+        if part:
+            who = db.employee_by_role(part)
+            if who: return who
+    return None
+
+
 def _plan_tasks(payload, gm, goal_id):
     """Create the tasks a plan describes. Returns (made, rejected): zero made means the model did not plan.
 
@@ -395,12 +409,22 @@ def _plan_tasks(payload, gm, goal_id):
         title = str(it.get("title") or "").strip()[:200]
         desc = str(it.get("description") or it.get("deliverable") or "").strip()[:4000]
         if not (owner and title and desc): continue
-        who = db.employee_by_role(owner)
+        who = _resolve_owner(owner)
+        if who is None:
+            # The roster is printed as "Name — Role" and the planner copied that whole line into the owner field,
+            # so every task was refused by create_task and the goal died with no plan. A name on the roster, written
+            # any of the ways a person writes it, is the same person.
+            rejected.append(f'the plan named "{owner}", who is not on the roster')
+            continue
         if who and _needs_web(title, desc) and "web_search" not in (who.get("tools") or []):
             rejected.append(f'"{title}" needs the web and was assigned to {who["name"]} ({who["role"]}), '
                             f'who has no web_search tool. Research goes to a role that has it.')
             continue
-        tool_mod.REGISTRY["create_task"].fn(_PlanCtx(gm, goal_id), {"owner": owner, "title": title, "description": desc})
+        res = tool_mod.REGISTRY["create_task"].fn(_PlanCtx(gm, goal_id),
+                                                  {"owner": owner, "title": title, "description": desc})
+        if isinstance(res, str) and res.startswith("Error"):
+            rejected.append(f'"{title}" was not created: {res}')     # counted only when it really exists
+            continue
         made += 1
     return made, rejected
 
