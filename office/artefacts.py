@@ -199,10 +199,10 @@ def write(task_id, name, content):
     except Exception as e:
         return (f"Error: the file could not be kept where the owner can still open it after the next deploy "
                 f"({type(e).__name__}: {e}). Nothing was recorded, so this task stays unproven until it is.")
-    # Ask the store itself, before anything else says the file is safe. The read-back further down runs against
-    # the disk copy first, so it passed for files the store never held: the disk was emptied by the next deploy and
-    # every one of them answered "not found" to its owner. The disk is a cache; the store is the copy that counts,
-    # and a file that is only on the disk is NOT delivered.
+    # Ask the store itself, before anything else says the file is safe. The read-back further down reads the disk
+    # copy first, so it proves the disk and not the store: a write the store never took would still be reported as
+    # "read back and checked", and the file would be gone at the next deploy. The disk is a cache; the store is the
+    # copy that counts, and a file that is only on the disk is NOT delivered.
     if not db.has_artefact_bytes(task_id, n):
         return (f"Error: {n} was written but the office's store does not hold it, so the next deploy would erase it. "
                 f"Treat the file as NOT delivered and say so in your reply; do not report the work as done.")
@@ -241,7 +241,15 @@ def read(task_id, name):
     p = path_for(task_id, name)
     if p and os.path.isfile(p):
         with open(p, "rb") as f:
-            return f.read(), _ctype(p)
+            body = f.read()
+        # A copy that only the disk holds is a file the next deploy takes away. Opening it is the moment to move it
+        # into the store, so an old file is rescued instead of refused: the disk stays a cache, never the only copy.
+        if not db.has_artefact_bytes(task_id, name):
+            try:
+                db.save_artefact_bytes(task_id, name, body, _ctype(p))
+            except Exception:
+                pass
+        return body, _ctype(p)
     body, ctype = db.load_artefact_bytes(task_id, name)
     if body is None:
         return None, None
@@ -274,18 +282,43 @@ def shared(task_id, name, token, tenant=None):
     return bool(token) and hmac.compare_digest(str(token), share_token(task_id, name, tenant))
 
 
+def keep(task_id, name):
+    """Move a file that only the disk holds into the store. True when the store holds it afterwards.
+
+    Called from the read path, so an older file is rescued the first time anyone opens it rather than reported
+    missing. A file that is in neither place answers "not there", which is the truth."""
+    p = path_for(task_id, name)
+    if not (p and os.path.isfile(p)):
+        return False
+    try:
+        with open(p, "rb") as f:
+            body = f.read()
+        db.save_artefact_bytes(task_id, name, body, _ctype(p))
+    except Exception:
+        return False
+    try:
+        return db.has_artefact_bytes(task_id, name)
+    except Exception:
+        return False
+
+
 def exists(task_id, name, stored=None):
     """Whether the owner can open this file right now - the question the board is supposed to be answering.
 
     `stored` is the set from db.stored_artefact_names(); a caller rendering many cards passes it once so the
     page costs one query instead of one per card."""
-    p = path_for(task_id, name)
-    if p and os.path.isfile(p):
-        return True
-    n = safe_name(name)
+    name = str(name or "")
+    if not name or os.path.basename(name) != name:
+        return False
+    # The store is the source of truth, and it is asked with the name the file was stored under. Passing the name
+    # through safe_name again quietly rewrote it ("Research Small Caf- ..." became "Research-Small-Caf--..."), so the
+    # store answered "no such file" about a file it was holding: the card told the owner their deliverable was gone
+    # while its link opened it. read() had this fixed and exists() did not.
     if stored is not None:
-        return (task_id, n) in stored
-    return db.has_artefact_bytes(task_id, n)
+        if (task_id, name) in stored: return True
+    elif db.has_artefact_bytes(task_id, name):
+        return True
+    return keep(task_id, name)
 
 
 def proven(task_id):
