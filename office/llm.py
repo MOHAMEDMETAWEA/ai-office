@@ -146,6 +146,28 @@ def free_tool_models(base_url, ttl=3600):
     ids = [m["id"] for m in sorted(ok, key=rank)]
     _catalog.update(t=time.time(), ids=ids); return ids
 
+_MODELS = {"t": 0, "ids": []}
+
+
+def provider_models(label="groq", ttl=600):
+    """Which models this deployment's key can actually use, from the provider's own list.
+
+    A 404 model_not_found names the model it refused and nothing else, and the dashboard's env field is masked, so
+    the operator could not tell a wrong model name from a dead key. This answers it in one call, for the owner only."""
+    spec = PROVIDERS.get(label) or {}
+    try: key, base = spec["key"](), spec["base"]()
+    except Exception: return []
+    if not (key and base): return []
+    if _MODELS["ids"] and time.time() - _MODELS["t"] < ttl: return _MODELS["ids"]
+    req = urllib.request.Request(base.rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            ids = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
+    except Exception as e:
+        print("model list failed:", type(e).__name__, flush=True); return []
+    _MODELS.update(t=time.time(), ids=ids[:60]); return _MODELS["ids"]
+
+
 class OpenAICompatLLM:
     RETRY = (429, 500, 502, 503, 504)
 

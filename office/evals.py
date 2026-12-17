@@ -72,5 +72,7 @@ def metrics():
             # Why the last model calls failed, in the provider's own words. The customer never sees this text; the
             # person who runs the install does, and without it "the office is busy" is unfalsifiable.
             "last_llm_errors": list(getattr(llm, "LAST_ERRORS", []))[-5:],
+            # The models the key can actually use, so a 404 model_not_found has an answer next to it.
+            "provider_models": list(getattr(llm, "provider_models", lambda: [])()),
             "note": "cost uses USD_PER_MTOK_* env assumptions"}
 
