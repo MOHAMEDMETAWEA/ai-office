@@ -60,6 +60,12 @@ MAX_PROMPT_CHARS = _i("MAX_PROMPT_CHARS", 14000)
 # Both are provider ceilings, not product rules, so they are settings: a new provider means a new number, not a deploy.
 MAX_TOOL_RESULT_CHARS = _i("MAX_TOOL_RESULT_CHARS", 2500)
 MAX_HISTORY_CHARS = _i("MAX_HISTORY_CHARS", 22000)
+# Routing by request size. Groq's free tier refuses any single request over 8,000 tokens (HTTP 413) and counts
+# every token against the same 8,000 per minute (HTTP 429), so a step that carries a long conversation cannot run
+# there at all. A request estimated above this many tokens is sent to the providers named below first, which take a
+# far larger context; small steps stay on the fast free key. Both are settings: a new key means a new number.
+LARGE_REQUEST_TOKENS = _i("LARGE_REQUEST_TOKENS", 5000)
+LARGE_REQUEST_PROVIDERS = [p.strip() for p in os.getenv("LARGE_REQUEST_PROVIDERS", "openrouter").split(",") if p.strip()]
 # Workspaces we run ourselves. Their experiments must not eat a customer's allowance.
 TEST_TENANTS = [t.strip() for t in os.getenv("TEST_TENANTS", "").split(",") if t.strip()]
 DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
@@ -118,4 +124,5 @@ def rpm_limit(model=None): return MAX_RPM if MAX_RPM >= 0 else (18 if is_compat(
 def daily_limit(): return DAILY_REQUEST_LIMIT if DAILY_REQUEST_LIMIT >= 0 else (50 if LLM_PROVIDER == "openrouter" and is_free_model() else 0)
 def price_in(): return float(USD_PER_MTOK_IN) if USD_PER_MTOK_IN else (0.0 if is_compat() else 3.0)
 def price_out(): return float(USD_PER_MTOK_OUT) if USD_PER_MTOK_OUT else (0.0 if is_compat() else 15.0)
+
 

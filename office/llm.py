@@ -23,15 +23,8 @@ def _set_provider_left(value):
 
 
 def _left_from(headers):
-    """The provider's remaining count for this key, requests first.
-
-    Groq sends x-ratelimit-remaining-requests and x-ratelimit-remaining-tokens; reading the bare header reported
-    tokens-per-minute left as if it were calls left, which showed "0 calls left" while the key had plenty."""
-    if headers is None: return None
-    for name in ("x-ratelimit-remaining-requests", "x-ratelimit-remaining", "x-ratelimit-remaining-tokens"):
-        try: return int(headers.get(name))
-        except (AttributeError, TypeError, ValueError): continue
-    return None
+    try: return int(headers.get("x-ratelimit-remaining"))
+    except (AttributeError, TypeError, ValueError): return None
 
 @dataclass
 class Block:
@@ -220,7 +213,10 @@ class OpenAICompatLLM:
                 # a datacenter IP, a blocked client signature) or a dead key is that provider's problem, not the
                 # office's: the router must climb to the next one exactly as it does on a 429. Only a request the
                 # provider itself judged malformed stays with this provider.
-                fallback = e.code in (401, 402, 403, 404, 408, 409, 425, 429, 500, 502, 503, 504) or \
+                # 413 belongs here: it is the provider saying this one request is bigger than what it will take, and
+                # another provider with a larger ceiling answers it. Leaving it out ended the whole run on a request
+                # the next provider would have served.
+                fallback = e.code in (401, 402, 403, 404, 408, 409, 413, 425, 429, 500, 502, 503, 504) or \
                     (e.code == 400 and "tool" in detail.lower())
                 raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=fallback)
             except (urllib.error.URLError, TimeoutError) as e:
@@ -531,10 +527,28 @@ class RouterLLM:
     def __init__(self, providers):
         self.providers = [(label, p) for label, p in providers if p is not None]
 
+    @staticmethod
+    def request_tokens(system, messages, tools):
+        """A rough size for the request, before it is sent. Three characters per token is deliberately pessimistic
+        for Arabic and English mixed text, because the cost of guessing low is a refused call, not a slow one."""
+        size = len(str(system or "")) + len(json.dumps(tools or [], ensure_ascii=False))
+        for m in messages:
+            size += len(str(m.get("content") or ""))
+        return int(size / 3)
+
+    def _order(self, system, messages, tools):
+        """Big requests go to the providers that accept them first; small ones keep the fast free key in front."""
+        est = self.request_tokens(system, messages, tools)
+        if est <= config.LARGE_REQUEST_TOKENS:
+            return self.providers
+        big = [lp for lp in self.providers if lp[0] in config.LARGE_REQUEST_PROVIDERS]
+        small = [lp for lp in self.providers if lp[0] not in config.LARGE_REQUEST_PROVIDERS]
+        return big + small
+
     def complete(self, system, messages, tools, model=None, max_tokens=None):
         if not self.providers: raise LLMError("no model provider is configured", fallback=False)
         failures = []
-        for label, p in self.providers:
+        for label, p in self._order(system, messages, tools):
             cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
             if cap and spent(label) >= cap:
                 failures.append(f"{label}: spent its daily allowance")
@@ -546,12 +560,13 @@ class RouterLLM:
             except LLMError as e:
                 msg = str(e); low = msg.lower()
                 failures.append(f"{label}: {msg}")
-                with LAST_ERRORS_LOCK:            # kept even when another provider then answers
-                    PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label, "error": msg[:300]})
-                    del PROVIDER_ERRORS[:-20]
                 if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
                     exhaust(label)          # a quota wall: do not ask this one again today
                 elif "429" in msg or "rate limit" in low:
+                    if "tokens per minute" in low or "tpm" in low:
+                        # A token-per-minute refusal on a request this size will not clear in twenty seconds: the
+                        # next provider is the answer, not a sleep. This is the line that made every long step fail.
+                        continue
                     # A rate limit is a wait, not a wall. Reading a per-minute 429 as "finished for the day" took the
                     # whole office down at 61 calls out of a thousand, and the customer saw "the office is busy".
                     time.sleep(RATE_WAIT)
@@ -596,7 +611,6 @@ PROVIDERS = {
 _SPENT = {}                      # (provider, utc day) -> calls spent, so the router can move on before a refusal
 RATE_WAIT = 20                    # seconds to wait when a provider rate-limits us, before asking once more
 LAST_ERRORS = []                 # the last few "every provider failed" reasons, newest last, for the operator
-PROVIDER_ERRORS = []             # every provider's refusal, even when the next provider answered: the operator's log
 LAST_ERRORS_LOCK = threading.Lock()
 _SPENT_LOCK = threading.Lock()
 
