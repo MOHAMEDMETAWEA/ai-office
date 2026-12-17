@@ -679,6 +679,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True, "version": version.__version__, "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics":
+                # Behind the session, because every number here is read out of one workspace's own rows: without a
+                # session the query ran against the default schema and returned another customer's counts, which
+                # also made an operator read "0 calls today" for a workspace that had made 91.
+                session_required("the metrics")
                 # What the router has spent per provider today is an operator number, not a customer's: it is here so
                 # capacity can be read without a database client, and it names no provider anywhere in the UI.
                 return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS),
@@ -1224,4 +1228,5 @@ def main():
     except KeyboardInterrupt: pass
 
 if __name__ == "__main__": main()
+
 
