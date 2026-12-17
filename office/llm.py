@@ -514,6 +514,11 @@ class RouterLLM:
             except Exception as e:                     # a provider's bug is not this office's outage
                 failures.append(f"{label}: {type(e).__name__}")
         # The provider's own wording stays in the operator's log: a customer must never be told a quota ran out.
+        # It is also kept in memory, because a frozen log stream left the operator with no way to tell a bad key
+        # from a full quota from a dead route, and "the office is busy" was the only thing anyone could read.
+        with LAST_ERRORS_LOCK:
+            LAST_ERRORS.append({"ts": int(time.time()), "failures": failures[-4:]})
+            del LAST_ERRORS[:-10]
         print("every provider failed: " + "; ".join(failures)[:400], flush=True)
         raise LLMError("the model is busy right now; the work resumes automatically", fallback=False)
 
@@ -537,6 +542,8 @@ PROVIDERS = {
 }
 
 _SPENT = {}                      # (provider, utc day) -> calls spent, so the router can move on before a refusal
+LAST_ERRORS = []                 # the last few "every provider failed" reasons, newest last, for the operator
+LAST_ERRORS_LOCK = threading.Lock()
 _SPENT_LOCK = threading.Lock()
 
 

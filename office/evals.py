@@ -68,4 +68,9 @@ def metrics():
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),
             # The provider's own remaining count for the key, or None when it has not told us. The header prefers it,
             # because it is the number that actually decides whether the next call works.
-            "provider_calls_left": llm.PROVIDER_CALLS_LEFT, "note": "cost uses USD_PER_MTOK_* env assumptions"}
+            "provider_calls_left": llm.PROVIDER_CALLS_LEFT,
+            # Why the last model calls failed, in the provider's own words. The customer never sees this text; the
+            # person who runs the install does, and without it "the office is busy" is unfalsifiable.
+            "last_llm_errors": list(getattr(llm, "LAST_ERRORS", []))[-5:],
+            "note": "cost uses USD_PER_MTOK_* env assumptions"}
+
