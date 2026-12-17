@@ -217,6 +217,23 @@ def _bing_search(query, limit=6):
         if len(out) >= limit: break
     return out
 
+def _tavily_search(query, limit=6):
+    """A search API that answers the query it was given.
+
+    The free Bing scrape returned Merriam-Webster for a Cairo coffee-market query and Google Flights for an Arabic
+    one: the page came back, the query did not. A researcher given those results writes a report with real links and
+    the wrong subject, which is worse than a refusal. Tavily's free tier is 1,000 searches a month, no card."""
+    import json as _json, urllib.request
+    body = _json.dumps({"query": query, "max_results": max(1, min(10, limit)), "search_depth": "basic"}).encode()
+    req = urllib.request.Request("https://api.tavily.com/search", data=body,
+                                 headers={"content-type": "application/json",
+                                          "authorization": "Bearer " + config.TAVILY_API_KEY})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = _json.loads(r.read().decode("utf8", "replace"))
+    return [{"title": x.get("title") or "", "url": x.get("url") or "", "snippet": (x.get("content") or "")[:220]}
+            for x in (data.get("results") or []) if x.get("url")]
+
+
 @register("web_search", "Search the web and return real result titles, URLs and snippets. Cite these URLs only; never invent a source.",
           {"query": {"type": "string", "description": "the search query"},
            "limit": {"type": "integer", "description": "how many results (default 6, max 10)"}}, ["query"])
@@ -224,10 +241,18 @@ def web_search(ctx, a):
     q = str(a.get("query") or "").strip()[:300]
     if len(q) < 2: return "Error: give a search query."
     limit = max(1, min(10, int(a.get("limit") or 6)))
-    try:
-        hits = _bing_search(q, limit)
-    except Exception as e:
-        return f"Search is not available right now ({type(e).__name__}). Say so in your work; do not substitute a source from memory."
+    hits = []
+    if config.TAVILY_API_KEY:
+        try: hits = _tavily_search(q, limit)
+        except Exception as e:
+            print("tavily search failed:", type(e).__name__, str(e)[:160], flush=True)
+    if not hits:
+        # No key, or the API refused: the free scrape is the fallback, and a result that does not answer the query
+        # is still a failure the researcher must be able to see.
+        try:
+            hits = _bing_search(q, limit)
+        except Exception as e:
+            return f"Search is not available right now ({type(e).__name__}). Say so in your work; do not substitute a source from memory."
     if not hits:
         return "Search returned no results. Say so; do not invent a source."
     lines = [f"{i}. {h['title']}\n   {h['url']}" + (f"\n   {h['snippet']}" if h["snippet"] else "")

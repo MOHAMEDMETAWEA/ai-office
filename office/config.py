@@ -54,6 +54,7 @@ DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
 DAILY_GEMINI = _i("DAILY_GEMINI", 200)
 DAILY_HF = _i("DAILY_HF", 100)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
 GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 CEREBRAS_API_KEY = os.getenv("CEREBRAS_API_KEY", "")
@@ -105,3 +106,4 @@ def rpm_limit(model=None): return MAX_RPM if MAX_RPM >= 0 else (18 if is_compat(
 def daily_limit(): return DAILY_REQUEST_LIMIT if DAILY_REQUEST_LIMIT >= 0 else (50 if LLM_PROVIDER == "openrouter" and is_free_model() else 0)
 def price_in(): return float(USD_PER_MTOK_IN) if USD_PER_MTOK_IN else (0.0 if is_compat() else 3.0)
 def price_out(): return float(USD_PER_MTOK_OUT) if USD_PER_MTOK_OUT else (0.0 if is_compat() else 15.0)
+
