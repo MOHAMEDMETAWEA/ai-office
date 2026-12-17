@@ -195,10 +195,17 @@ def write(task_id, name, content):
         ctype = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         note = note or " Built as a real .docx, so Word opens it and Arabic reads right to left."
     try:
-        db.save_artefact_bytes(task_id, n, data, ctype)     # the copy a deploy cannot take away
+        db.save_artefact_bytes(task_id, n, data, ctype)
     except Exception as e:
         return (f"Error: the file could not be kept where the owner can still open it after the next deploy "
                 f"({type(e).__name__}: {e}). Nothing was recorded, so this task stays unproven until it is.")
+    # Ask the store itself, before anything else says the file is safe. The read-back further down runs against
+    # the disk copy first, so it passed for files the store never held: the disk was emptied by the next deploy and
+    # every one of them answered "not found" to its owner. The disk is a cache; the store is the copy that counts,
+    # and a file that is only on the disk is NOT delivered.
+    if not db.has_artefact_bytes(task_id, n):
+        return (f"Error: {n} was written but the office's store does not hold it, so the next deploy would erase it. "
+                f"Treat the file as NOT delivered and say so in your reply; do not report the work as done.")
     p = path_for(task_id, n)
     try:
         os.makedirs(folder(task_id), exist_ok=True)
