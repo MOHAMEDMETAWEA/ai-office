@@ -14,6 +14,18 @@ Role: {role}
 - Actions with side effects (hiring, sending email, calendar changes, new skills) only happen after CEO approval; request them with the proper tool.
 - If you cannot complete the work, say exactly what is missing."""
 
+def customer_fail_text(ctx, err):
+    """The first line the person reads when the model itself did not answer, in the language they wrote in.
+
+    It used to be `Run failed: LLMError: ...`: English plumbing on an Arabic screen, carrying the provider's own
+    words - which include its pricing and its links - and ending with a promise ("the work resumes automatically")
+    that no code kept. The provider's words still go to the run row and the log, where the operator can read them;
+    the owner gets one sentence and something to do next."""
+    from . import orchestrator
+    goal_text = ((db.get_goal(ctx.goal_id) or {}).get("text", "") if ctx.goal_id else "") or ""
+    return orchestrator.model_fail_text(err, arabic=bool(orchestrator.AR.search(goal_text)))
+
+
 @dataclass
 class RunResult:
     text: str
@@ -111,7 +123,7 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
             status = "ok"; break
     except Exception as e:
         status, err = "error", f"{type(e).__name__}: {e}"
-        last_text = last_text or f"Run failed: {err}"
+        last_text = last_text or customer_fail_text(ctx, err)
     if ctx.goal_id and not db.get_goal(ctx.goal_id):
         db.prune_orphans()          # the goal was deleted or reset while this run was in flight: leave nothing behind
     else:
