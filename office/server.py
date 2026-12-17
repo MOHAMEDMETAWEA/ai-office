@@ -219,9 +219,10 @@ def plan_throttled():
     st = goal_plan()
     cap = st.get("goals_per_month") or 0
     if cap and (st.get("goals_this_month") or 0) >= cap:
-        raise Err(429, f"this office has used its {cap} goals for this month "
-                       f"({st['goals_this_month']} of {cap}). Nothing was started; it is ready again on the 1st, "
-                       f"or ask us to add goals to this office.",
+        # The owner's rule, and it outranks the pace: a customer never sees a usage cap, per day or per month. The
+        # count stays here as a pace for us, but it never becomes a wall with a number on it - the goal is queued
+        # and starts when the office has room, which is what the caller turns this into.
+        raise Err(429, "the office is working through the goals already in it",
                  {"plan": st["plan"], "goals_this_month": st["goals_this_month"], "goals_per_month": cap,
                   "resets_at": round(time.time() - time.time() % 86400 + 86400)})
 
