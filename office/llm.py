@@ -703,6 +703,13 @@ def _chain():
         if name not in PROVIDERS: continue
         llm = _make(name)
         if llm is not None: out.append((name, llm))
+    # A provider that has a key but is not named in LLM_CHAIN is still capacity, and adding a key should be all it
+    # takes to add it. It goes after the named ones, so the chain's own order is never overridden; the office just
+    # stops running out of providers because nobody remembered to edit a comma-separated list.
+    for name in ("openrouter", "groq", "cerebras", "gemini", "huggingface"):
+        if name in names: continue
+        llm = _make(name)
+        if llm is not None: out.append((name, llm))
     return out
 
 
