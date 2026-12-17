@@ -82,10 +82,19 @@ def metrics():
             # The last provider refusal, from the database: a restart used to erase the only record of why a run
             # stopped, and the operator was left with "the office is busy" and nothing else.
             "last_refusal": (db.q1("SELECT v FROM meta WHERE k='last_refusal'") or {}).get("v", ""),
+            # The ceilings this process actually loaded, so a setting changed on the host can be read from outside
+            # instead of inferred from a task failing. An env change that did not apply looks exactly like one that
+            # did, until someone reads the number the code is using.
+            "limits": {"max_tokens_per_run": config.MAX_TOKENS_PER_RUN, "max_steps": config.MAX_STEPS,
+                       "max_tool_result_chars": config.MAX_TOOL_RESULT_CHARS,
+                       "max_history_chars": config.MAX_HISTORY_CHARS,
+                       "large_request_tokens": config.LARGE_REQUEST_TOKENS,
+                       "daily_request_limit": config.daily_limit()},
             # The models the key can actually use, so a 404 model_not_found has an answer next to it.
             "provider_models": list(getattr(llm, "provider_models", lambda: [])()),
             "last_plan_errors": list(getattr(__import__("office.orchestrator", fromlist=["PLAN_ERRORS"]), "PLAN_ERRORS", []))[-3:],
             "note": "cost uses USD_PER_MTOK_* env assumptions"}
+
 
 
 
