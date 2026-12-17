@@ -889,4 +889,16 @@ async function takeInvite(){const t=new URLSearchParams(location.search).get('in
     ACCT.workspace=r.joined.tenant_id;await loadMe();closeModal();doRefresh();toast('Joined '+r.joined.tenant_id)}
    catch(e){$('#amsg').textContent=e.message}};
  }catch(e){toast(e.message,'err')}}
+
+/* The demo banner is injected by the server above <body>, so its "Sign up" link has no handler of its own: it only
+   changed the URL fragment to #signin and nothing opened. A visitor without a session could not reach the sign-in
+   form at all. One delegated listener covers the banner and any other link that points at #signin. */
+document.addEventListener('click', function(e){
+  const a = e.target && e.target.closest ? e.target.closest('a[href="#signin"]') : null;
+  if(!a) return;
+  e.preventDefault();
+  if(location.hash === '#signin'){ try{history.replaceState(null,'',location.pathname+location.search)}catch(_){} }
+  try{ authSheet() }catch(err){ console.error('sign-in panel failed to open', err) }
+});
 </script></body></html>
+
