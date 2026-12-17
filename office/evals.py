@@ -72,8 +72,12 @@ def metrics():
             # Why the last model calls failed, in the provider's own words. The customer never sees this text; the
             # person who runs the install does, and without it "the office is busy" is unfalsifiable.
             "last_llm_errors": list(getattr(llm, "LAST_ERRORS", []))[-5:],
+            # Every provider's own refusal, including the ones the router recovered from by moving to the next
+            # provider. Without this, a key that hit its daily wall at 91 calls looked like nothing happened.
+            "last_provider_errors": list(getattr(llm, "PROVIDER_ERRORS", []))[-8:],
             # The models the key can actually use, so a 404 model_not_found has an answer next to it.
             "provider_models": list(getattr(llm, "provider_models", lambda: [])()),
             "last_plan_errors": list(getattr(__import__("office.orchestrator", fromlist=["PLAN_ERRORS"]), "PLAN_ERRORS", []))[-3:],
             "note": "cost uses USD_PER_MTOK_* env assumptions"}
+
 

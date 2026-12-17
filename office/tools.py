@@ -7,7 +7,7 @@ from . import approvals, artefacts, config, db, events, providers, skillkit, ski
 SERVER_TOOLS = {"web_search": {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}}
 GRANTABLE = {"web_search", "load_skill", "load_skill_file", "run_skill_script", "lint_skill", "remember", "recall",
              "calendar_list", "calendar_create_event", "email_search", "email_read", "email_draft_reply", "email_send_draft",
-             "write_file"}
+             "write_file", "read_file"}
 MAX_RESULT = config.MAX_TOOL_RESULT_CHARS
 
 @dataclass
@@ -101,6 +101,41 @@ def write_file(ctx, a):
     if not ctx.task_id:
         return "Error: write_file only works while you are doing a task, so the file can be attached to it."
     return artefacts.write(ctx.task_id, a["name"], a["content"])
+
+@register("read_file", "Read a file that an earlier task in this goal produced. Pass the exact file name shown on that task's card.",
+          {"name": {"type": "string", "description": "file name, e.g. nasr-coffee-study.md"}},
+          ["name"])
+def read_file(ctx, a):
+    """The chain between tasks: a task can open what the task before it wrote, not just read a summary of it.
+
+    Without this, a task that has to convert, review or build on an earlier file only ever sees the earlier
+    teammate's chat message, so the office is a row of separate freelancers rather than one company."""
+    if not ctx.task_id:
+        return "Error: read_file only works while you are doing a task, so it can look at the tasks in your goal."
+    me = db.get_task(ctx.task_id)
+    if not me:
+        return "Error: unknown task."
+    siblings = [t for t in db.list_tasks(me["goal_id"]) if t["id"] != ctx.task_id and t.get("artefact")]
+    want = artefacts.safe_name(a["name"])
+    hit = next((t for t in siblings if artefacts.safe_name(t["artefact"]) == want), None)
+    if hit is None:  # same stem, other extension: the writer chose the extension, the reader should not have to guess
+        stem = want.rsplit(".", 1)[0].lower()
+        hit = next((t for t in siblings if artefacts.safe_name(t["artefact"]).rsplit(".", 1)[0].lower() == stem), None)
+    if hit is None:
+        if not siblings:
+            return "No other task in this goal has written a file yet. Write your own with write_file."
+        listing = "\n".join(f"- {t['artefact']} (task: {t['title']})" for t in siblings)
+        return f"No file named {a['name']} in this goal. The files that exist are:\n{listing}"
+    body, ctype = artefacts.read(hit["id"], hit["artefact"])
+    if body is None:
+        return (f"Error: {hit['artefact']} is listed on task '{hit['title']}', but its bytes are missing, so there is "
+                f"nothing to read. Say so instead of describing a file you could not open.")
+    text = body.decode("utf-8", "replace")
+    who = (db.get_employee(hit["owner_id"]) or {}).get("name", "a teammate")
+    head = f"File {hit['artefact']} ({len(body)} bytes, {ctype or 'unknown type'}) from {who}'s task '{hit['title']}':"
+    if len(text) > MAX_RESULT:
+        text = text[:MAX_RESULT] + f"\n\n[cut: the file is {len(text)} characters; this is the first {MAX_RESULT}]"
+    return f"{head}\n\n{text}"
 
 @register("remember", "Save a short note to your long-term memory.", {"note": S}, ["note"])
 def remember(ctx, a): db.add_note(ctx.employee["id"], a["note"]); return "Saved."
@@ -261,7 +296,10 @@ def web_search(ctx, a):
 
 def specs_for(emp):
     out = []
-    for n in emp["tools"]:
+    names = list(emp["tools"] or [])
+    if "read_file" not in names:
+        names.append("read_file")   # every role can open what an earlier task in the same goal wrote
+    for n in names:
         if n in SERVER_TOOLS:
             # Anthropic gets its own search; every other provider gets the registry tool of the same name, so a
             # role that was hired to research is never left without a way to look anything up.
@@ -270,4 +308,5 @@ def specs_for(emp):
                 t = REGISTRY[n]; out.append({"name": t.name, "description": t.description, "input_schema": t.schema})
         elif n in REGISTRY: t = REGISTRY[n]; out.append({"name": t.name, "description": t.description, "input_schema": t.schema})
     return out
+
 

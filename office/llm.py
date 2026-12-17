@@ -23,8 +23,15 @@ def _set_provider_left(value):
 
 
 def _left_from(headers):
-    try: return int(headers.get("x-ratelimit-remaining"))
-    except (AttributeError, TypeError, ValueError): return None
+    """The provider's remaining count for this key, requests first.
+
+    Groq sends x-ratelimit-remaining-requests and x-ratelimit-remaining-tokens; reading the bare header reported
+    tokens-per-minute left as if it were calls left, which showed "0 calls left" while the key had plenty."""
+    if headers is None: return None
+    for name in ("x-ratelimit-remaining-requests", "x-ratelimit-remaining", "x-ratelimit-remaining-tokens"):
+        try: return int(headers.get(name))
+        except (AttributeError, TypeError, ValueError): continue
+    return None
 
 @dataclass
 class Block:
@@ -539,6 +546,9 @@ class RouterLLM:
             except LLMError as e:
                 msg = str(e); low = msg.lower()
                 failures.append(f"{label}: {msg}")
+                with LAST_ERRORS_LOCK:            # kept even when another provider then answers
+                    PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label, "error": msg[:300]})
+                    del PROVIDER_ERRORS[:-20]
                 if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
                     exhaust(label)          # a quota wall: do not ask this one again today
                 elif "429" in msg or "rate limit" in low:
@@ -586,6 +596,7 @@ PROVIDERS = {
 _SPENT = {}                      # (provider, utc day) -> calls spent, so the router can move on before a refusal
 RATE_WAIT = 20                    # seconds to wait when a provider rate-limits us, before asking once more
 LAST_ERRORS = []                 # the last few "every provider failed" reasons, newest last, for the operator
+PROVIDER_ERRORS = []             # every provider's refusal, even when the next provider answered: the operator's log
 LAST_ERRORS_LOCK = threading.Lock()
 _SPENT_LOCK = threading.Lock()
 
@@ -651,6 +662,7 @@ def get_llm():
     if len(chain) > 1: return RouterLLM(chain)
     if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
+
 
 
 

@@ -58,64 +58,120 @@ def wave_of(task):
     return 1
 
 def upstream_text(task, done_tasks):
-    """Finished outputs of tasks from earlier waves, trimmed, for the next wave's prompt."""
+    """What the next task starts with: the earlier teammates' finished files, not only their chat messages.
+
+    The file is the deliverable, so the task that has to convert, review or extend it needs the file itself.
+    Before this only `output` crossed the gap, so a task told to turn "the study" into Word had never seen it.
+    """
     parts = []
     for t in done_tasks:
-        if t["status"] != "done" or not t["output"]: continue
+        if t["status"] != "done": continue
         who = (db.get_employee(t["owner_id"]) or {}).get("name", "teammate")
         art = t.get("artefact")
-        head = f"### {who} - {t['title']}" + (f"\nFile: {art}" if art else "")
-        parts.append(f"{head}\n{t['output'][:CTX_CHARS]}")
+        body = (t.get("output") or "").strip()
+        if art:
+            data, _ctype = artefacts.read(t["id"], art)
+            if data:
+                text = data.decode("utf-8", "replace").strip()
+                if text: body = text          # the file wins over the chat message about the file
+        if not body: continue
+        head = f"### {who} - {t['title']}" + (f'\nFile: {art} - open it with read_file("{art}")' if art else "")
+        parts.append(f"{head}\n{body[:CTX_CHARS]}")
     return "\n\n".join(parts)
 
 
-BUDGET_WORDS = ("budget", "used up", "429", "quota")
+# The phrases blocked_text writes, and the only ones budget_note looks for: the report note and the card have to
+# agree on why a task stopped, or the report says "the office was busy" over a task that hit its own call ceiling.
+BUSY_PHRASES = ("المزوّد مشغول", "provider was busy")
+CEILING_PHRASES = ("سقف المهمة", "call ceiling")
+
 
 def blocked_text(res, task, partial, reason=None):
     """Why this task stopped, in the product's own words, ahead of whatever the teammate had written.
 
-    A blocked task used to show the agent's intention sentence ("I will build the week plan...") and nothing
-    else, so the customer read a plan where the product owed them a reason. The reason comes from the run,
-    not from the model: budget_exceeded, max_steps, or the exception that ended it.
+    Three different things used to collapse into one sentence. A provider busy for a minute, a provider that
+    refused for the day, and this office's own per-run call ceiling all read "your model budget ran out" - so a
+    customer with 1900 of their 2000 calls left was told their quota was gone. The cause is now read from the run's
+    own evidence, in the order that matters, and every message ends with what the person can do next: a reason
+    they cannot act on is still a wall.
     """
     goal_text = (db.get_goal(task.get("goal_id")) or {}).get("text", "")
     ar = bool(re.search(r"[\u0600-\u06FF]", goal_text or ""))
     status = getattr(res, "status", None)
-    err = reason or (getattr(res, "error", None) if res is not None else None)
-    if status == "budget_exceeded" or (err and any(w in str(err).lower() for w in BUDGET_WORDS)):
-        why_ar = "رصيد نداءات الموديل خلص قبل ما المهمة تخلص"
-        why_en = "the model call budget ran out before this task finished"
+    err = str(reason or (getattr(res, "error", None) if res is not None else "") or "")
+    low = err.lower()
+    if "402" in low or "insufficient" in low or "per day" in low or "per-day" in low or "daily" in low:
+        cause = "day"
+    elif "429" in low or "rate limit" in low or "rate_limit" in low or "too many requests" in low:
+        cause = "busy"
+    elif "413" in low or "too large" in low or "context length" in low or "maximum context" in low:
+        cause = "too_big"
+    elif status == "budget_exceeded":
+        cause = "ceiling"
     elif status == "max_steps":
-        why_ar = "الموظف استهلك كل خطواته المسموحة قبل ما يخلّص المهمة"
-        why_en = "the teammate used all of its allowed steps without finishing"
+        cause = "steps"
     else:
-        why_ar = "النداء للموديل فشل"
-        why_en = "the model call failed"
-        if err:
-            why_ar += f": {err}"
-            why_en += f": {err}"
+        cause = "error"
+
     if ar:
-        head = f"**المهمة ما خلصتش:** {why_ar}."
+        head, action = {
+            "day": ("**المهمة ما خلصتش:** مزوّد الموديل رفض النهاردة — دي حصته اليومية، مش حصتك إنت.",
+                    "اللي تعمله: جرّب الهدف تاني بكرة. حسابك عندنا ما اتخصمش، والهدف محفوظ زي ما هو."),
+            "busy": ("**المهمة ما خلصتش:** مزوّد الموديل كان مشغول دلوقتي، مش إن رصيدك خلص.",
+                     "اللي تعمله: جرّب الهدف تاني بعد دقيقتين — بيكمّل من حيث وقف."),
+            "too_big": ("**المهمة ما خلصتش:** الطلب كبر على الموديل في خطوة واحدة.",
+                        "اللي تعمله: جرّب تاني، ولو اتكرر قسّم الهدف لجزئين أصغر."),
+            "ceiling": ("**المهمة ما خلصتش:** المهمة الواحدة احتاجت نداءات أكتر من سقف المهمة الواحدة عندنا.",
+                        "اللي تعمله: جرّب تاني، ولو اتكرر قسّم الهدف لمهمتين أصغر عشان كل واحدة تخلص في سقفها."),
+            "steps": ("**المهمة ما خلصتش:** الموظف استهلك كل خطواته المسموحة قبل ما يخلّص المهمة.",
+                      "اللي تعمله: جرّب تاني، أو قسّم المهمة لخطوتين."),
+            "error": ("**المهمة ما خلصتش:** النداء للموديل فشل." + (f": {err}" if err else ""),
+                      "اللي تعمله: جرّب تاني بعد شوية؛ لو اتكرر ابعتلنا السطر اللي فوق."),
+        }[cause]
         tail = "اللي تحت هو اللي كان الموظف كتبه لحد ما وقف، ومش تسليم نهائي."
     else:
-        head = f"**This task did not finish:** {why_en}."
+        head, action = {
+            "day": ("**This task did not finish:** the model provider refused for the day. That is the provider's "
+                    "daily allowance, not yours.",
+                    "What you can do: run the goal again tomorrow. Nothing was taken off your plan, and the goal is "
+                    "saved as it is."),
+            "busy": ("**This task did not finish:** the model provider was busy just now. Your own allowance is not "
+                     "used up.",
+                     "What you can do: run the goal again in a couple of minutes; it continues from where it stopped."),
+            "too_big": ("**This task did not finish:** the request was too large for the model in one step.",
+                        "What you can do: run it again, and if it repeats, split the goal into two smaller ones."),
+            "ceiling": ("**This task did not finish:** one task needed more model calls than this office allows in "
+                        "a single run.",
+                        "What you can do: run it again, and if it repeats, split the goal so each task finishes "
+                        "inside its ceiling."),
+            "steps": ("**This task did not finish:** the teammate used all of its allowed steps without finishing.",
+                      "What you can do: run it again, or split the task in two."),
+            "error": ("**This task did not finish:** the model call failed." + (f": {err}" if err else ""),
+                      "What you can do: run it again in a moment; if it repeats, send us the line above."),
+        }[cause]
         tail = "What follows is what the teammate had written when it stopped; it is not a finished deliverable."
     body = (partial or "").strip()
-    return f"{head}\n\n{tail}" + (f"\n\n---\n\n{body}" if body else "")
+    return f"{head}\n\n{action}\n\n{tail}" + (f"\n\n---\n\n{body}" if body else "")
 
 
 def budget_note(tasks, goal_text):
-    """A line the product writes into the report when the run stopped because the model budget ran out."""
-    hit = any(any(w in (t.get("output") or "").lower() for w in ("budget", "رصيد نداءات الموديل"))
-              for t in tasks if t.get("status") != "done")
-    if not hit:
+    """A line the product writes into the report when the run stopped before finishing, in the same words as the card."""
+    stopped = " ".join((t.get("output") or "") for t in tasks if t.get("status") != "done")
+    busy = any(p in stopped for p in BUSY_PHRASES)
+    ceiling = any(p in stopped for p in CEILING_PHRASES)
+    if not (busy or ceiling):
         return ""
-    if re.search(r"[\u0600-\u06FF]", goal_text or ""):
-        return ("\n\n---\n\n**ملاحظة من المكتب:** المكتب كان مشغول أثناء تنفيذ الهدف، فالشغل وقف قبل ما يخلص. "
-                "اللي فوق هو اللي اتسلّم فعلاً، وشغّل الهدف تاني بعد شوية عشان يكمّل.")
-    return ("\n\n---\n\n**A note from the office:** the office was busy while this goal was running, so the work "
-            "stopped before it finished. What is above is what was actually delivered; run the goal again in a "
-            "little while and it picks up from here.")
+    ar = bool(re.search(r"[\u0600-\u06FF]", goal_text or ""))
+    if ar:
+        why = ("المكتب كان مشغول أثناء تنفيذ الهدف" if busy else
+               "سقف نداءات المهمة الواحدة وقف مهمة من المهام")
+        return ("\n\n---\n\n**ملاحظة من المكتب:** " + why + "، فالشغل وقف قبل ما يخلص. "
+                "اللي فوق هو اللي اتسلّم فعلاً، وشغّل الهدف تاني عشان يكمّل.")
+    why = ("the office was busy while this goal was running" if busy else
+           "one task needed more calls than a single run allows")
+    return ("\n\n---\n\n**A note from the office:** " + why + ", so the work stopped before it finished. "
+            "What is above is what was actually delivered; run the goal again and it picks up from here.")
+
 
 def integrity_note(tasks, missing, goal_text):
     """A line the product writes into the report when a file it promised cannot be fetched.
@@ -444,6 +500,7 @@ def revise_task(task_id, llm, feedback=""):
         ts = db.list_tasks(t["goal_id"])
         db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
     return db.get_task(task_id)
+
 
 
 
