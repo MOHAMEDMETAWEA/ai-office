@@ -33,7 +33,17 @@ Write a short report to the CEO: what was delivered, key results, anything block
 Name only the files that appear on a File: line above, and only the tasks listed above. Never invent a file name, a draft id or a link that is not in this list: if something is missing, say it is missing."""
 
 def roster_text(exclude_id=None):
-    return "\n".join(f"- {e['name']} — {e['role']}" for e in db.list_employees() if e["id"] != exclude_id)
+    """The team as the planner must see it: name, role, and the tools that role actually has.
+
+    A planner that cannot see who owns web_search gives research to the HR Manager, and the task comes back
+    unproven with an honest refusal in it. An employee without the tool has to be visible at planning time, not
+    discovered at execution time."""
+    rows = []
+    for e in db.list_employees():
+        if e["id"] == exclude_id: continue
+        tools = [t for t in (e.get("tools") or []) if t != "create_task"]
+        rows.append(f"- {e['name']} — {e['role']} (tools: {', '.join(tools) if tools else 'none'})")
+    return "\n".join(rows)
 
 # Execution waves: research first, then makers, then reviewers/packagers. Later waves
 # receive the finished outputs of earlier ones, so reviewers have something to review.
@@ -283,22 +293,39 @@ class _PlanCtx:
     def ensure_goal(self): return self.goal_id
 
 
+RESEARCH_WORDS = ("بحث", "مصادر", "research", "search", "sources", "web", "survey", "استبيان")
+
+
+def _needs_web(title, desc):
+    blob = f"{title} {desc}".lower()
+    return any(w in blob for w in RESEARCH_WORDS)
+
+
 def _plan_tasks(payload, gm, goal_id):
-    """Create the tasks a plan describes. Zero means the model did not plan and the caller falls back."""
+    """Create the tasks a plan describes. Returns (made, rejected): zero made means the model did not plan.
+
+    A task that needs the web is refused here when its owner has no web_search tool, with the reason kept, because
+    an unproven task with a polite refusal in it looks like an employee problem when it is a planning problem. The
+    caller re-asks the planner once with these reasons instead of sending the work to someone who cannot do it."""
     from . import tools as tool_mod
     if isinstance(payload, dict): items = payload.get("tasks") or payload.get("plan") or []
     elif isinstance(payload, list): items = payload
     else: items = []
-    made = 0
+    made, rejected = 0, []
     for it in items[:config.MAX_TASKS_PER_GOAL]:
         if not isinstance(it, dict): continue
         owner = str(it.get("owner") or it.get("role") or "").strip()
         title = str(it.get("title") or "").strip()[:200]
         desc = str(it.get("description") or it.get("deliverable") or "").strip()[:4000]
         if not (owner and title and desc): continue
+        who = db.employee_by_role(owner)
+        if who and _needs_web(title, desc) and "web_search" not in (who.get("tools") or []):
+            rejected.append(f'"{title}" needs the web and was assigned to {who["name"]} ({who["role"]}), '
+                            f'who has no web_search tool. Research goes to a role that has it.')
+            continue
         tool_mod.REGISTRY["create_task"].fn(_PlanCtx(gm, goal_id), {"owner": owner, "title": title, "description": desc})
         made += 1
-    return made
+    return made, rejected
 
 
 def plan_once(gm, goal_text, llm, goal_id):
@@ -320,7 +347,7 @@ def plan_once(gm, goal_text, llm, goal_id):
     start, end = text.find("{"), text.rfind("}")
     if start >= 0 and end > start: text = text[start:end + 1]
     try: payload = json.loads(text)
-    except Exception: return 0
+    except Exception: return 0, []
     return _plan_tasks(payload, gm, goal_id)
 
 
@@ -339,7 +366,15 @@ def run_goal(goal_text, llm, goal_id=None):
         return db.get_goal(goal_id)
     try:
         try:
-            if plan_once(gm, goal_text, llm, goal_id) and db.list_tasks(goal_id):
+            made, rejected = plan_once(gm, goal_text, llm, goal_id)
+            if rejected and not made:
+                # Re-ask once, with the reason written out. The planner made a real mistake and telling it so is
+                # cheaper than a board full of unproven tasks that each look like an employee's failure.
+                events.emit("error", message=f"plan rejected for {goal_id}: " + " | ".join(rejected)[:400])
+                made, rejected = plan_once(gm, goal_text + "\n\n(Your previous plan was refused: "
+                                           + " ".join(rejected) + " Assign research only to a role with web_search.)",
+                                           llm, goal_id)
+            if made and db.list_tasks(goal_id):
                 return execute_goal(goal_id, llm)
         except Exception as e:
             # The single call is a speed path, never a new way to fail: a planner that breaks falls back to the
@@ -396,5 +431,6 @@ def revise_task(task_id, llm, feedback=""):
         ts = db.list_tasks(t["goal_id"])
         db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
     return db.get_task(task_id)
+
 
 
