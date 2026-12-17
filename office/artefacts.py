@@ -13,7 +13,7 @@ container's disk, which a deploy wipes, so the task row survived and the file di
 chip and the link returned "that file is not there". The disk is now a cache in front of the store, and the
 store is what `exists` answers from.
 """
-import json, os, re
+import io, json, os, re, zipfile
 
 from . import config, db
 
@@ -37,6 +37,7 @@ def _ctype(name):
     if n.endswith(".csv"): return "text/csv; charset=utf-8"
     if n.endswith(".json"): return "application/json; charset=utf-8"
     if n.endswith(".rtf"): return "application/rtf"
+    if n.endswith(".docx"): return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     return "text/plain; charset=utf-8"
 
 
@@ -50,6 +51,61 @@ _SNIFF = (
 )
 BINARY_EXT = (".docx", ".xlsx", ".pptx", ".pdf", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mp3", ".webp")
 TEXT_EXT = (".md", ".markdown", ".txt", ".csv", ".json", ".html", ".htm", ".rtf")
+
+
+# A real Word file, built here rather than promised. A teammate asked for .docx wrote plain text and called it
+# .docx; Word then refused the file or showed a wall of symbols. These three parts are all a .docx is, and an
+# Arabic paragraph carries RTL and bidi or Word draws the words in the wrong order - a file that looks like work
+# while being unreadable. Checked by opening the output in LibreOffice and reading the text back out of its PDF.
+DOCX_CT = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+           '<Default Extension="xml" ContentType="application/xml"/>'
+           '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+           'wordprocessingml.document.main+xml"/></Types>')
+DOCX_RELS = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+             'officeDocument" Target="word/document.xml"/></Relationships>')
+ARABIC = re.compile(r"[\u0600-\u06FF]")
+
+
+def _x(t):
+    return (t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def _docx_para(line, bold=False):
+    rtl = bool(ARABIC.search(line))
+    rpr = ("<w:rPr>" + ("<w:b/>" if bold else "") +
+           ('<w:rtl/><w:lang w:bidi="ar-EG"/>' if rtl else "") + "</w:rPr>")
+    ppr = "<w:pPr><w:bidi/></w:pPr>" if rtl else ""
+    return f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{_x(line)}</w:t></w:r></w:p>'
+
+
+def docx_bytes(text):
+    """A real .docx from Markdown-ish plain text: the zip Word opens, with RTL where the line is Arabic."""
+    body = []
+    for ln in (text or "").replace("\r\n", "\n").split("\n"):
+        s = ln.rstrip()
+        if not s:
+            body.append("<w:p/>"); continue
+        if s.startswith("# "):
+            body.append(_docx_para(s[2:].strip(), bold=True)); continue
+        if s.startswith("## "):
+            body.append(_docx_para(s[3:].strip(), bold=True)); continue
+        body.append(_docx_para(re.sub(r"^\s*[-*]\s+", "\u2022 ", s)))
+    doc = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+           '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+           + "".join(body) +
+           '<w:sectPr><w:bidi/><w:pgSz w:w="11906" w:h="16838"/>'
+           '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>'
+           '</w:body></w:document>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", DOCX_CT)
+        z.writestr("_rels/.rels", DOCX_RELS)
+        z.writestr("word/document.xml", doc)
+    return buf.getvalue()
 
 
 def sniff(content):
@@ -78,6 +134,9 @@ def honest_name(name, content):
     ext, _ctype_now = sniff(content)
     stem, dot, given = base.rpartition(".")
     given = (dot + given.lower()) if dot else ""
+    if given in (".docx", ".doc") and ext in (".md", ".txt", ".rtf", ".json", ".html"):
+        # The customer asked for Word. A real .docx keeps both promises: the extension is true and the file opens.
+        return (stem or base) + ".docx", ""
     if given in TEXT_EXT or given in BINARY_EXT:
         if given in BINARY_EXT and ext in (".md", ".txt", ".rtf", ".json", ".html"):
             fixed = (stem or base) + ext
@@ -129,6 +188,10 @@ def write(task_id, name, content):
     n, note = honest_name(name, content)
     n = unique_in_goal(task_id, n)
     ctype = _ctype(n)
+    if n.lower().endswith((".docx", ".doc")):
+        data = docx_bytes(content)          # a real Word file from the text, not text wearing a Word extension
+        ctype = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        note = note or " Built as a real .docx, so Word opens it and Arabic reads right to left."
     try:
         db.save_artefact_bytes(task_id, n, data, ctype)     # the copy a deploy cannot take away
     except Exception as e:
