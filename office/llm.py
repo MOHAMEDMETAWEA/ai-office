@@ -626,6 +626,7 @@ _SPENT = {}                      # (provider, utc day) -> calls spent: the real 
 # count; being closed is a separate fact with a reason and a time.
 _EXHAUSTED = {}
 RATE_WAIT = 20                    # seconds to wait when a provider rate-limits us, before asking once more
+PROVIDER_ERRORS = []            # every provider's own refusal, even when the next provider then answered
 LAST_ERRORS = []                 # the last few "every provider failed" reasons, newest last, for the operator
 LAST_ERRORS_LOCK = threading.Lock()
 _SPENT_LOCK = threading.Lock()
@@ -711,6 +712,7 @@ def get_llm():
     if len(chain) > 1: return RouterLLM(chain)
     if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
+
 
 
 
