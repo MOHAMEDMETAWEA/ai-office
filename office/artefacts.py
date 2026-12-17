@@ -206,9 +206,17 @@ def write(task_id, name, content):
             f.write(data)
     except OSError:
         pass                                                # the disk is a cache; the store is the copy that counts
+    # Proof, not an announcement: the file counts as written only when reading it back returns the same bytes.
+    # "Wrote X (2502 bytes)" was printed for a .docx that the store did not hold, and the teammate then carried on
+    # as if the work was delivered.
+    back, _ct = read(task_id, n)
+    if back is None or len(back) != len(data):
+        return (f"Error: {n} was saved but could not be read back (expected {len(data)} bytes, read "
+                f"{0 if back is None else len(back)}). Treat the file as NOT delivered, say so in your reply, and "
+                f"try write_file again with a plain .md name if it repeats.")
     db.set_artefact(task_id, "file", n, n)
-    return (f"Wrote {n} ({len(data)} bytes). The owner can open it from this task's card, and this file is what "
-            f"makes the task provable." + note)
+    return (f"Wrote {n} ({len(data)} bytes, read back and checked). The owner can open it from this task's card, "
+            f"and this file is what makes the task provable." + note)
 
 
 def read(task_id, name):
@@ -216,11 +224,18 @@ def read(task_id, name):
 
     The disk first because it is local and free, the store second because a deploy empties the disk. A file
     recovered from the store is written back to disk, so only the first read after a deploy crosses the network."""
+    # The name on the card is the name in the store. It used to be run through safe_name again on the way in,
+    # which quietly rewrote it ("Research Small Caf- ..." became "Research-Small-Caf--..."), so a file that was
+    # written and recorded answered "that file is not there". Only a name that could climb out of its folder is
+    # refused, and it is refused rather than altered.
+    name = str(name or "")
+    if not name or os.path.basename(name) != name:
+        return None, None
     p = path_for(task_id, name)
     if p and os.path.isfile(p):
         with open(p, "rb") as f:
             return f.read(), _ctype(p)
-    body, ctype = db.load_artefact_bytes(task_id, safe_name(name))
+    body, ctype = db.load_artefact_bytes(task_id, name)
     if body is None:
         return None, None
     if p:
@@ -267,6 +282,7 @@ def missing_in(tasks, stored=None):
     stored = db.stored_artefact_names() if stored is None else stored
     return {t["id"] for t in tasks
             if t.get("status") == "done" and t.get("artefact") and not exists(t["id"], t["artefact"], stored)}
+
 
 
 
