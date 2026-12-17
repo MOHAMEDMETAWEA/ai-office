@@ -550,8 +550,10 @@ class RouterLLM:
         failures = []
         for label, p in self._order(system, messages, tools):
             cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
-            if cap and spent(label) >= cap:
-                failures.append(f"{label}: spent its daily allowance")
+            closed = exhausted(label)
+            if closed or (cap and spent(label) >= cap):
+                why = (closed or {}).get("reason", "our counter")
+                failures.append(f"{label}: closed for today ({why})")
                 continue
             try:
                 r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
@@ -560,8 +562,12 @@ class RouterLLM:
             except LLMError as e:
                 msg = str(e); low = msg.lower()
                 failures.append(f"{label}: {msg}")
+                with LAST_ERRORS_LOCK:            # every refusal, even when the next provider then answers
+                    PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label, "error": msg[:300]})
+                    del PROVIDER_ERRORS[:-20]
+                _persist_refusal(label, "refused", msg)
                 if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
-                    exhaust(label)          # a quota wall: do not ask this one again today
+                    exhaust(label, "provider 402" if "402" in msg else "provider daily limit", msg)
                 elif "429" in msg or "rate limit" in low:
                     if "tokens per minute" in low or "tpm" in low:
                         # A token-per-minute refusal on a request this size will not clear in twenty seconds: the
@@ -614,7 +620,11 @@ PROVIDERS = {
                "daily": lambda: 0},
 }
 
-_SPENT = {}                      # (provider, utc day) -> calls spent, so the router can move on before a refusal
+_SPENT = {}                      # (provider, utc day) -> calls spent: the real count, never a sentinel
+# (provider, utc day) -> {"reason", "at", "detail"}. One number set to 10**9 used to mean both "the provider
+# refused" and "we decided it was done", and by the time anyone looked the difference was gone. The count stays a
+# count; being closed is a separate fact with a reason and a time.
+_EXHAUSTED = {}
 RATE_WAIT = 20                    # seconds to wait when a provider rate-limits us, before asking once more
 LAST_ERRORS = []                 # the last few "every provider failed" reasons, newest last, for the operator
 LAST_ERRORS_LOCK = threading.Lock()
@@ -636,10 +646,27 @@ def charge(provider, n=1):
         _SPENT[key] = _SPENT.get(key, 0) + n
 
 
-def exhaust(provider):
-    """The provider refused for the day: count it as spent so the router stops asking until tomorrow."""
+def exhaust(provider, reason="provider", detail=""):
+    """Stop asking this provider today, and record who decided that and when."""
     with _SPENT_LOCK:
-        _SPENT[(provider, _day())] = 10 ** 9
+        _EXHAUSTED[(provider, _day())] = {"reason": reason, "at": int(time.time()), "detail": str(detail)[:200]}
+    _persist_refusal(provider, reason, detail)
+
+
+def exhausted(provider):
+    """{"reason", "at", "detail"} when this provider is closed for today, else None."""
+    with _SPENT_LOCK:
+        return _EXHAUSTED.get((provider, _day()))
+
+
+def _persist_refusal(provider, reason, detail=""):
+    """Write the refusal where a restart cannot lose it, next to the provider's own words."""
+    try:
+        from . import db as _db            # imported here: llm is imported by modules that db depends on
+        _db.meta_put("last_refusal", json.dumps({"provider": provider, "reason": reason, "at": int(time.time()),
+                                                 "detail": str(detail)[:400]}, ensure_ascii=False))
+    except Exception:
+        pass
 
 
 def provider_report():
@@ -647,7 +674,9 @@ def provider_report():
     out = []
     for label, p in _chain():
         d = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
-        out.append({"provider": label, "spent_today": spent(label), "daily": d})
+        closed = exhausted(label)
+        out.append({"provider": label, "spent_today": spent(label), "daily": d,
+                    "exhausted_reason": (closed or {}).get("reason"), "exhausted_at": (closed or {}).get("at")})
     return out
 
 
@@ -682,6 +711,7 @@ def get_llm():
     if len(chain) > 1: return RouterLLM(chain)
     if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
+
 
 
 

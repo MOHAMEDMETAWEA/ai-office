@@ -1,5 +1,6 @@
 """Tool registry. An employee may only call tools listed in employee['tools'] (least privilege).
 Side-effecting actions (hire, JD change, new skill, calendar write, send email) go through approvals."""
+import re
 from dataclasses import dataclass
 from typing import Callable
 from . import approvals, artefacts, config, db, events, providers, skillkit, skills
@@ -36,6 +37,33 @@ def register(name, description, props, required=()):
 
 S = {"type": "string"}
 
+# The file types the office can actually produce. .docx is built for real (see artefacts.docx_bytes); the rest are
+# text formats written as they are. A type that is not here is refused in words rather than faked with an extension.
+FORMAT_WORDS = (
+    (".docx", ("word", "docx", ".doc", "وورد", "وارد")),
+    (".pdf", ("pdf", "بي دي اف")),
+    (".xlsx", ("excel", "xlsx", "spreadsheet", "اكسل", "إكسل")),
+    (".pptx", ("powerpoint", "pptx", "slides", "presentation", "عرض تقديمي")),
+    (".csv", ("csv",)),
+    (".json", ("json",)),
+    (".html", ("html",)),
+    (".md", ("markdown",)),
+)
+CAN_PRODUCE = (".docx", ".csv", ".json", ".html", ".md", ".txt")
+
+
+def requested_format(goal_text):
+    """(extension, unsupported) for the file type the goal itself asks for, or ("", "").
+
+    Read from the customer's words: the catalog's default is the office's guess, the goal is the order."""
+    low = (goal_text or "").lower()
+    for ext, words in FORMAT_WORDS:
+        for w in words:
+            if w in low:
+                return (ext, "") if ext in CAN_PRODUCE else ("", ext.lstrip("."))
+    return "", ""
+
+
 @register("create_task", "Create and assign a task to a teammate (by role or name).",
           {"owner": S, "title": S, "description": {"type": "string", "description": "Concrete deliverable and acceptance criteria"}},
           ["owner", "title", "description"])
@@ -52,8 +80,26 @@ def create_task(ctx, a):
     from . import catalog
     desc = a["description"][:4000]
     d = catalog.deliverable_for(owner["role"])
-    if d and d[0] not in desc:
-        desc += f"\n\nDeliverable: save it as {d[0]}. It must contain {d[1]}."
+    # What the customer asked for decides the file; the catalog is only the default when they did not say. A goal
+    # that asked for "a Word file" was delivered as .md because the catalog named the file and nobody carried the
+    # customer's own words down to the person writing it. The requested type travels with the task now.
+    goal = db.get_goal(gid) or {}
+    want, unsupported = requested_format(goal.get("text", ""))
+    name = d[0] if d else ""
+    if want and name:
+        stem = name.rsplit(".", 1)[0] if "." in name else name
+        name = stem + want
+    elif want:
+        stem = re.sub(r"[^A-Za-z0-9\u0600-\u06FF -]+", "-", a["title"]).strip()[:60] or "deliverable"
+        name = stem + want
+    if name and name not in desc:
+        desc += f"\n\nDeliverable: save it as {name}." + (f" It must contain {d[1]}." if d else "")
+        if want:
+            desc += f" The customer asked for a {want[1:].upper()} file, so this one has to open as one."
+    if unsupported:
+        desc += (f"\n\nNote: the customer asked for a {unsupported.upper()} file. This office cannot produce that "
+                 f"format yet, so produce the content in the file named above and say in your reply that a "
+                 f"{unsupported.upper()} was asked for and is not available.")
     t = db.create_task(gid, a["title"][:200], desc, owner["id"], ctx.employee["id"])
     if t is None: return "Error: this goal was deleted; stop working on it."
     events.emit("task_created", task=t, owner=owner["name"], owner_id=owner["id"], creator_id=ctx.employee["id"])

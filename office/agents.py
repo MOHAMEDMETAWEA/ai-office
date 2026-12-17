@@ -61,7 +61,11 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
     run_id = db.new_id("run")
     ctx = tools.ToolContext(emp, goal_id, task_id, run_id)
     system = build_system(emp)
-    specs, allowed = tools.specs_for(emp), set(emp["tools"])
+    specs = tools.specs_for(emp)
+    # Allowed comes from the specs the role was actually offered, not from its stored tool list: read_file is added
+    # to every role at spec time, so a role was shown the tool and then told "not permitted for your role" when it
+    # used it. The list a model can see and the list it may call have to be the same list.
+    allowed = set(emp["tools"]) | {s["name"] for s in specs if isinstance(s, dict) and s.get("name")}
     messages = list(history or []) + [{"role": "user", "content": prompt}]
     in_tok = out_tok = steps = segments = 0
     last_text, status, err = "", "max_steps", None
@@ -133,4 +137,5 @@ def chat(emp_id, text, llm) -> RunResult:
     db.add_message(emp_id, "user", text); db.add_message(emp_id, "assistant", res.text or "(no reply)")
     events.emit("message", agent_id=emp_id, text=(res.text or "")[:200], kind="chat")
     return res
+
 
