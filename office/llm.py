@@ -549,8 +549,9 @@ class RouterLLM:
                         r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
                         charge(label); return r
                     except LLMError as e2:
+                        # Still rate limited: that is a busy provider, not an empty one. It is skipped for this call
+                        # and asked again next time; only 402 or a provider saying "per day"/"daily" ends the day.
                         failures.append(f"{label}: {e2}")
-                        if "429" in str(e2) or "rate limit" in str(e2).lower(): exhaust(label)
                 if not getattr(e, "fallback", True): raise
             except Exception as e:                     # a provider's bug is not this office's outage
                 failures.append(f"{label}: {type(e).__name__}")
@@ -650,5 +651,6 @@ def get_llm():
     if len(chain) > 1: return RouterLLM(chain)
     if chain: return chain[0][1]
     return OpenAICompatLLM() if config.is_compat() else AnthropicLLM()
+
 
 
