@@ -478,11 +478,25 @@ def run_goal(goal_text, llm, goal_id=None):
             events.emit("error", message=f"single-call plan failed for {goal_id}: {type(e).__name__}: {e}"[:400])
         if db.list_tasks(goal_id):
             # Tasks already exist, so this goal has a plan even though the single call did not return one cleanly.
-            # Planning again made the same work a second time: two goals reached the board with six tasks, two of
-            # them the same sentence. What exists is the plan; run it.
             events.emit("error", message=f"plan already created for {goal_id}, executing what exists")
             return execute_goal(goal_id, llm)
-        plan = run_agent(gm, PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL), llm, goal_id)
+        # The single call returned no usable plan. The old path answered that by letting the General Manager plan
+        # again through tool calls, one round trip per task: a two-task goal spent eight minutes on the board
+        # saying "planning" and reached six tasks, each step a paid model call. A goal with no plan is a goal that
+        # did not start, and it says so now instead of pretending to work.
+        made, rejected = plan_once(gm, goal_text + "\n\nYour previous reply was not a usable plan. Reply with the "
+                                   "JSON object only, with a tasks array of at most "
+                                   f"{config.MAX_TASKS_PER_GOAL} tasks.", llm, goal_id)
+        if made and db.list_tasks(goal_id):
+            return execute_goal(goal_id, llm)
+        msg = ("مدير المكتب ما عملش خطة للهدف ده مرتين. مفيش حاجة اتشغلت ومفيش حاجة اتخصمت، والهدف لسه موجود: "
+               "جرّبه تاني، أو قوله بطريقة تانية." if AR.search(goal_text or "") else
+               "The General Manager did not produce a plan for this goal, twice. Nothing ran, nothing was charged, "
+               "and the goal is still here: run it again, or say it in a different way.")
+        events.emit("error", message=f"no plan for {goal_id}: " + " | ".join(rejected)[:400])
+        db.update_goal(goal_id, "failed", msg)
+        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"])
+        return db.get_goal(goal_id)
     except Exception as e:
         # The person who typed the goal gets our sentence, not the provider's. A raw provider error carried a third
         # party's "add credits" link into the customer's report: an upsell and a spend prompt inside our product.
@@ -528,6 +542,7 @@ def revise_task(task_id, llm, feedback=""):
         ts = db.list_tasks(t["goal_id"])
         db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
     return db.get_task(task_id)
+
 
 
 
