@@ -78,6 +78,7 @@ def metrics():
             # The last planning reply, verbatim, from the database so a deploy cannot erase it.
             "last_plan_reply": (db.q1("SELECT v FROM meta WHERE k='last_plan_reply'") or {}).get("v", ""),
             "last_plan_stop": (db.q1("SELECT v FROM meta WHERE k='last_plan_stop'") or {}).get("v", ""),
+            "last_plan_crash": (db.q1("SELECT v FROM meta WHERE k='last_plan_crash'") or {}).get("v", ""),
             # The models the key can actually use, so a 404 model_not_found has an answer next to it.
             "provider_models": list(getattr(llm, "provider_models", lambda: [])()),
             "last_plan_errors": list(getattr(__import__("office.orchestrator", fromlist=["PLAN_ERRORS"]), "PLAN_ERRORS", []))[-3:],

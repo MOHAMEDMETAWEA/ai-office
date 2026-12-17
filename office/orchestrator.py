@@ -531,6 +531,13 @@ def run_goal(goal_text, llm, goal_id=None):
     except Exception as e:
         # The person who typed the goal gets our sentence, not the provider's. A raw provider error carried a third
         # party's "add credits" link into the customer's report: an upsell and a spend prompt inside our product.
+        # The traceback goes to the database too, because "the office is busy" with an empty in-memory log was
+        # unfalsifiable: nothing said which line threw.
+        import traceback as _tb
+        try:
+            db.meta_put("last_plan_crash", f"{type(e).__name__}: {e}\n" + _tb.format_exc()[-1500:])
+        except Exception:
+            pass
         events.emit("error", message=f"planning failed for {goal_id}: {type(e).__name__}: {e}")
         msg = model_fail_text(str(e), arabic=bool(AR.search(goal_text or "")))
         db.update_goal(goal_id, "failed", msg)
