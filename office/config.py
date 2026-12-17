@@ -53,6 +53,9 @@ DAILY_GROQ = _i("DAILY_GROQ", 1000)
 # The product limit is goals per month, per the plan. The call budget above is a safety valve for a runaway loop,
 # not a product limit: a customer who bought 40 goals may run five in one day and none the next.
 GOALS_PER_MONTH = _i("GOALS_PER_MONTH", 40)
+# One request has to fit inside the provider's own ceiling: Groq's free tier refuses a request over 8,000
+# tokens with HTTP 413, and a task carrying every teammate's output crosses it with the report already written.
+MAX_PROMPT_CHARS = _i("MAX_PROMPT_CHARS", 14000)
 # Workspaces we run ourselves. Their experiments must not eat a customer's allowance.
 TEST_TENANTS = [t.strip() for t in os.getenv("TEST_TENANTS", "").split(",") if t.strip()]
 DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)

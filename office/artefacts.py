@@ -131,12 +131,18 @@ def exists(task_id, name, stored=None):
 
 
 def proven(task_id):
-    """A task is proven when it names a file and that file can be fetched.
+    """A task is proven when it names a file, that file can be fetched, and there is something in it.
 
-    One rule, asked by the gate that closes a task and by the board that shows it, so "done" cannot mean one
-    thing to the run and another to the person reading the card."""
+    One rule, asked by the gate that closes a task and by the board that shows it, so "done" cannot mean one thing
+    to the run and another to the person reading the card. Existence alone was not enough: a zero-byte file passed
+    this check, the card said done, and the link opened an empty page while the office believed it had delivered."""
     t = db.get_task(task_id) or {}
-    return bool(t.get("artefact")) and exists(task_id, t["artefact"])
+    name = t.get("artefact")
+    if not (name and exists(task_id, name)): return False
+    body, _ = read(task_id, name)
+    if not body: return False
+    text = body.decode("utf8", "replace") if isinstance(body, bytes) else str(body)
+    return len("".join(text.split())) >= 40
 
 
 def missing_in(tasks, stored=None):
@@ -144,3 +150,4 @@ def missing_in(tasks, stored=None):
     stored = db.stored_artefact_names() if stored is None else stored
     return {t["id"] for t in tasks
             if t.get("status") == "done" and t.get("artefact") and not exists(t["id"], t["artefact"], stored)}
+

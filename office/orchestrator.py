@@ -196,6 +196,18 @@ def sources_unproven_text(out, arabic=False):
                           "result that was received, this is not a delivery.")
 
 
+def fit_prompt(text, limit=None):
+    """Keep one request inside the provider's own limit.
+
+    The head of a task prompt carries the goal, the task and its deliverable; the tail carries the date and the
+    write_file instruction that makes the task provable. When the middle (teammates' outputs) pushes the request over
+    the provider's ceiling, the middle is what goes: the task still knows what it owes and how to prove it."""
+    limit = limit or config.MAX_PROMPT_CHARS
+    if len(text) <= limit: return text
+    head = int(limit * 0.6)
+    return text[:head] + "\n\n[... middle trimmed to fit the model's request limit ...]\n\n" + text[-(limit - head):]
+
+
 def today_iso():
     """Today's date, for the deliverable and its file name.
 
@@ -212,7 +224,8 @@ def work_task(task, llm, context="", feedback="", previous=""):
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
     try:
-        res = run_agent(emp, f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('CEO feedback on your previous version (apply it; keep what was good):' + chr(10) + feedback + chr(10) + chr(10) + 'Your previous version:' + chr(10) + previous[:CTX_CHARS] + chr(10) + chr(10)) if feedback else ''}{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Today is {today_iso()}. Use this exact date in the deliverable and in its file name.\n\nReturn the finished deliverable as clean Markdown (headings, lists, tables where useful). Save it with write_file before you finish: a task is only done when the owner can open the file you wrote, and a task that ends without one stays open and is marked unproven.", llm, task["goal_id"], task["id"])
+        _task_prompt = f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('CEO feedback on your previous version (apply it; keep what was good):' + chr(10) + feedback + chr(10) + chr(10) + 'Your previous version:' + chr(10) + previous[:CTX_CHARS] + chr(10) + chr(10)) if feedback else ''}{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Today is {today_iso()}. Use this exact date in the deliverable and in its file name.\n\nReturn the finished deliverable as clean Markdown (headings, lists, tables where useful). Save it with write_file before you finish: a task is only done when the owner can open the file you wrote, and a task that ends without one stays open and is marked unproven."
+        res = run_agent(emp, fit_prompt(_task_prompt), llm, task["goal_id"], task["id"])
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
         if status == "blocked":
             out = blocked_text(res, task, out)
@@ -431,6 +444,7 @@ def revise_task(task_id, llm, feedback=""):
         ts = db.list_tasks(t["goal_id"])
         db.update_goal(t["goal_id"], "done" if all(x["status"] == "done" for x in ts) else "needs_attention", goal.get("report"))
     return db.get_task(task_id)
+
 
 
 
