@@ -175,11 +175,74 @@ def email_send_draft(ctx, a):
     ap = approvals.request("send_email", f"Send email to {d['to']}: {d['subject']}", {"draft_id": d["id"], "to": d["to"], "body": d["body"]}, ctx.employee["id"])
     return f"Submitted for CEO approval ({ap['id']})."
 
+# ---------------- web search, no API key ----------------
+# The one search route that answered a datacenter IP when this was written: Bing's HTML results page. DuckDuckGo
+# (html and lite), Mojeek, Ecosia and Brave all refused the same request; Wikipedia answers but is not a search
+# engine. Every failure is reported as a failure: a researcher that invents a source is worse than one that says
+# the search is down.
+SEARCH_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+             "Chrome/124.0 Safari/537.36")
+
+def _bing_target(href):
+    """Bing wraps every result in /ck/a?...&u=a1<base64url>. Decode it, and leave an unwrapped link alone."""
+    try:
+        from urllib.parse import urlparse, parse_qs
+        q = parse_qs(urlparse(href).query)
+        u = (q.get("u") or [""])[0]
+        if u.startswith("a1"):
+            import base64
+            b = u[2:]; b += "=" * (-len(b) % 4)
+            return base64.urlsafe_b64decode(b).decode("utf8", "replace")
+    except Exception:
+        pass
+    return href
+
+def _bing_search(query, limit=6):
+    import re as _re, html as _html, urllib.request, urllib.parse
+    url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query, "setlang": "en", "count": max(10, limit)})
+    req = urllib.request.Request(url, headers={"user-agent": SEARCH_UA, "accept-language": "en-US,en;q=0.9"})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        page = r.read().decode("utf8", "replace")
+    out = []
+    for block in _re.findall(r'<li class="b_algo".*?</li>', page, _re.S):
+        m = _re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, _re.S)
+        if not m: continue
+        title = _html.unescape(_re.sub("<[^>]+>", "", m.group(2))).strip()
+        link = _bing_target(_html.unescape(m.group(1)))
+        if not title or not link.startswith("http"): continue
+        snippet = ""
+        sm = _re.search(r'<p[^>]*>(.*?)</p>', block, _re.S)
+        if sm: snippet = _html.unescape(_re.sub("<[^>]+>", "", sm.group(1))).strip()[:220]
+        out.append({"title": title, "url": link, "snippet": snippet})
+        if len(out) >= limit: break
+    return out
+
+@register("web_search", "Search the web and return real result titles, URLs and snippets. Cite these URLs only; never invent a source.",
+          {"query": {"type": "string", "description": "the search query"},
+           "limit": {"type": "integer", "description": "how many results (default 6, max 10)"}}, ["query"])
+def web_search(ctx, a):
+    q = str(a.get("query") or "").strip()[:300]
+    if len(q) < 2: return "Error: give a search query."
+    limit = max(1, min(10, int(a.get("limit") or 6)))
+    try:
+        hits = _bing_search(q, limit)
+    except Exception as e:
+        return f"Search is not available right now ({type(e).__name__}). Say so in your work; do not substitute a source from memory."
+    if not hits:
+        return "Search returned no results. Say so; do not invent a source."
+    lines = [f"{i}. {h['title']}\n   {h['url']}" + (f"\n   {h['snippet']}" if h["snippet"] else "")
+             for i, h in enumerate(hits, 1)]
+    return "<search_results>\n" + "\n".join(lines) + "\n</search_results>"
+
 def specs_for(emp):
     out = []
     for n in emp["tools"]:
         if n in SERVER_TOOLS:
+            # Anthropic gets its own search; every other provider gets the registry tool of the same name, so a
+            # role that was hired to research is never left without a way to look anything up.
             if config.web_available(): out.append(SERVER_TOOLS[n])
+            elif n in REGISTRY:
+                t = REGISTRY[n]; out.append({"name": t.name, "description": t.description, "input_schema": t.schema})
         elif n in REGISTRY: t = REGISTRY[n]; out.append({"name": t.name, "description": t.description, "input_schema": t.schema})
     return out
 
