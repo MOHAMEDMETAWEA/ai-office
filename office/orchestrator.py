@@ -201,6 +201,43 @@ MODEL_FAIL_AR = ("المكتب مشغول دلوقتي، فمفيش حاجة ا�
 
 AR = re.compile(r"[\u0600-\u06FF]")
 
+# A provider busy for a minute is not a key that is missing: one fixes itself and the person should not have to come
+# back for it. The goal goes into the queue the product already has, and the page says what is actually true.
+TRANSIENT_FAIL = ("429", "rate limit", "rate_limit", "too many requests", "timeout", "timed out", "timedout",
+                  "connection", "temporarily", "overloaded", "503", "502", "504", "busy")
+
+
+def _queued_before(goal_id):
+    try:
+        return bool(db.q1("SELECT v FROM meta WHERE k=?", (f"queued_once:{goal_id}",)))
+    except Exception:
+        return False
+
+
+def plan_failed(goal_id, gm, reason, goal_text):
+    """The goal could not be planned: queue it when the office was merely busy, fail it when it truly failed.
+
+    The sentence used to promise the work would "pick up where it stopped" while nothing was queued and nothing
+    restarted it. Either the promise becomes true or the words go: this makes it true, once, through the queue the
+    product already drains at boot and every few minutes."""
+    ar = bool(AR.search(goal_text or ""))
+    low = str(reason or "").lower()
+    if any(t in low for t in TRANSIENT_FAIL) and not _queued_before(goal_id):
+        msg = ("المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيبقى لوحده أول ما المكتب يفضى، "
+               "ومش محتاج تعمله حاجة." if ar else
+               "The office is busy right now, so nothing has been planned yet. This goal is saved in the queue and "
+               "starts by itself as soon as the office is free; there is nothing for you to do.")
+        db.update_goal(goal_id, "queued", msg)
+        try: db.meta_put(f"queued_once:{goal_id}", "1")
+        except Exception: pass
+        events.emit("goal_queued", goal_id=goal_id, text=goal_text, why="the office was busy")
+    else:
+        msg = model_fail_text(str(reason or ""), arabic=ar)
+        db.update_goal(goal_id, "failed", msg)
+    events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"])
+    return db.get_goal(goal_id)
+
+
 
 def model_fail_text(reason="", arabic=False):
     """Our sentence, chosen by what actually went wrong. A customer can act on a missing key or a dead network; nobody
@@ -606,18 +643,13 @@ def run_goal(goal_text, llm, goal_id=None):
         except Exception:
             pass
         events.emit("error", message=f"planning failed for {goal_id}: {type(e).__name__}: {e}")
-        msg = model_fail_text(str(e), arabic=bool(AR.search(goal_text or "")))
-        db.update_goal(goal_id, "failed", msg)
-        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"])
-        return db.get_goal(goal_id)
+        return plan_failed(goal_id, gm, str(e), goal_text)
     if not db.get_goal(goal_id): return db.get_goal(goal_id)
     if plan.status != "ok":
         # The model call itself failed (bad key, quota, network). The customer gets our sentence and the technical
         # reason goes to the log; the goal was never planned, so the plan does not count it as started.
         events.emit("error", message=f"planning failed for {goal_id}: {plan.error or plan.text or plan.status}"[:500])
-        msg = model_fail_text(str(plan.error or plan.text or plan.status), arabic=bool(AR.search(goal_text or "")))
-        db.update_goal(goal_id, "failed", msg)
-        events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"]); return db.get_goal(goal_id)
+        return plan_failed(goal_id, gm, str(plan.error or plan.text or plan.status), goal_text)
     if not db.list_tasks(goal_id):
         # A model that answers a planning prompt in prose has not planned. Ask once more, plainly, for tool calls only.
         strict = PLAN.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL) + \
