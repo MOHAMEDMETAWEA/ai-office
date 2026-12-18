@@ -688,6 +688,12 @@ PROVIDERS = {
                  "model": lambda: config.TOGETHER_MODEL, "daily": lambda: config.DAILY_TOGETHER},
     "mistral": {"base": lambda: config.MISTRAL_BASE_URL, "key": lambda: config.MISTRAL_API_KEY,
                 "model": lambda: config.MISTRAL_MODEL, "daily": lambda: config.DAILY_MISTRAL},
+    # github is defined but deliberately NOT in the automatic chain. Its endpoint answers 200 with the body "OK"
+    # to a bogus token exactly as it does to a real one, so it can never answer a chat request and its health can
+    # never fail for the right reason. A provider whose check cannot fail looks like capacity and is worse than an
+    # absent one. The key stays in the vault; naming github in LLM_CHAIN is an explicit opt-in for the day a
+    # working endpoint is verified. Proof of a working call is a body that parses as a chat completion with
+    # choices in it - never a 200.
     "github": {"base": lambda: config.GITHUB_MODELS_BASE_URL, "key": lambda: config.GITHUB_MODELS_TOKEN,
                "model": lambda: config.GITHUB_MODELS_MODEL, "daily": lambda: config.DAILY_GITHUB_MODELS},
     "ollama": {"base": lambda: config.OLLAMA_BASE_URL, "key": lambda: "", "model": lambda: config.OLLAMA_MODEL,
@@ -771,7 +777,7 @@ def _chain():
     if not names:
         # A provider is in the chain only if it has a key. A local model has to be asked for by name: a chain that
         # quietly starts with a localhost address spends every first call waiting for a connection that is not there.
-        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral", "github")
+        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral")
                  if PROVIDERS[n]["key"]()]
     out = []
     for name in names:
@@ -781,7 +787,7 @@ def _chain():
     # A provider that has a key but is not named in LLM_CHAIN is still capacity, and adding a key should be all it
     # takes to add it. It goes after the named ones, so the chain's own order is never overridden; the office just
     # stops running out of providers because nobody remembered to edit a comma-separated list.
-    for name in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral", "github"):
+    for name in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral"):
         if name in names: continue
         llm = _make(name)
         if llm is not None: out.append((name, llm))
