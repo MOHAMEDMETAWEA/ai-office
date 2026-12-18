@@ -789,7 +789,12 @@ class Handler(BaseHTTPRequestHandler):
                 session_required("the metrics")
                 # What the router has spent per provider today is an operator number, not a customer's: it is here so
                 # capacity can be read without a database client, and it names no provider anywhere in the UI.
+                # The timer that drains the queue and resumes parked tasks is invisible from outside: "it comes back
+                # by itself" was promised for an hour tonight while the loop had never run once. These three lines
+                # say whether it runs, how many times, and which offices it walks - so the promise is checkable.
                 return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS),
+                                        "accounts": config.ACCOUNTS, "queue_ticks": _QUEUE_TICKS,
+                                        "drain_targets": [t or "default" for t in _drain_targets()],
                                         "providers": __import__("office.llm", fromlist=["x"]).provider_report()})
             if p == "/api/events":
                 session_required("the live stream"); return self._sse()
@@ -1276,11 +1281,16 @@ class Handler(BaseHTTPRequestHandler):
         # No CORS headers on purpose: this API is same-origin only, so a foreign page cannot preflight it.
         self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
 
+_QUEUE_TICKS = 0
+
+
 def _queue_loop():
     """Start the goals queued while the plan was spent, as soon as the plan allows it.
 
     Runs at boot as well as on the timer, because a deploy is exactly when a queued goal must not be forgotten."""
+    global _QUEUE_TICKS
     while True:
+        _QUEUE_TICKS += 1
         try: drain_queue()
         except Exception as e: events.emit("error", message=f"queue drain failed: {type(e).__name__}: {e}"[:300])
         try: resume_all_tenants()
