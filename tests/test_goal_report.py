@@ -75,3 +75,22 @@ class GoalReportReadsTheBoard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheReportFollowsTheBoard(unittest.TestCase):
+    """A task that parks again moves its own resume time; the goal's sentence must move with it."""
+
+    def setUp(self): fresh()
+
+    def test_a_task_that_parks_again_refreshes_the_goal_sentence(self):
+        gid, gm = _goal_with([("Research", "backlog", None)])
+        t = db.list_tasks(gid)[0]
+        db.update_task(t["id"], "waiting", "parked"); db.meta_put(f"resume:{t['id']}", str(int(time.time() + 900)))
+        orchestrator._refresh_goal_report(gid)
+        first = db.get_goal(gid)
+        self.assertEqual(first["status"], "queued")
+        # the same task parks again, an hour later, for the next reset
+        db.meta_put(f"resume:{t['id']}", str(int(time.time() + 7200)))
+        orchestrator._refresh_goal_report(gid)
+        second = db.get_goal(gid)
+        self.assertNotEqual(first["report"], second["report"], "the sentence kept a time that had already passed")
