@@ -68,6 +68,9 @@ def metrics():
                   (time.time() - 86400,))["n"]
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
             "queued_over_a_day": stale,
+            # The last time the resume loop ran and what it saw. A parked task's page says it comes back by itself;
+            # without this line nobody can tell a loop that is not running from a loop that runs and sees nothing.
+            "last_resume": (db.q1("SELECT v FROM meta WHERE k='last_resume'") or {}).get("v", ""),
             "completed_tasks": done, "reworked_tasks": reworked,
             "calls_per_completed_task": (round(steps / done, 2) if done else None),
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),

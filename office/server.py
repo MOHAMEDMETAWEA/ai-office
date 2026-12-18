@@ -1,4 +1,4 @@
-import os
+import json, os
 """HTTP + SSE server (stdlib only). Run: python -m office.server"""
 import collections, contextlib, hmac, io, json, os, queue, re, threading, time, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -260,16 +260,27 @@ def resume_all_tenants(llm=None):
     accounts on it only ever saw the default office: a task parked in a customer's workspace - "it resumes by itself
     around 00:15" - never came back, and the sentence was a promise nothing kept. The drain already walks the
     companies for exactly this reason; the resume has to walk them too."""
-    started = []
+    started, targets, saw = [], [], 0
     for tid in _drain_targets():
+        targets.append(tid or "default")
         try:
             if tid is None:
+                waiting = len(db.q("SELECT id FROM tasks WHERE status='waiting'"))
+                saw += waiting
                 started.extend(orchestrator.resume_waiting(llm))
             else:
                 with tenancy.scoped(tid, None):
+                    saw += len(db.q("SELECT id FROM tasks WHERE status='waiting'"))
                     started.extend(orchestrator.resume_waiting(llm))
         except Exception as e:
             events.emit("error", message=f"task resume failed for {tid or 'this office'}: {type(e).__name__}: {e}"[:300])
+    # What the loop saw, kept where it can be read from outside: "the task resumes by itself" is a promise, and a
+    # promise nobody can check is how a parked task sat for twenty minutes while the page named a time.
+    try:
+        db.meta_put("last_resume", json.dumps({"at": int(time.time()), "tenants": targets,
+                                               "waiting_seen": saw, "started": started[:20]}))
+    except Exception:
+        pass
     return started
 
 
