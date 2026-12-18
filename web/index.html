@@ -112,7 +112,7 @@ h2{font-size:11px;font-weight:650;letter-spacing:.09em;margin:20px 0 10px}
 #tabs .badge{position:absolute;top:2px;right:18%;margin:0}
 .ic::before{content:"\25CE"}
 [data-t=tasks] .ic::before{content:"\25A6"}[data-t=chat] .ic::before{content:"\2709"}[data-t=meet] .ic::before{content:"\25C9"}[data-t=skills] .ic::before{content:"\2726"}[data-t=appr] .ic::before{content:"\2713"}[data-t=stats] .ic::before{content:"\25A4"}[data-t=team] .ic::before{content:"\263A"}
-@media(max-width:700px){#connlabel,#quota,#sub,#plan,#view{display:none!important}header{padding:max(10px,env(safe-area-inset-top,0px)) 12px 10px}#modebadge .bf{display:none}section{padding:16px}.app{padding:12px 12px 92px}#box{height:48vh;border-radius:18px}}
+@media(max-width:700px){#connlabel,#quota,#sub,#plan{display:none!important}header{padding:max(10px,env(safe-area-inset-top,0px)) 12px 10px}#modebadge .bf{display:none}section{padding:16px}.app{padding:12px 12px 92px}#box{height:48vh;border-radius:18px}}
 @media(min-width:1000px){
  .app{grid-template-columns:200px minmax(0,1.25fr) minmax(380px,.75fr);padding:18px 18px 18px 0;gap:18px;align-items:start}
  #tabs{position:sticky;top:78px;left:auto;right:auto;bottom:auto;flex-direction:column;gap:3px;padding:0 0 0 14px;margin-left:0;background:transparent;backdrop-filter:none;border:0;align-self:start}
@@ -129,7 +129,10 @@ h2{font-size:11px;font-weight:650;letter-spacing:.09em;margin:20px 0 10px}
 @media(max-width:700px){.ex{grid-template-columns:1fr}.app{padding-bottom:130px}#box{height:56vh}}
 @media(max-width:700px){.app{grid-template-columns:minmax(0,1fr)}.left,#box{max-width:100%;overflow:hidden}#cv{max-width:100%}}
 .card,.sk,.goal button,.act button{white-space:normal}.card,.sk{overflow-wrap:anywhere}
-@media(max-width:700px){#goal{font-size:14px}}
+@media(max-width:700px){#goal{font-size:14px}
+/* The floor-plan toggle used to disappear below 700px, so a phone could not reach the floor plan or the
+   stats and schedules behind it. It stays, and gives up its padding instead of its place. */
+@media(max-width:700px){#view{padding:4px 8px;font-size:12px}}}
 #p-goal>.row{gap:10px}.ex{margin:14px 0 4px}
 kbd{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid var(--bd);border-bottom-width:2px;border-radius:6px;padding:1px 7px}
 #connlabel{display:none}#help{width:34px;padding:0}
