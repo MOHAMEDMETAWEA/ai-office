@@ -218,13 +218,11 @@ def plan_throttled():
         return                       # our own test offices: they never spend a customer's plan
     st = goal_plan()
     cap = st.get("goals_per_month") or 0
-    if cap and (st.get("goals_this_month") or 0) >= cap:
-        # The owner's rule, and it outranks the pace: a customer never sees a usage cap, per day or per month. The
-        # count stays here as a pace for us, but it never becomes a wall with a number on it - the goal is queued
-        # and starts when the office has room, which is what the caller turns this into.
-        raise Err(429, "the office is working through the goals already in it",
-                 {"plan": st["plan"], "goals_this_month": st["goals_this_month"], "goals_per_month": cap,
-                  "resets_at": round(time.time() - time.time() % 86400 + 86400)})
+    # The owner's rule: a customer never sees a usage cap, and never waits on one either. The count is still
+    # computed and reported (it is how we price and how we size capacity), but it does not stop a goal: a goal
+    # that is refused or queued until the 1st is the same wall in slower motion. What limits the pace is the
+    # queue for provider capacity, which drains by itself, not a number that resets on a calendar.
+    return
 
 
 QUEUED = "queued"
