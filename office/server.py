@@ -239,11 +239,37 @@ def queue_goal(text, why):
     return gid
 
 
-def drain_queue(llm=None, start=None):
-    """Start queued goals while the plan allows it. Called at boot and every few minutes after.
+def _drain_targets():
+    """Every company whose queued goals this drain may start.
 
-    Everything it needs is read from the table on each call, so a restart changes nothing: the goal is still
-    queued, the counter is still the counter, and the next call starts it."""
+    With accounts off there is one office and it is the default database. With accounts on, each company has its
+    own, so the drain has to walk them: reading one database and calling it "the queue" is how a customer's queued
+    goal stayed queued forever while the page told them it would start by itself."""
+    if not config.ACCOUNTS:
+        return [None]
+    try:
+        return [t for t in tenancy.store().list() if t]
+    except Exception:
+        return []
+
+
+def drain_queue(llm=None, start=None):
+    """Start queued goals, inside each company's own data, while the plan allows it.
+
+    Called at boot and every few minutes after. Everything it needs is read from the table on each call, so a
+    restart changes nothing: the goal is still queued, the counter is still the counter, and the next call starts it.
+    A company that cannot be opened is skipped rather than taking the whole drain down."""
+    started = []
+    for tid in _drain_targets():
+        try:
+            with tenancy.scoped(tid, None):
+                started.extend(_drain_one_company(llm, start))
+        except Exception as e:
+            events.emit("error", message=f"queue drain failed for {tid or 'this office'}: {type(e).__name__}: {e}"[:300])
+    return started
+
+
+def _drain_one_company(llm=None, start=None):
     started = []
     while True:
         st = goal_plan()
