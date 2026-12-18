@@ -95,7 +95,9 @@ MISTRAL_BASE_URL = os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1")
 MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "open-mistral-nemo")
 DAILY_MISTRAL = _i("DAILY_MISTRAL", 500)
 GITHUB_MODELS_TOKEN = os.getenv("GITHUB_MODELS_TOKEN", "")
-GITHUB_MODELS_BASE_URL = os.getenv("GITHUB_MODELS_BASE_URL", "https://models.inference.ai.azure.com")
+# models.inference.ai.azure.com is the retired host: a real call with a valid token answers nothing at all
+# (connection never opens). models.github.ai/inference answered 200 with the same token.
+GITHUB_MODELS_BASE_URL = os.getenv("GITHUB_MODELS_BASE_URL", "https://models.github.ai/inference")
 GITHUB_MODELS_MODEL = os.getenv("GITHUB_MODELS_MODEL", "gpt-4o-mini")
 DAILY_GITHUB_MODELS = _i("DAILY_GITHUB_MODELS", 150)
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
