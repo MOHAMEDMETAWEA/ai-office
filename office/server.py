@@ -1231,6 +1231,8 @@ def _queue_loop():
     while True:
         try: drain_queue()
         except Exception as e: events.emit("error", message=f"queue drain failed: {type(e).__name__}: {e}"[:300])
+        try: orchestrator.resume_waiting()
+        except Exception as e: events.emit("error", message=f"task resume failed: {type(e).__name__}: {e}"[:300])
         time.sleep(300)
 
 

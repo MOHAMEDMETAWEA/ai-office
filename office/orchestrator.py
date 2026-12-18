@@ -1,9 +1,10 @@
 """Goal lifecycle: GM plans -> owners execute in waves (research, makers, reviewers; parallel inside a wave) -> GM reviews and reports to the CEO."""
 import json
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from . import artefacts, config, db, evals, events, intent
+from . import artefacts, config, db, evals, events, intent, tenancy
 from .agents import run_agent
 
 PLAN = """PLAN: The CEO gave this goal:
@@ -381,6 +382,56 @@ def facts_digest(goal_id, limit=6):
     return "\n".join(out)
 
 
+def _chain_refused(text):
+    """True when the run stopped because every provider in the chain refused, not because this task went wrong."""
+    low = str(text or "").lower()
+    return "every provider in the chain refused" in low or "the model is busy right now" in low
+
+
+def _resume_at(now=None):
+    """When to try again. A daily counter does not move for hours, so retrying in five minutes is the same refusal
+    with a fresh timestamp: the wait is until the next reset, with a small margin past it."""
+    now = now or time.time()
+    t = time.gmtime(now + 24 * 3600)
+    midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 15, 0, 0, 0, -1))
+    return midnight if midnight > now else now + 3600
+
+
+def _waiting_text(task, at):
+    ar = bool(AR.search((task.get("title") or "") + " " + (task.get("description") or "")))
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+    if ar:
+        return (f"المزوّد مش متاح دلوقتي، فالمهمة دي مستنية. هترجع لوحدها حوالي **{when}** وتكمّل من غير ما تعمل حاجة. "
+                "مفيش حاجة اتخصمت.")
+    return (f"The provider is not available right now, so this task is waiting. It resumes by itself around "
+            f"**{when}**; there is nothing for you to do, and nothing was charged.")
+
+
+def resume_waiting(llm=None, start=None):
+    """Start the tasks that parked because the chain was out, once their resume time has come.
+
+    The point of parking rather than blocking is that it ends by itself. A task that comes back and finds its own
+    work already done stays done: only tasks still waiting are started, and a task that has an artefact is finished
+    whatever its row says."""
+    started = []
+    now = time.time()
+    for t in db.q("SELECT * FROM tasks WHERE status='waiting' ORDER BY created_at"):
+        row = db.q1("SELECT v FROM meta WHERE k=?", (f"resume:{t['id']}",)) or {}
+        try: at = float(row.get("v") or 0)
+        except (TypeError, ValueError): at = 0
+        if at and at > now: continue
+        if artefacts.proven(t["id"]): db.update_task(t["id"], "done", t.get("output")); continue
+        started.append(t["id"])
+        # One thread per resumed task, like every other background run in the office. The tenant travels with it
+        # because the resume loop runs outside any request and therefore outside any company's scope.
+        tenant, user = tenancy.active(), tenancy.acting_user()
+        def _run(tid=t["id"], tenant=tenant, user=user, llm=llm):
+            with tenancy.scoped(tenant, user):
+                work_task(db.get_task(tid), llm or get_llm())
+        threading.Thread(target=_run, daemon=True).start()
+    return started
+
+
 def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # the goal was deleted or reset mid-run: write nothing
     emp = db.get_employee(task["owner_id"])
@@ -403,6 +454,13 @@ def work_task(task, llm, context="", feedback="", previous=""):
             status, out = "unproven", unproven_text(out)
     except Exception as e:
         status, out = "blocked", blocked_text(None, task, "", reason=f"{type(e).__name__}: {e}")
+    if status == "blocked" and _chain_refused(out):
+        # The whole chain said no. That is not this task's failure and it is not a thing to tell the customer to
+        # fix: the task parks with the time it will try again, and the office resumes it without anyone clicking.
+        status = "waiting"
+        at = _resume_at()
+        db.meta_put(f"resume:{task['id']}", str(int(at)))
+        out = _waiting_text(task, at)
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
     db.add_version(task["id"], task.get("output"))       # keep what this replaces
     db.update_task(task["id"], status, out)
