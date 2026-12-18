@@ -261,17 +261,33 @@ def resume_all_tenants(llm=None):
     around 00:15" - never came back, and the sentence was a promise nothing kept. The drain already walks the
     companies for exactly this reason; the resume has to walk them too."""
     started, targets, saw = [], [], 0
-    for tid in _drain_targets():
+    companies = _drain_targets()
+    # An empty company list must not mean "nothing to do": with accounts on, that is how every customer's parked
+    # task sat for an hour while the page named a time. Fall back to the open database and record that it happened.
+    if not companies:
+        companies, fell_back = [None], True
+    else:
+        fell_back = False
+    for tid in companies:
         targets.append(tid or "default")
         try:
             if tid is None:
                 waiting = len(db.q("SELECT id FROM tasks WHERE status='waiting'"))
                 saw += waiting
                 started.extend(orchestrator.resume_waiting(llm))
+                # Written inside the office it describes, so reading one workspace's metrics answers the question
+                # for that workspace instead of for whichever database the loop happened to open.
+                db.meta_put("last_resume", json.dumps({"at": int(time.time()), "tenants": targets,
+                                                       "fell_back": fell_back, "waiting_seen": waiting,
+                                                       "started": started[-20:]}))
             else:
                 with tenancy.scoped(tid, None):
-                    saw += len(db.q("SELECT id FROM tasks WHERE status='waiting'"))
-                    started.extend(orchestrator.resume_waiting(llm))
+                    waiting = len(db.q("SELECT id FROM tasks WHERE status='waiting'"))
+                    saw += waiting
+                    got = orchestrator.resume_waiting(llm)
+                    started.extend(got)
+                    db.meta_put("last_resume", json.dumps({"at": int(time.time()), "tenant": tid,
+                                                           "waiting_seen": waiting, "started": got[-20:]}))
         except Exception as e:
             events.emit("error", message=f"task resume failed for {tid or 'this office'}: {type(e).__name__}: {e}"[:300])
     # What the loop saw, kept where it can be read from outside: "the task resumes by itself" is a promise, and a
