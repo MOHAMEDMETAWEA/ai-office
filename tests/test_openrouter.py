@@ -75,8 +75,12 @@ class OR(unittest.TestCase):
         self.serve([(429, {"error": {"message": "slow down"}}), (429, {"error": {}}), or_msg("finally")])
         r = OpenAICompatLLM().complete("s", [{"role": "user", "content": "x"}], [], "m/x"); self.assertEqual(r.blocks[0].text, "finally"); self.assertEqual(self.sleeps, [3, 8])
         self.serve([(429, {"error": {"message": "daily"}})] * 4)
-        with self.assertRaises(LLMError) as c: OpenAICompatLLM().complete("s", [{"role": "user", "content": "x"}], [], "m/x")
+        # OpenRouter publishes that number, so its own client may quote it. Any other provider must not be told
+        # another company's limit: the message names the provider instead.
+        with self.assertRaises(LLMError) as c: OpenAICompatLLM(label="openrouter").complete("s", [{"role": "user", "content": "x"}], [], "m/x")
         self.assertIn("50 requests/day", str(c.exception))
+        with self.assertRaises(LLMError) as c: OpenAICompatLLM(label="gemini").complete("s", [{"role": "user", "content": "x"}], [], "m/x")
+        self.assertIn("rate limited by gemini", str(c.exception)); self.assertNotIn("OpenRouter", str(c.exception))
         self.serve([(401, {"error": {"message": "No auth"}})])
         with self.assertRaises(LLMError) as c: OpenAICompatLLM().complete("s", [{"role": "user", "content": "x"}], [], "m/x")
         self.assertIn("invalid API key", str(c.exception))
