@@ -704,6 +704,13 @@ class Handler(BaseHTTPRequestHandler):
             if config.ACCOUNTS and not (tok and accounts().session_user(tok)):
                 page = page.replace(b"<body>", b"<body>" + DEMO_BANNER, 1)
             return self._send(200, page, "text/html; charset=utf-8")
+        if p == "/ping":
+            # A liveness route a monitor can call: two bytes, no body, no database read, no company data. A sibling
+            # service's page is 56 KB, and a keep-warm job pointed at it sent half a megabyte every few minutes
+            # until the pinger disabled it. A route that cannot grow is the fix, and it is cheap to have before
+            # someone points a monitor at something heavier. Registered before the auth and rate gates on purpose:
+            # a health check must not need a key, and must not spend a visitor's allowance.
+            return self._send(200, b"ok", "text/plain")
         if not p.startswith("/api/"): raise Err(404, "not found")
         if not rate_ok(self._rate_key(), method, rate_bucket(self.path)): raise Err(429, "too many requests: slow down and try again in a minute")
         if not self._auth(qs): raise Err(401, "unauthorized")
