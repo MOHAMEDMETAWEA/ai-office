@@ -62,7 +62,12 @@ def metrics():
     done = db.q1("SELECT COUNT(*) n FROM tasks WHERE status='done'")["n"]
     steps = db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs")["n"]
     reworked = db.q1("SELECT COUNT(*) n FROM (SELECT task_id FROM runs GROUP BY task_id HAVING COUNT(*)>1) AS r")["n"]
+    # A goal that has been waiting in the queue for more than a day is a finding, not a thing to leave quietly:
+    # the queue is drained at boot and every few minutes, so a day in the queue means the drain is not running.
+    stale = db.q1("SELECT COUNT(*) n FROM goals WHERE status='queued' AND created_at < ?",
+                  (time.time() - 86400,))["n"]
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
+            "queued_over_a_day": stale,
             "completed_tasks": done, "reworked_tasks": reworked,
             "calls_per_completed_task": (round(steps / done, 2) if done else None),
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),
