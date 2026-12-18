@@ -296,6 +296,17 @@ class MockLLM:
         done = sum(1 for m in messages if m["role"] == "user" and isinstance(m["content"], list))
         role = system.split("Role: ", 1)[1].split("\n", 1)[0] if "Role: " in system else ""
         calls = self._calls(role, prompt)
+        # The planner is one call that answers with JSON, not a tool loop. This stand-in kept answering with
+        # create_task tool calls after the product changed to a JSON plan, so every goal in every test planned
+        # nothing and failed - a stale fixture that read exactly like a broken product.
+        if prompt.startswith("PLAN:") and '"tasks"' in prompt:
+            tasks = [{"owner": a.get("owner"), "title": a.get("title"), "description": a.get("description")}
+                     for n, a in self._calls("General Manager", prompt) if n == "create_task"]
+            return text_resp(json.dumps({"tasks": tasks}))
+        # Every employee proves the work with a file: the product marks a task done only when one exists, so the
+        # stand-in has to write one for every role, not only for the roles with no scripted calls.
+        if "Task:" in prompt and not any("write_file" in str(m.get("content")) for m in messages):
+            return tool_resp([("write_file", {"name": "deliverable.md", "content": self._text(role, prompt, done)})])
         if done < len(calls): return tool_resp([calls[done]])
         if not calls and done == 0 and "Task:" in prompt:
             # A real employee proves the work with a file. The stand-in does the same, so the evidence gate is
