@@ -49,7 +49,11 @@ def roster_text(exclude_id=None):
 # Execution waves: research first, then makers, then reviewers/packagers. Later waves
 # receive the finished outputs of earlier ones, so reviewers have something to review.
 WAVES = [("AI Researcher",), None, ("Ads Reviewer", "Executive Assistant")]
-CTX_CHARS = 3500
+# How much of a teammate's finished work a later task is handed inline. It used to be 3500 characters per
+# teammate, which a three-task goal turned into ten thousand characters resent on every call of every step: the
+# single largest thing in the request after the conversation itself. The head already tells the model the file's
+# name and that read_file opens it, so the inline copy only has to be enough to know what the teammate decided.
+CTX_CHARS = 1200
 PLAN_ERRORS = []          # the last few single-call planning failures, with where they happened
 
 def wave_of(task):

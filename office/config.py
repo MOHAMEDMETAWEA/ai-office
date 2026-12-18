@@ -59,7 +59,9 @@ MAX_PROMPT_CHARS = _i("MAX_PROMPT_CHARS", 14000)
 # What one tool result may carry, and what the whole conversation may weigh before old tool output is dropped.
 # Both are provider ceilings, not product rules, so they are settings: a new provider means a new number, not a deploy.
 MAX_TOOL_RESULT_CHARS = _i("MAX_TOOL_RESULT_CHARS", 2500)
-MAX_HISTORY_CHARS = _i("MAX_HISTORY_CHARS", 22000)
+# A request carries at most this much conversation. Twenty-two thousand characters was a ceiling that let one
+# task's request reach seven thousand tokens, and every later step resends it: the cap is what a step costs.
+MAX_HISTORY_CHARS = _i("MAX_HISTORY_CHARS", 10000)
 # Routing by request size. Groq's free tier refuses any single request over 8,000 tokens (HTTP 413) and counts
 # every token against the same 8,000 per minute (HTTP 429), so a step that carries a long conversation cannot run
 # there at all. A request estimated above this many tokens is sent to the providers named below first, which take a
