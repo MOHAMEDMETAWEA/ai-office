@@ -253,6 +253,26 @@ def _drain_targets():
         return []
 
 
+def resume_all_tenants(llm=None):
+    """Start the parked tasks of every company, not just the one this process happens to be pointed at.
+
+    resume_waiting() reads the tasks in the open database. The loop that calls it runs outside any request, so with
+    accounts on it only ever saw the default office: a task parked in a customer's workspace - "it resumes by itself
+    around 00:15" - never came back, and the sentence was a promise nothing kept. The drain already walks the
+    companies for exactly this reason; the resume has to walk them too."""
+    started = []
+    for tid in _drain_targets():
+        try:
+            if tid is None:
+                started.extend(orchestrator.resume_waiting(llm))
+            else:
+                with tenancy.scoped(tid, None):
+                    started.extend(orchestrator.resume_waiting(llm))
+        except Exception as e:
+            events.emit("error", message=f"task resume failed for {tid or 'this office'}: {type(e).__name__}: {e}"[:300])
+    return started
+
+
 def drain_queue(llm=None, start=None):
     """Start queued goals, inside each company's own data, while the plan allows it.
 
@@ -1236,7 +1256,7 @@ def _queue_loop():
     while True:
         try: drain_queue()
         except Exception as e: events.emit("error", message=f"queue drain failed: {type(e).__name__}: {e}"[:300])
-        try: orchestrator.resume_waiting()
+        try: resume_all_tenants()
         except Exception as e: events.emit("error", message=f"task resume failed: {type(e).__name__}: {e}"[:300])
         time.sleep(300)
 
