@@ -342,6 +342,18 @@ def auth_cleared(ip, email=""):
         _AUTH_TRIES.pop(ip, None)
         if key: _AUTH_ACCOUNT.pop(key, None)
 
+def disposition(name):
+    """A Content-Disposition that survives a file name in Arabic.
+
+    An HTTP header is latin-1, so an Arabic file name put in it straight raises on encode and the download answers
+    502 - a customer who asked for a Word file in Arabic could not open it. RFC 5987 carries the real name, and the
+    plain `filename` keeps the ASCII fallback every client understands."""
+    from urllib.parse import quote
+    name = str(name or "download")
+    ascii_name = name.encode("ascii", "ignore").decode().replace('"', "") or "download"
+    return f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+
+
 def csrf_for(session_token, secret):
     """Stateless CSRF token bound to the session, so a cross-site form cannot replay a cookie."""
     return hmac.new(secret.encode(), (session_token or "").encode(), "sha256").hexdigest()[:32]
@@ -736,11 +748,11 @@ class Handler(BaseHTTPRequestHandler):
                         body, ctype = artefacts.read(m[1], m[2])
                         if body is None: raise Err(404, "that file is not there")
                         return self._send(200, body, ctype,
-                                          {"Content-Disposition": f'inline; filename="{m[2]}"'})
+                                          {"Content-Disposition": disposition(m[2])})
                 if not db.get_task(m[1]): raise Err(404, "task not found")
                 body, ctype = artefacts.read(m[1], m[2])
                 if body is None: raise Err(404, "that file is not there")
-                return self._send(200, body, ctype, {"Content-Disposition": f'inline; filename="{m[2]}"'})
+                return self._send(200, body, ctype, {"Content-Disposition": disposition(m[2])})
             if m := re.fullmatch(r"/api/meetings/([\w-]+)", p):
                 mt = db.get_meeting(m[1])
                 if not mt: raise Err(404, "meeting not found")
