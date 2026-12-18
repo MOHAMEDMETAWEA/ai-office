@@ -668,16 +668,12 @@ class RouterLLM:
                     PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label,
                                             "error": f"{type(e).__name__}: {e}"[:300]})
                     del PROVIDER_ERRORS[:-20]
-        # Everyone refused: give the ones that only said "not now" one more chance after a short pause, rather than
-        # failing a goal while a provider that was busy a second ago is free again.
+        # A 429 is not asked again inside the same call. A free tier's refusal is a counter, not a queue: the same
+        # provider asked again two seconds later answers the same thing, and that second attempt is exactly the
+        # waste that made nine calls do the work of one. The provider is marked busy for this call and the task
+        # above parks with a resume time instead of grinding.
         if busy:
-            time.sleep(min(RATE_WAIT, 5))
-            for label, p in busy:
-                try:
-                    r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
-                    charge(label); _health_ok(label); return r
-                except LLMError as e2:
-                    failures.append(f"{label}: {e2}")
+            _note_call("gave_up_on_busy")
         # The provider's own wording stays in the operator's log: a customer must never be told a quota ran out.
         # It is also kept in memory, because a frozen log stream left the operator with no way to tell a bad key
         # from a full quota from a dead route, and "the office is busy" was the only thing anyone could read.
