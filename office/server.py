@@ -795,6 +795,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {**evals.metrics(), "refusals": dict(_REFUSALS),
                                         "accounts": config.ACCOUNTS, "queue_ticks": _QUEUE_TICKS,
                                         "drain_targets": [t or "default" for t in _drain_targets()],
+                                        # The drain and the sentence must read the same field. This prints what the
+                                        # drain would see right now: the queued goals in THIS office and the exact
+                                        # resume time it compares against the clock.
+                                        "queued_now": [{"id": g["id"],
+                                                        "resume_at": orchestrator.goal_resume_at(g["id"]),
+                                                        "now": int(time.time())}
+                                                       for g in db.q("SELECT id FROM goals WHERE status='queued' "
+                                                                     "ORDER BY created_at LIMIT 3")],
                                         "providers": __import__("office.llm", fromlist=["x"]).provider_report()})
             if p == "/api/events":
                 session_required("the live stream"); return self._sse()
