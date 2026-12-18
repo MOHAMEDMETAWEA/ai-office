@@ -519,6 +519,39 @@ def _in_company(tenant, user, llm, ctx):
     return run
 
 
+def board_report(goal_id, tasks, arabic=False):
+    """What actually happened, read from the board rather than from the last thing that failed.
+
+    A goal whose review call failed took the reviewer's own sentence - "the model did not answer, so nothing was
+    planned and nothing ran" - as its report, while its board showed three tasks and a finished file. A reader
+    believes a report over a table, so a report that contradicts its own evidence is worse than no report. This is
+    built from the rows: what finished, which files exist, what is still waiting and when it comes back."""
+    done = [t for t in tasks if t["status"] == "done"]
+    waiting = [t for t in tasks if t["status"] == "waiting"]
+    files = [t["artefact"] for t in done if t.get("artefact")]
+    at = 0
+    for t in waiting:
+        row = db.q1("SELECT v FROM meta WHERE k=?", (f"resume:{t['id']}",)) or {}
+        try: at = max(at, float(row.get("v") or 0))
+        except (TypeError, ValueError): pass
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at else ""
+    if arabic:
+        parts = [f"خلصت {len(done)} من {len(tasks)} مهمة."]
+        if files: parts.append("الملفات: " + "، ".join(files) + ".")
+        if waiting:
+            parts.append(f"{len(waiting)} مهمة مستنية المزوّد" + (f"، وهترجع لوحدها حوالي **{when}**" if when else "") + ".")
+        if not done and not waiting: parts.append("مفيش مهمة اشتغلت.")
+        parts.append("مفيش حاجة اتخصمت.")
+        return " ".join(parts)
+    parts = [f"{len(done)} of {len(tasks)} tasks finished."]
+    if files: parts.append("Files: " + ", ".join(files) + ".")
+    if waiting:
+        parts.append(f"{len(waiting)} task(s) are waiting on the provider" + (f" and resume around **{when}**" if when else "") + ".")
+    if not done and not waiting: parts.append("No task ran.")
+    parts.append("Nothing was charged.")
+    return " ".join(parts)
+
+
 def execute_goal(goal_id, llm):
     """Run all backlog tasks of a goal in parallel, then have the GM review and report."""
     from . import tenancy
@@ -543,22 +576,32 @@ def execute_goal(goal_id, llm):
     outs = "\n\n".join(f"## {db.get_employee(t['owner_id'])['name']} — {t['title']} [{t['status']}]"
                         + (f"\nFile: {t['artefact']}" if t.get("artefact") else "\nFile: none")
                         + f"\n{t['output']}" for t in tasks)
+    ar = bool(AR.search(goal.get("text") or ""))
     try:
         rep = run_agent(gm, REVIEW.format(goal=goal["text"], outputs=outs), llm, goal_id)
-        text = rep.text
+        text = (rep.text or "").strip()
+        # A reviewer that could not answer is not a report about the work: the board is. Taking its sentence as the
+        # goal's report is how a goal with three tasks and a finished file said "nothing was planned and nothing ran".
+        if getattr(rep, "status", "ok") != "ok" or not text:
+            text = board_report(goal_id, tasks, arabic=ar)
     except Exception as e:
         # The work is finished; the report is not. Saying so closes the goal. Letting the exception out
         # leaves it "in_progress" for ever, which is the worst of both: the user waits, and nothing says why.
-        text = (f"The work is in the office, but the General Manager could not write the report: "
-                f"{type(e).__name__}: {e}")
-        db.update_goal(goal_id, "needs_attention", text)
+        text = board_report(goal_id, tasks, arabic=ar)
+        note = ("(the General Manager could not write the report: %s)" % type(e).__name__) if not ar else \
+               "(مدير المكتب ما قدرش يكتب التقرير: %s)" % type(e).__name__
+        db.update_goal(goal_id, "needs_attention", text + "\n\n" + note)
         events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
         return db.get_goal(goal_id)
     text = text + budget_note(tasks, goal.get("text", ""))
     missing = artefacts.missing_in(tasks)
     text = text + integrity_note(tasks, missing, goal.get("text", ""))
     delivered = all(t["status"] == "done" for t in tasks) and not missing
-    db.update_goal(goal_id, "done" if delivered else "needs_attention", text)
+    waiting = [t for t in tasks if t["status"] == "waiting"]
+    # Every task parked on the provider is a goal that comes back by itself, not a goal that needs a person: it is
+    # queued, and the page can say so, instead of "needs attention" for work nobody can act on.
+    status = "done" if delivered else ("queued" if waiting and len(waiting) == len(tasks) else "needs_attention")
+    db.update_goal(goal_id, status, text)
     events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
     return db.get_goal(goal_id)
 
