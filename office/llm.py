@@ -545,6 +545,24 @@ DELIVERABLES = {"AI Researcher": _research, "Copywriter": _copy, "Video Editor":
 # A provider that has failed every call in a row is not capacity, it is a delay on every request: gemini answered
 # 400 on every single call (a tool-call shape we build wrong for it) and sat in the chain as if it were working.
 # Three failures in a row takes a provider out of the chain for ten minutes; one success puts it back.
+# Every call the chain makes, by what it produced. Sixty-eight calls per completed task while a goal needs about
+# ten is not orchestration cost, it is the chain retrying refusals: without this count nobody could say what share
+# of the budget was work and what share was a provider saying no.
+_CALLS_BY_OUTCOME = {}
+_CALLS_LOCK = threading.Lock()
+
+
+def _note_call(outcome):
+    with _CALLS_LOCK:
+        _CALLS_BY_OUTCOME[outcome] = _CALLS_BY_OUTCOME.get(outcome, 0) + 1
+
+
+def calls_by_outcome():
+    """How many calls produced an answer, and how many were a refusal or a skip."""
+    with _CALLS_LOCK:
+        return dict(_CALLS_BY_OUTCOME)
+
+
 _HEALTH = {}
 _HEALTH_LOCK = threading.Lock()
 FAILS_BEFORE_OUT = 3
@@ -612,17 +630,17 @@ class RouterLLM:
         busy = []                       # providers that said "not now" rather than "not ever"
         for label, p in self._order(system, messages, tools):
             if _health_out(label):
-                failures.append(f"{label}: out after repeated failures")
+                failures.append(f"{label}: out after repeated failures"); _note_call("skipped_out")
                 continue
             cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
             closed = exhausted(label)
             if closed or (cap and spent(label) >= cap):
                 why = (closed or {}).get("reason", "our counter")
-                failures.append(f"{label}: closed for today ({why})")
+                failures.append(f"{label}: closed for today ({why})"); _note_call("skipped_exhausted")
                 continue
             try:
                 r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
-                charge(label); _health_ok(label)
+                charge(label); _health_ok(label); _note_call("productive")
                 return r
             except LLMError as e:
                 msg = str(e); low = msg.lower()
@@ -638,11 +656,11 @@ class RouterLLM:
                     # code slept twenty seconds here and asked the same provider again before trying anyone else,
                     # so one busy provider held up the whole chain while three others sat idle. The provider is
                     # remembered as busy and asked once more at the end, only if nobody else could answer.
-                    busy.append((label, p))
+                    busy.append((label, p)); _note_call("rate_limited")
                     _health_failed(label)
                 if not getattr(e, "fallback", True): raise
             except Exception as e:                     # a provider's bug is not this office's outage
-                _health_failed(label)
+                _health_failed(label); _note_call("refused")
                 failures.append(f"{label}: {type(e).__name__}: {e}"[:300])
                 # Kept as well: a refusal that arrives as anything other than an LLMError used to leave the
                 # operator log empty, which is how a whole day of failures was attributed to the wrong provider.

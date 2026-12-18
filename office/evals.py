@@ -77,6 +77,9 @@ def metrics():
             # Which providers the chain has taken out, and why: a provider that failed every call in a row is a
             # delay on every request, and the operator should see it without reading a log.
             "provider_health": llm.provider_health(),
+            # What share of the calls was work. A goal needs about ten productive calls; if a completed task costs
+            # sixty, the difference is visible here rather than guessed at.
+            "calls_by_outcome": llm.calls_by_outcome(),
             # Why the last model calls failed, in the provider's own words. The customer never sees this text; the
             # person who runs the install does, and without it "the office is busy" is unfalsifiable.
             "last_llm_errors": list(getattr(llm, "LAST_ERRORS", []))[-5:],
