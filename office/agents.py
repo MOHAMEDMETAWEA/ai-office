@@ -66,6 +66,20 @@ def _fit_history(messages):
     Tool results pile up: six searches of a few thousand characters each is already more than Groq's free tier
     accepts in a single request, and the task dies with HTTP 413 after doing the work. The newest three results are
     kept whole; older ones keep their place in the conversation with a line saying the output was dropped."""
+    # The newest results are kept whole because the next step is usually about them. Everything older keeps its
+    # place and the first KEEP_HEAD characters: a file name, an id, a status line - the things a later step
+    # actually refers back to - while the bulk of an old document stops being resent on every call.
+    KEEP_HEAD = 300
+    keep_whole = 3
+    results = [b for m in messages if isinstance(m.get("content"), list) for b in m["content"]
+               if isinstance(b, dict) and b.get("type") == "tool_result"]
+    for block in results[:-keep_whole]:
+        body = str(block.get("content") or "")
+        if len(body) > KEEP_HEAD:
+            block["content"] = (body[:KEEP_HEAD] +
+                                f"\n[cut: {len(body) - KEEP_HEAD} more characters of this earlier tool output are "
+                                "not resent; call the tool again if you need them]")
+    # Then the hard ceiling, for a single step that produced more than the provider will take at all.
     total = sum(len(str(m.get("content") or "")) for m in messages)
     if total <= config.MAX_HISTORY_CHARS: return
     for m in messages[:-3]:
