@@ -20,7 +20,11 @@ class V16(unittest.TestCase):
     def test_goal_decomposition_matches_wave_model(self):
         fresh(); b = skills.load("goal-decomposition"); self.assertIn("waves", b); self.assertNotIn("never sees another task", b.lower())
     def test_prompt_tells_employees_to_load_skills(self):
-        fresh(); self.assertIn("Before you start", agents.build_system(db.employee_by_role("Copywriter")))
+        # The instruction changed on purpose: a skill loaded once stays in the conversation, and reloading it was
+        # three to seven wasted round trips per task. The prompt must still tell the employee to load it - once.
+        fresh(); sys_p = agents.build_system(db.employee_by_role("Copywriter"))
+        self.assertIn("Load each skill you need with load_skill(name) ONCE", sys_p)
+        self.assertIn("Never load the same skill twice in one task", sys_p)
     def test_bundled_skill_tools_exist(self):
         from office import tools
         known = set(tools.REGISTRY) if hasattr(tools, "REGISTRY") else None

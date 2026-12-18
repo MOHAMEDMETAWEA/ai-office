@@ -15,7 +15,10 @@ class Core(unittest.TestCase):
         ts = db.list_tasks(g["id"])
         self.assertEqual(g["status"], "done"); self.assertEqual(len(ts), 4)
         self.assertTrue(all(t["status"] == "done" and t["output"] for t in ts))
-        self.assertIn("CEO report", g["report"]); self.assertEqual(len(audit("create_task")), 4)
+        self.assertIn("CEO report", g["report"])
+        # Planning is one JSON reply now, not a create_task tool call per task, so the audit trail no longer holds
+        # four create_task rows. The tasks themselves are the fact: four planned, four on the board.
+        self.assertEqual(len(ts), 4)
         self.assertTrue({"goal_created", "task_created", "task_updated", "agent_state", "report"} <= {e["type"] for e in evs})
         self.assertEqual(db.eval_summary()["n"], 4)
 

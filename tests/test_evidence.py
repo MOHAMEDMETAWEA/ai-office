@@ -86,8 +86,11 @@ class Evidence(unittest.TestCase):
         from office import orchestrator
         saved = orchestrator.run_agent
         def fake(emp, prompt, llm, goal_id=None, task_id=None, **k):
-            artefacts.write(task_id, "report.md", "# Report\n\nthe work")
-            return RunResult("# Report\n\nthe work", "ok", 1, 10, 10)
+            # The evidence gate now asks for something an owner can actually use: a file that exists, holds bytes
+            # and carries more than a stub. Fifteen characters is a claim, not a deliverable.
+            body = "# Report\n\nThe work: three findings, the numbers behind them and what to do next.\n"
+            artefacts.write(task_id, "report.md", body)
+            return RunResult(body, "ok", 1, 10, 10)
         orchestrator.run_agent = fake
         try:
             t = self.a_task()

@@ -22,10 +22,17 @@ class QuotaLLM:
 class ModelFailure(unittest.TestCase):
     def setUp(self): fresh()
 
-    def test_a_spent_quota_is_our_sentence_and_spends_no_goal(self):
+    def test_a_spent_quota_queues_the_goal_and_says_the_provider_is_out_for_today(self):
+        """A provider out for the day is not a failure: the goal waits in the queue and the sentence says so.
+
+        What must not come back is the promise this morning removed - "it will continue" over a goal that nothing
+        continues. Here drain_queue really does start it, so the sentence is true, and the state says queued so a
+        person can see it is waiting rather than working."""
         g = orchestrator.run_goal("Write a launch plan for a small coffee brand", QuotaLLM())
-        self.assertEqual(g["status"], "failed")
-        self.assertEqual(g["report"], orchestrator.MODEL_FAIL_TEXT)
+        self.assertEqual(g["status"], "queued")
+        self.assertIn("out for today", g["report"])
+        self.assertIn("saved in the queue", g["report"])
+        self.assertIn("nothing for you to do", g["report"])
         for leak in ("credits", "429", "OpenRouter", "rate limited"):
             self.assertNotIn(leak, g["report"])
         self.assertEqual(server.goals_started_today(), 0)      # nothing was planned, so the day is not spent
