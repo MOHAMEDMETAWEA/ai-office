@@ -80,7 +80,24 @@ CEREBRAS_BASE_URL = os.getenv("CEREBRAS_BASE_URL", "https://api.cerebras.ai/v1")
 CEREBRAS_MODEL = os.getenv("CEREBRAS_MODEL", "llama3.3-70b")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_BASE_URL = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+# The model Google retired (gemini-2.0-flash) is what this default used to name: every call answered 404 "no
+# longer available", so the provider sat in the chain failing everything. A default that cannot work is worse than
+# no default.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+# More free inference routes. Each speaks the OpenAI chat API, so a key in the environment is the whole setup: the
+# chain picks it up by itself, and one provider running out stops being the customer's problem.
+TOGETHER_API_KEY = os.getenv("TOGETHER_API_KEY", "")
+TOGETHER_BASE_URL = os.getenv("TOGETHER_BASE_URL", "https://api.together.xyz/v1")
+TOGETHER_MODEL = os.getenv("TOGETHER_MODEL", "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free")
+DAILY_TOGETHER = _i("DAILY_TOGETHER", 200)
+MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "")
+MISTRAL_BASE_URL = os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1")
+MISTRAL_MODEL = os.getenv("MISTRAL_MODEL", "open-mistral-nemo")
+DAILY_MISTRAL = _i("DAILY_MISTRAL", 500)
+GITHUB_MODELS_TOKEN = os.getenv("GITHUB_MODELS_TOKEN", "")
+GITHUB_MODELS_BASE_URL = os.getenv("GITHUB_MODELS_BASE_URL", "https://models.inference.ai.azure.com")
+GITHUB_MODELS_MODEL = os.getenv("GITHUB_MODELS_MODEL", "gpt-4o-mini")
+DAILY_GITHUB_MODELS = _i("DAILY_GITHUB_MODELS", 150)
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 # How many times one run may continue itself when a deliverable is longer than the output limit. Each

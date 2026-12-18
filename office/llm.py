@@ -684,6 +684,12 @@ PROVIDERS = {
                "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI},
     "huggingface": {"base": lambda: config.HF_BASE_URL, "key": lambda: config.HF_TOKEN,
                     "model": lambda: config.HF_MODEL, "daily": lambda: config.DAILY_HF},
+    "together": {"base": lambda: config.TOGETHER_BASE_URL, "key": lambda: config.TOGETHER_API_KEY,
+                 "model": lambda: config.TOGETHER_MODEL, "daily": lambda: config.DAILY_TOGETHER},
+    "mistral": {"base": lambda: config.MISTRAL_BASE_URL, "key": lambda: config.MISTRAL_API_KEY,
+                "model": lambda: config.MISTRAL_MODEL, "daily": lambda: config.DAILY_MISTRAL},
+    "github": {"base": lambda: config.GITHUB_MODELS_BASE_URL, "key": lambda: config.GITHUB_MODELS_TOKEN,
+               "model": lambda: config.GITHUB_MODELS_MODEL, "daily": lambda: config.DAILY_GITHUB_MODELS},
     "ollama": {"base": lambda: config.OLLAMA_BASE_URL, "key": lambda: "", "model": lambda: config.OLLAMA_MODEL,
                "daily": lambda: 0},
 }
@@ -765,7 +771,8 @@ def _chain():
     if not names:
         # A provider is in the chain only if it has a key. A local model has to be asked for by name: a chain that
         # quietly starts with a localhost address spends every first call waiting for a connection that is not there.
-        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface") if PROVIDERS[n]["key"]()]
+        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral", "github")
+                 if PROVIDERS[n]["key"]()]
     out = []
     for name in names:
         if name not in PROVIDERS: continue
@@ -774,7 +781,7 @@ def _chain():
     # A provider that has a key but is not named in LLM_CHAIN is still capacity, and adding a key should be all it
     # takes to add it. It goes after the named ones, so the chain's own order is never overridden; the office just
     # stops running out of providers because nobody remembered to edit a comma-separated list.
-    for name in ("openrouter", "groq", "cerebras", "gemini", "huggingface"):
+    for name in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral", "github"):
         if name in names: continue
         llm = _make(name)
         if llm is not None: out.append((name, llm))
