@@ -1,4 +1,4 @@
-import time, unittest
+import json, time, unittest
 from office import agents, config, db, doctor, evals, llm as L, orchestrator, tools
 from office.llm import LLMError, OpenAICompatLLM, text_resp, tool_resp, to_openai_messages, to_openai_tools
 from tests.helpers import FakeOpenRouter, fresh, or_msg
@@ -104,7 +104,8 @@ class OR(unittest.TestCase):
         self.assertNotIn("has_sources", r)                                                       # not penalised for lacking live web
 
     def test_doctor_with_openrouter(self):
-        plan = or_msg(None, [("create_task", {"owner": "Copywriter", "title": "Slogan", "description": "one slogan"})], "tool_calls")
+        # The planner answers with one JSON reply now, not a create_task tool call per task.
+        plan = or_msg(json.dumps({"tasks": [{"owner": "Copywriter", "title": "Slogan", "description": "one slogan"}]}))
         script = [or_msg("pong"), or_msg(None, [("remember", {"note": "doctor check"})], "tool_calls"), or_msg("done"),     # basic, tool round trip
                   plan, or_msg("planned"), or_msg("Wake up bold."), or_msg("Report: delivered.")]                          # mini goal (no web check on openrouter)
         self.serve(script); config.LLM_MODEL = "m/x"
@@ -122,11 +123,18 @@ class OR(unittest.TestCase):
         from office import server
         def smart(body):
             msgs = body["messages"]; sysm = msgs[0]["content"]; first = next(m["content"] for m in msgs if m["role"] == "user"); n_tool = sum(m["role"] == "tool" for m in msgs)
-            if "Role: General Manager" in sysm and first.startswith("PLAN:"):
-                if n_tool == 0: return or_msg(None, [("create_task", {"owner": "Copywriter", "title": "Slogan", "description": "Write a slogan"}), ("create_task", {"owner": "Video Editor", "title": "Storyboard", "description": "3 shots"})], "tool_calls")
-                return or_msg("Plan done.")
+            if first.startswith("PLAN:"):      # the planner call has its own system line, not the role's
+                return or_msg(json.dumps({"tasks": [
+                    {"owner": "Copywriter", "title": "Slogan", "description": "Write a slogan"},
+                    {"owner": "Video Editor", "title": "Storyboard", "description": "3 shots"}]}))
             if "Role: General Manager" in sysm: return or_msg("CEO report: delivered both items.")
-            if n_tool == 0: return or_msg(None, [("write_file", {"name": "deliverable.md", "content": "Deliverable: " + first.splitlines()[0]})], "tool_calls")
+            # The file has to clear the proof gate (40 non-space characters), or the task is unproven and this test
+            # measures the gate instead of the HTTP path it is about.
+            body = "Deliverable: " + first.splitlines()[0] + "\n\nWith the detail an owner needs to act on it today."
+            # Two tools in one turn, so the parallel-tool-result path this test covers is still exercised now that
+            # planning no longer sends two create_task calls together.
+            if n_tool == 0: return or_msg(None, [("remember", {"note": "working on " + first.splitlines()[0][:40]}),
+                                                 ("write_file", {"name": "deliverable.md", "content": body})], "tool_calls")
             return or_msg("Deliverable: " + first.splitlines()[0])
         f = self.serve(smart); config.LLM_MODEL = "acme/paid-model"
         srv = server.make_server("127.0.0.1", 0); threading.Thread(target=srv.serve_forever, daemon=True).start(); self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))

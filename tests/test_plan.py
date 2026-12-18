@@ -40,22 +40,23 @@ class PlanPace(unittest.TestCase):
         self.assertTrue(me.get("workspace"))
         return {**cookie, "X-CSRF": me["csrf"]}
 
-    def test_a_free_office_starts_one_goal_a_day_and_is_told_why(self):
+    def test_a_free_office_has_no_daily_wall(self):
+        """The owner's rule: a customer never meets a usage cap, daily or monthly. The count is reported, not enforced.
+
+        This used to assert a one-goal-a-day wall with a queued second goal. The wall was removed on purpose - a
+        refused or queued goal until a calendar resets is the same wall in slower motion - so the test now asserts
+        what replaced it: the second goal starts, and the state carries no daily allowance to run out of."""
         h = self.office("free@example.com")
         r, _ = self.call("POST", "/api/goals", {"text": "Write a welcome email for a new customer"}, h)
         self.assertIn(r.status, (200, 202))
-        # At the limit the work is kept rather than refused: the goal is queued for the reset and the answer says so.
         r, b = self.call("POST", "/api/goals", {"text": "Write a second welcome email"}, h)
-        self.assertEqual(r.status, 202)
-        self.assertEqual(b["status"], "queued")
-        self.assertIn("already started its work for today", b["message"])
-        self.assertIn("ready again tomorrow", b["message"])
-        # A customer is never told about quotas, providers or UTC: that is our plumbing, not their business.
-        for word in ("midnight", "UTC", "quota", "provider"):
-            self.assertNotIn(word, b["message"])
+        self.assertIn(r.status, (200, 202))
+        self.assertTrue(b.get("goal_id"))          # it started; it was not refused and not parked on a counter
+        for word in ("midnight", "UTC", "quota", "provider", "limit reached"):
+            self.assertNotIn(word, str(b).lower())
         _, st = self.call("GET", "/api/state", headers=h)
-        # a queued goal has not started, so it does not spend the day
-        self.assertEqual(st["plan"], {"plan": "free", "goals_today": 1, "goals_per_day": 1})
+        self.assertEqual(st["plan"].get("goals_per_day", 0), 0)      # no daily wall is advertised
+        self.assertNotIn("goals_left", st["plan"])
 
     def test_an_operator_switches_the_office_on_and_the_next_goal_runs(self):
         h = self.office("paid@example.com")

@@ -39,13 +39,18 @@ class Core(unittest.TestCase):
         self.assertEqual(agents.run_agent(sara, "hi", loop, gid).status, "max_steps")
         def boom(s, m): raise LLMError("down")
         r = agents.run_agent(sara, "hi", ScriptedLLM(boom), gid)
-        self.assertEqual(r.status, "error"); self.assertIn("down", r.text)
+        # The provider's own words no longer reach the person: "the office is busy" is our sentence, and the raw
+        # error goes to the run row and the log. The test checks the state and the honest sentence, not the leak.
+        self.assertEqual(r.status, "error"); self.assertIn("did not answer", r.text)
+        self.assertNotIn("down", r.text)
         self.assertEqual(db.q("SELECT status FROM runs ORDER BY created_at DESC LIMIT 1")[0]["status"], "error")
 
     def test_worker_failure_marks_task_blocked_not_crash(self):
         def h(s, m):
-            if "General Manager" in s and m[0]["content"].startswith("PLAN:") and len(m) == 1:
-                return tool_resp([("create_task", {"owner": "Copywriter", "title": "T", "description": "D"})])
+            # Planning is one JSON reply, not a create_task tool call. A scripted planner that still answers with
+            # the tool plans nothing, and this test then measured an empty goal instead of a failed worker.
+            if m[0]["content"].startswith("PLAN:") and len(m) == 1:
+                return text_resp(json.dumps({"tasks": [{"owner": "Copywriter", "title": "T", "description": "D"}]}))
             if "General Manager" in s: return text_resp("report")
             raise LLMError("worker down")
         g = orchestrator.run_goal("x", ScriptedLLM(h))
@@ -223,7 +228,9 @@ class HttpLLM(unittest.TestCase):
             r = agents.run_agent(kar, "research", AnthropicLLM(), gid); self.assertEqual((r.status, r.steps), ("ok", 2))
             self.assertEqual(fake.requests[0]["body"]["tools"][0]["type"], "web_search_20250305")
             self.assertEqual(fake.requests[1]["body"]["messages"][-1]["role"], "assistant")      # resumed with assistant turn last
-            r2 = agents.run_agent(kar, "again", AnthropicLLM(), gid); self.assertEqual(r2.status, "error"); self.assertIn("HTTP 400", r2.text)
+            # The provider's status code no longer reaches the person; our sentence does, and the run row keeps the code.
+            r2 = agents.run_agent(kar, "again", AnthropicLLM(), gid); self.assertEqual(r2.status, "error")
+            self.assertIn("did not answer", r2.text); self.assertNotIn("HTTP 400", r2.text)
         finally: fake.close()
 
     def test_missing_key(self):
@@ -256,7 +263,8 @@ class Hardening(unittest.TestCase):
         from office import doctor
         u = lambda t, i=5, o=5: {"content": [{"type": "text", "text": t}], "stop_reason": "end_turn", "usage": {"input_tokens": i, "output_tokens": o}}
         call = {"content": [{"type": "tool_use", "id": "t1", "name": "remember", "input": {"note": "doctor check"}}], "stop_reason": "tool_use", "usage": {"input_tokens": 5, "output_tokens": 5}}
-        plan = {"content": [{"type": "tool_use", "id": "p1", "name": "create_task", "input": {"owner": "Copywriter", "title": "Slogan", "description": "Write one slogan"}}], "stop_reason": "tool_use", "usage": {"input_tokens": 5, "output_tokens": 5}}
+        # The doctor's mini goal goes through the same planner as everything else: one JSON reply, not a tool call.
+        plan = u(json.dumps({"tasks": [{"owner": "Copywriter", "title": "Slogan", "description": "Write one slogan"}]}))
         script = [(200, u("pong")), (200, call), (200, u("done")), (200, u("Paris")),          # basic, tool round-trip, search
                   (200, plan), (200, u("planned")), (200, u("Slogan: Wake up bold.")), (200, u("Report: delivered."))]
         fake = FakeAnthropic(script); k = config.ANTHROPIC_API_KEY; config.ANTHROPIC_API_KEY = "k"; config.ANTHROPIC_BASE_URL = fake.url
@@ -346,7 +354,10 @@ class AProviderThatNeverAnswers(unittest.TestCase):
         class Silent:
             def complete(self, *a, **k): raise L.LLMError("network error: the read operation timed out")
         g = orchestrator.run_goal("Prepare my morning brief", Silent())
-        self.assertEqual(g["status"], "failed")
+        # A provider that never answers is the transient case: the goal is queued and started again by the drain,
+        # instead of being marked failed for something the person cannot act on. What this test guards is that it
+        # does not hang, and that the report never repeats the provider's own words.
+        self.assertEqual(g["status"], "queued")
         # The report is the customer's: it says the office is busy and never repeats the provider's wording.
         self.assertIn("busy", g["report"].lower())
         for word in ("network error", "quota", "provider", "UTC", "timed out"):

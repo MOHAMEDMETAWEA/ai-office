@@ -41,7 +41,10 @@ class AutoRevise(unittest.TestCase):
             llm = ScriptedLLM(h)
             # This test is about the revision loop, so the proof a real employee would write is put on the task
             # first; the evidence gate has its own tests and must not decide this one.
-            artefacts.write(t["id"], "headlines.md", "# Headlines\n1. Warm cups, warm days.")
+            # The proof a real employee would write: over the gate's 40 non-space characters, so the task can be
+            # done and the revision loop is what this test measures.
+            artefacts.write(t["id"], "headlines.md",
+                            "# Headlines\n1. Warm cups, warm days.\n2. Tea, unhurried.\n3. Steep a little joy.")
             orchestrator.work_task(t, llm)
             self.assertEqual(n["i"], 2)
             self.assertIn("Automatic quality check", str(llm.calls[1][1][0]["content"]))
@@ -49,7 +52,8 @@ class AutoRevise(unittest.TestCase):
             self.assertEqual(db.q1("SELECT score FROM evals WHERE task_id=? ORDER BY id DESC LIMIT 1", (t["id"],))["score"], 1.0)
             # a second thin output after feedback does not loop
             n["i"] = -10; config.AUTO_REVISE = 0.9
-            t2 = db.create_task(gid, "Again", "x", copy["id"], None); artefacts.write(t2["id"], "again.md", "again")
+            t2 = db.create_task(gid, "Again", "x", copy["id"], None)
+            artefacts.write(t2["id"], "again.md", "again, but long enough that the file itself is not the reason it stops")
             llm2 = ScriptedLLM(lambda s, m: text_resp("no")); orchestrator.work_task(t2, llm2); self.assertEqual(len(llm2.calls), 2)
         finally: config.AUTO_REVISE = 0
 

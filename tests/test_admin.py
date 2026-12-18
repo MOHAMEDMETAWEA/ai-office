@@ -204,8 +204,12 @@ class AuditTrail(Base):
         lines = text.strip().splitlines()
         self.assertEqual(lines[0].split(",")[:4], ["time", "employee", "role", "tool"])
         self.assertGreater(len(lines), 2)
-        self.assertIn("create_task", text)
+        # Planning is one JSON reply now, so the row that names the planner is "plan" rather than a create_task
+        # tool call. What this test is for is unchanged: the export names who did what, and the General Manager
+        # who decided the work must not be the one person missing from the record.
+        self.assertIn("plan", text)
         self.assertIn("General Manager", text)
+        self.assertIn("task(s) planned", text)
         s, js = self.call("GET", "/api/audit?limit=5")
         self.assertEqual(s, 200); self.assertLessEqual(len(js["rows"]), 5)
         self.assertTrue(all("tool" in r and "ts" in r for r in js["rows"]))
@@ -244,7 +248,9 @@ class RealErrors(Base):
         self.assertEqual(g["status"], "failed")
         self.assertNotIn("created no tasks", g["report"])
         # The report is the customer's: it says the office is busy, and never names a key, a provider or a quota.
-        self.assertIn("busy", g["report"].lower())
+        # The sentence no longer promises a resume that never comes: a model that did not answer says so, and the
+        # goal is still there to start again. What the test guards is that no provider wording reaches the person.
+        self.assertIn("did not answer", g["report"].lower())
         for word in ("OPENROUTER", "API_KEY", "quota", "UTC"):
             self.assertNotIn(word, g["report"])
 
