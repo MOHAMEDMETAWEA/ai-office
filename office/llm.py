@@ -208,7 +208,17 @@ class OpenAICompatLLM:
                 left = _left_from(getattr(e, "headers", None))
                 _set_provider_left(left if left is not None else (0 if daily else None))
                 if e.code in self.RETRY and attempt < attempts - 1 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
-                hint = {401: "invalid API key", 402: "insufficient credits", 429: "rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"}.get(e.code, "")
+                # The hint used to name OpenRouter's own free tier for every provider: a gemini refusal read
+                # "OpenRouter free tier: 50 requests/day" in the log, which is a false statement about a different
+                # company. The provider's name is here; its pricing is not ours to quote.
+                # The hint used to name OpenRouter's free tier for every provider: a gemini refusal read
+                # "OpenRouter free tier: 50 requests/day" in the log, which is a false statement about a different
+                # company. Only the provider that actually publishes that number gets it quoted.
+                who = (self.label or "").strip() or "the provider"
+                is_openrouter = "openrouter" in ((self.label or "") + " " + (self.base_url or "")).lower()
+                limited = (f"rate limited (OpenRouter free tier: 50 requests/day, 20/minute)"
+                           if is_openrouter else f"rate limited by {who}")
+                hint = {401: "invalid API key", 402: "insufficient credits", 429: limited}.get(e.code, "")
                 # fallback: another provider may still answer. A 403 from one provider's edge (Cloudflare 1010 on
                 # a datacenter IP, a blocked client signature) or a dead key is that provider's problem, not the
                 # office's: the router must climb to the next one exactly as it does on a 429. Only a request the
