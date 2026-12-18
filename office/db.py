@@ -195,7 +195,26 @@ def create_employee(name, role, jd, tools, skills=None, model=None):
     return get_employee(eid)
 def get_employee(eid): return q1("SELECT * FROM employees WHERE id=?", (eid,))
 def employee_by_role(r):
-    return q1("SELECT * FROM employees WHERE lower(role)=lower(?) OR lower(name)=lower(?) ORDER BY " + sql.insertion_order() + " LIMIT 1", (r, r))
+    """The teammate a plan named, matched the way a model actually writes a name.
+
+    The roster hands the model lines like "Karim — AI Researcher", so it answers with exactly that, and an
+    exact-match lookup found nobody: every goal whose plan said "Karim — AI Researcher" or "Sara (Copywriter)"
+    failed at planning with "no teammate", which reads to the customer as an office that cannot take work. The
+    whole string is tried first, then the name and the role it was paired with."""
+    raw = (r or "").strip()
+    if not raw: return None
+    candidates = [raw]
+    for sep in (" — ", " – ", " - ", "|", ",", "("):
+        if sep in raw:
+            head, tail = raw.split(sep, 1)
+            candidates.append(head.strip())
+            candidates.append(tail.strip().rstrip(")").strip())
+    for c in candidates:
+        if not c: continue
+        row = q1("SELECT * FROM employees WHERE lower(role)=lower(?) OR lower(name)=lower(?) ORDER BY "
+                 + sql.insertion_order() + " LIMIT 1", (c, c))
+        if row: return row
+    return None
 def list_employees(): return q("SELECT * FROM employees ORDER BY " + sql.insertion_order())
 
 # goals
