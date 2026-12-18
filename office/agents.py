@@ -41,7 +41,14 @@ def _text(blocks): return "\n".join(b.text for b in blocks if b.type == "text").
 def build_system(emp):
     have = skills.list_skills()
     sk = [f"- {n}: {have[n]}" for n in (emp.get("skills") or []) if n in have]
-    sk_txt = "\n# Skills\nBefore you start, call load_skill(name) for every skill below that fits the task, and follow it.\n" + "\n".join(sk) + "\n" if sk else ""
+    # Load once. The measured record: the same skill was loaded three to seven times inside one task, and every one
+    # of those repeats was a full extra call that resent the whole conversation - the biggest single lever on the call
+    # count. It is not a trimming problem (a task that reloaded three times had used 4,022 input tokens of a 22,000
+    # character budget, so the text was never dropped): the model simply reloads what it already has unless told not to.
+    sk_txt = ("\n# Skills\nLoad each skill you need with load_skill(name) ONCE, at the start of the task, then follow it.\n"
+              "A skill you already loaded in this task is still above in this conversation: loading it again returns the "
+              "same text and costs a whole extra round trip. Never load the same skill twice in one task.\n"
+              + "\n".join(sk) + "\n") if sk else ""
     notes = db.recent_notes(emp["id"])
     mem = "\n# Your memory notes\n" + "\n".join(f"- {n}" for n in notes) + "\n" if notes else ""
     noweb = ""

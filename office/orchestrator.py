@@ -205,6 +205,8 @@ AR = re.compile(r"[\u0600-\u06FF]")
 # back for it. The goal goes into the queue the product already has, and the page says what is actually true.
 TRANSIENT_FAIL = ("429", "rate limit", "rate_limit", "too many requests", "timeout", "timed out", "timedout",
                   "connection", "temporarily", "overloaded", "503", "502", "504", "busy")
+# Out for the day is a different sentence from busy for a minute: one is back shortly, the other is back at reset.
+DAY_FAIL = ("402", "insufficient", "per day", "per-day", "daily", "quota")
 
 
 def _queued_before(goal_id):
@@ -222,11 +224,18 @@ def plan_failed(goal_id, gm, reason, goal_text):
     product already drains at boot and every few minutes."""
     ar = bool(AR.search(goal_text or ""))
     low = str(reason or "").lower()
-    if any(t in low for t in TRANSIENT_FAIL) and not _queued_before(goal_id):
-        msg = ("المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيبقى لوحده أول ما المكتب يفضى، "
-               "ومش محتاج تعمله حاجة." if ar else
-               "The office is busy right now, so nothing has been planned yet. This goal is saved in the queue and "
-               "starts by itself as soon as the office is free; there is nothing for you to do.")
+    day = any(t in low for t in DAY_FAIL)
+    if (day or any(t in low for t in TRANSIENT_FAIL)) and not _queued_before(goal_id):
+        if day:
+            msg = ("المزوّد مش متاح لليوم، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيبقى لوحده أول ما يرجع، "
+                   "ومش محتاج تعمله حاجة." if ar else
+                   "The model provider is out for today, so nothing has been planned yet. This goal is saved in the "
+                   "queue and starts by itself when the provider is back; there is nothing for you to do.")
+        else:
+            msg = ("المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيبقى لوحده أول ما المكتب يفضى، "
+                   "ومش محتاج تعمله حاجة." if ar else
+                   "The office is busy right now, so nothing has been planned yet. This goal is saved in the queue and "
+                   "starts by itself as soon as the office is free; there is nothing for you to do.")
         db.update_goal(goal_id, "queued", msg)
         try: db.meta_put(f"queued_once:{goal_id}", "1")
         except Exception: pass
