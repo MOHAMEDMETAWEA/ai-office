@@ -74,6 +74,9 @@ def metrics():
             # The provider's own remaining count for the key, or None when it has not told us. The header prefers it,
             # because it is the number that actually decides whether the next call works.
             "provider_calls_left": llm.PROVIDER_CALLS_LEFT,
+            # Which providers the chain has taken out, and why: a provider that failed every call in a row is a
+            # delay on every request, and the operator should see it without reading a log.
+            "provider_health": llm.provider_health(),
             # Why the last model calls failed, in the provider's own words. The customer never sees this text; the
             # person who runs the install does, and without it "the office is busy" is unfalsifiable.
             "last_llm_errors": list(getattr(llm, "LAST_ERRORS", []))[-5:],

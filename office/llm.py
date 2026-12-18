@@ -542,6 +542,41 @@ def task_doc(title, topic, role):
 DELIVERABLES = {"AI Researcher": _research, "Copywriter": _copy, "Video Editor": _video, "Product Manager": _spec,
                 "Ads Reviewer": _ads, "Executive Assistant": _assistant, "HR Manager": _hr}
 
+# A provider that has failed every call in a row is not capacity, it is a delay on every request: gemini answered
+# 400 on every single call (a tool-call shape we build wrong for it) and sat in the chain as if it were working.
+# Three failures in a row takes a provider out of the chain for ten minutes; one success puts it back.
+_HEALTH = {}
+_HEALTH_LOCK = threading.Lock()
+FAILS_BEFORE_OUT = 3
+OUT_FOR_SECONDS = 600
+
+
+def _health_ok(label):
+    with _HEALTH_LOCK:
+        _HEALTH[label] = {"fails": 0, "until": 0}
+
+
+def _health_failed(label):
+    with _HEALTH_LOCK:
+        h = _HEALTH.setdefault(label, {"fails": 0, "until": 0})
+        h["fails"] += 1
+        if h["fails"] >= FAILS_BEFORE_OUT: h["until"] = time.time() + OUT_FOR_SECONDS
+
+
+def _health_out(label):
+    with _HEALTH_LOCK:
+        h = _HEALTH.get(label) or {}
+        return h.get("until", 0) > time.time()
+
+
+def provider_health():
+    """What the chain knows about each provider right now: consecutive failures and whether it is out."""
+    with _HEALTH_LOCK:
+        now = time.time()
+        return {k: {"fails": v.get("fails", 0), "out": v.get("until", 0) > now,
+                    "back_in": max(0, int(v.get("until", 0) - now))} for k, v in _HEALTH.items()}
+
+
 class RouterLLM:
     """Several providers behind one door.
 
@@ -574,7 +609,11 @@ class RouterLLM:
     def complete(self, system, messages, tools, model=None, max_tokens=None):
         if not self.providers: raise LLMError("no model provider is configured", fallback=False)
         failures = []
+        busy = []                       # providers that said "not now" rather than "not ever"
         for label, p in self._order(system, messages, tools):
+            if _health_out(label):
+                failures.append(f"{label}: out after repeated failures")
+                continue
             cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
             closed = exhausted(label)
             if closed or (cap and spent(label) >= cap):
@@ -583,7 +622,7 @@ class RouterLLM:
                 continue
             try:
                 r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
-                charge(label)
+                charge(label); _health_ok(label)
                 return r
             except LLMError as e:
                 msg = str(e); low = msg.lower()
@@ -595,22 +634,15 @@ class RouterLLM:
                 if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
                     exhaust(label, "provider 402" if "402" in msg else "provider daily limit", msg)
                 elif "429" in msg or "rate limit" in low:
-                    if "tokens per minute" in low or "tpm" in low:
-                        # A token-per-minute refusal on a request this size will not clear in twenty seconds: the
-                        # next provider is the answer, not a sleep. This is the line that made every long step fail.
-                        continue
-                    # A rate limit is a wait, not a wall. Reading a per-minute 429 as "finished for the day" took the
-                    # whole office down at 61 calls out of a thousand, and the customer saw "the office is busy".
-                    time.sleep(RATE_WAIT)
-                    try:
-                        r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
-                        charge(label); return r
-                    except LLMError as e2:
-                        # Still rate limited: that is a busy provider, not an empty one. It is skipped for this call
-                        # and asked again next time; only 402 or a provider saying "per day"/"daily" ends the day.
-                        failures.append(f"{label}: {e2}")
+                    # A 429 is a signal to move on, not a reason to wait in front of the next provider. The old
+                    # code slept twenty seconds here and asked the same provider again before trying anyone else,
+                    # so one busy provider held up the whole chain while three others sat idle. The provider is
+                    # remembered as busy and asked once more at the end, only if nobody else could answer.
+                    busy.append((label, p))
+                    _health_failed(label)
                 if not getattr(e, "fallback", True): raise
             except Exception as e:                     # a provider's bug is not this office's outage
+                _health_failed(label)
                 failures.append(f"{label}: {type(e).__name__}: {e}"[:300])
                 # Kept as well: a refusal that arrives as anything other than an LLMError used to leave the
                 # operator log empty, which is how a whole day of failures was attributed to the wrong provider.
@@ -618,6 +650,16 @@ class RouterLLM:
                     PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label,
                                             "error": f"{type(e).__name__}: {e}"[:300]})
                     del PROVIDER_ERRORS[:-20]
+        # Everyone refused: give the ones that only said "not now" one more chance after a short pause, rather than
+        # failing a goal while a provider that was busy a second ago is free again.
+        if busy:
+            time.sleep(min(RATE_WAIT, 5))
+            for label, p in busy:
+                try:
+                    r = p.complete(system, messages, tools, getattr(p, "model", None) or model, max_tokens)
+                    charge(label); _health_ok(label); return r
+                except LLMError as e2:
+                    failures.append(f"{label}: {e2}")
         # The provider's own wording stays in the operator's log: a customer must never be told a quota ran out.
         # It is also kept in memory, because a frozen log stream left the operator with no way to tell a bad key
         # from a full quota from a dead route, and "the office is busy" was the only thing anyone could read.
