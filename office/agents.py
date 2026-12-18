@@ -90,6 +90,7 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
             _t = _text(r.blocks)
             if _t:
                 # After a continuation the new text is a continuation of the same deliverable, not a replacement.
+                _t = _t.replace("\x00", "")
                 last_text = (last_text + "\n" + _t).strip() if (segments and last_text) else _t
             if in_tok + out_tok > config.MAX_TOKENS_PER_RUN: status = "budget_exceeded"; break
             if r.stop_reason == "tool_use":
@@ -102,7 +103,10 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
                         try: res = t.fn(ctx, b.input)
                         except KeyError as e: res = f"Error: missing argument {e}"
                         except Exception as e: res = f"Error: {e}"
-                    res = str(res)[:tools.MAX_RESULT]
+                    # A NUL byte in a tool result or in a report is not text: Postgres refuses it outright ("cannot
+                    # contain NUL (0x00)"), and one task died with DataError after writing its report, so the work
+                    # existed and could not be saved. Dropping the byte keeps every character that means something.
+                    res = str(res).replace("\x00", "")[:tools.MAX_RESULT]
                     db.log_tool(run_id, emp["id"], b.name, b.input, res, ctx.goal_id, task_id)
                     results.append({"type": "tool_result", "tool_use_id": b.id, "content": res})
                 messages.append({"role": "user", "content": results}); _fit_history(messages); continue
