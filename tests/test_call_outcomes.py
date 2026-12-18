@@ -25,6 +25,12 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(counts.get("rate_limited"), 1)
         self.assertEqual(counts.get("productive"), 1)
 
+    def test_a_rate_limited_provider_is_not_asked_again_in_the_same_call(self):
+        busy, good = Stub("busy", "429"), Stub("good", "ok")
+        llm.RouterLLM([("busy", busy), ("good", good)]).complete("s", [{"role": "user", "content": "x"}], [])
+        self.assertEqual(busy.calls, 1, "a 429 was retried on the same provider inside one call")
+        self.assertEqual(llm.calls_by_outcome().get("rate_limited"), 1)
+
     def test_a_provider_taken_out_is_counted_as_skipped(self):
         bad, good = Stub("bad", "429"), Stub("good", "ok")
         r = llm.RouterLLM([("bad", bad), ("good", good)])
