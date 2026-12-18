@@ -164,6 +164,9 @@ class UI(unittest.TestCase):
           await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const B=__office.bubbles;const hit=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];let n=0;
           for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++)if(hit(B[i].r,B[j].r))n++;return {c:B.length,n}})()""")
         self.assertGreaterEqual(three["c"], 3); self.assertEqual(three["n"], 0)
+        # The phone viewport was left in place, so every test after this one ran at 390px wide and clicked
+        # controls the responsive layout hides. A test that changes the window owes the next one the old size.
+        pg.set_viewport_size({"width": 1280, "height": 900}); time.sleep(0.3)
         pg.close()
 
     def test_7_floor_plan_stats_and_schedules(self):
