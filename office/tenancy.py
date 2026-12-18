@@ -117,7 +117,7 @@ def pg_schema(tenant_id):
 
 
 # --- who is asking, and which company the request is for ----------------------
-import contextlib, contextvars, secrets, sqlite3, time
+import contextlib, contextvars, json, secrets, sqlite3, time
 
 from . import db
 
@@ -553,6 +553,9 @@ def _clone_showcase_pg(dst):
                 continue
     return True
 
+_CLONE_ERRORS = []          # what the last copy failed to write, so "empty office" is never the only evidence
+
+
 def clone_showcase(dst):
     """A visitor's office starts as a copy of the demo office, not an empty room.
 
@@ -587,10 +590,16 @@ def clone_showcase(dst):
             except Exception: pass
             keys = ["id"] if "id" in cols else ["task_id", "name"]
             for r in rows[table]:
+                # A column that holds a list (a role's tools, a task's skills) cannot be bound as a Python list:
+                # sqlite refuses it, the row was skipped by a bare except, and the copy lost the whole team while
+                # the table had already been emptied. Values are serialised here, and a failure is counted rather
+                # than swallowed, so a copy that loses rows says so instead of looking like an empty office.
+                def _bind(v):
+                    return v if isinstance(v, (str, int, float, bytes, type(None))) else json.dumps(v, ensure_ascii=False)
                 try:
-                    db.x(sql.upsert(table, cols, keys), tuple(r[c] for c in cols))
-                except Exception:
-                    pass
+                    db.x(sql.upsert(table, cols, keys), tuple(_bind(r[c]) for c in cols))
+                except Exception as e:
+                    _CLONE_ERRORS.append(f"{table}: {type(e).__name__}: {e}")
     # A copy that lost its team is an empty room, and the demo is what sells the product: a visitor opened it and
     # found zero employees. The clone is a convenience; the office is not, so the office is what gets checked. The
     # insert above still swallows its own error - this is the guard, not the cure.
