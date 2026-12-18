@@ -731,6 +731,7 @@ def _day():
 
 
 def spent(provider):
+    _load_spend()
     with _SPENT_LOCK:
         return _SPENT.get((provider, _day()), 0)
 
@@ -739,6 +740,7 @@ def charge(provider, n=1):
     with _SPENT_LOCK:
         key = (provider, _day())
         _SPENT[key] = _SPENT.get(key, 0) + n
+    _persist_spend()
 
 
 def exhaust(provider, reason="provider", detail=""):
@@ -746,12 +748,65 @@ def exhaust(provider, reason="provider", detail=""):
     with _SPENT_LOCK:
         _EXHAUSTED[(provider, _day())] = {"reason": reason, "at": int(time.time()), "detail": str(detail)[:200]}
     _persist_refusal(provider, reason, detail)
+    _persist_spend()
 
 
 def exhausted(provider):
     """{"reason", "at", "detail"} when this provider is closed for today, else None."""
+    _load_spend()
     with _SPENT_LOCK:
         return _EXHAUSTED.get((provider, _day()))
+
+
+# The counter used to live only in this module's memory. A deploy restarted the process and the office believed it
+# had spent nothing, while the provider's daily allowance was still gone: the next hour was spent learning that the
+# expensive way, a refusal at a time. The counts live in the install's own database now, keyed by provider and day,
+# and the day in the key is what makes them expire by themselves.
+_SPEND_LOADED = False
+
+
+def _spend_key(k):
+    provider, day = k.split("|", 1)
+    try: day = int(day)                 # the in-memory key is (provider, int day): a string here would never match
+    except ValueError: pass
+    return provider, day
+
+
+def _load_spend():
+    """Read what today already spent, once per process."""
+    global _SPEND_LOADED
+    if _SPEND_LOADED: return
+    _SPEND_LOADED = True
+    try:
+        from . import db, tenancy
+        with tenancy.scoped(None, None):            # the install's own database, not a company's
+            raw = db.q1("SELECT v FROM meta WHERE k='llm_spend'")
+            got = json.loads((raw or {}).get("v") or "{}")
+            ex = db.q1("SELECT v FROM meta WHERE k='llm_exhausted'")
+            gone = json.loads((ex or {}).get("v") or "{}")
+        with _SPENT_LOCK:
+            for k, v in got.items():
+                try: _SPENT[_spend_key(k)] = int(v)
+                except (ValueError, TypeError): pass
+            for k, v in gone.items():
+                try: _EXHAUSTED[_spend_key(k)] = v
+                except (ValueError, TypeError): pass
+    except Exception:
+        pass                                        # a database that cannot be read must not stop a call
+
+
+def _persist_spend():
+    """Write today's counts where a restart can find them. Best effort: a call is worth more than its bookkeeping."""
+    try:
+        from . import db, tenancy
+        with _SPENT_LOCK:
+            spend = {f"{p}|{d}": n for (p, d), n in _SPENT.items()}
+            gone = {f"{p}|{d}": v for (p, d), v in _EXHAUSTED.items()}
+        with tenancy.scoped(None, None):
+            db.meta_put("llm_spend", json.dumps(spend))
+            db.meta_put("llm_exhausted", json.dumps(gone))
+    except Exception:
+        pass
 
 
 def _persist_refusal(provider, reason, detail=""):
