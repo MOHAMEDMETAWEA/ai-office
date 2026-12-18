@@ -318,17 +318,26 @@ class FirstRunUI(unittest.TestCase):
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls.srv.server_address[1]}/"
         cls.pw = sync_playwright().start()
+        # Register the teardown the moment the driver exists. A setUpClass that fails never runs tearDownClass, and
+        # the leftover playwright loop made every later UI class fail with "Sync API inside the asyncio loop": one
+        # real failure became three, and the other two said nothing about the product.
+        cls.addClassCleanup(cls.pw.stop)
         cls.br = cls.pw.chromium.launch(**({"executable_path": os.environ["CHROME_PATH"], "args": ["--no-sandbox"]} if os.environ.get("CHROME_PATH") else {}))
+        cls.addClassCleanup(cls.br.close)
         cls.ctx = cls.br.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
         cls.pg = cls.ctx.new_page()
         cls.errors = []
         cls.pg.on("pageerror", lambda e: cls.errors.append(str(e)))
         cls.pg.goto(cls.url)
-        cls.pg.wait_for_selector("#setup .setup", timeout=30000)   # an anonymous visitor gets the read-only demo
+        # A visitor is read-only now, so there is no setup wizard to wait for: the page opens on a real goal that
+        # already ran. Waiting for the wizard timed out and took the whole class down with it.
+        cls.pg.wait_for_function("document.querySelector('#goals') && document.querySelector('#goals').innerText.trim().length > 20", timeout=30000)
 
     @classmethod
     def tearDownClass(cls):
-        cls.br.close(); cls.pw.stop(); cls.srv.shutdown(); cls.srv.server_close()
+        # The browser and the driver are closed by the class cleanups registered in setUpClass, which also run when
+        # setUpClass itself fails. Closing them here as well stopped playwright twice and the second stop raised.
+        cls.srv.shutdown(); cls.srv.server_close()
         config.ACCOUNTS, config.ACCOUNTS_DB = cls._acct_was, cls._acct_db_was
         if server._accounts is not None: server._accounts = None
 
