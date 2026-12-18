@@ -268,12 +268,9 @@ def spend_throttled(ip, user):
         budget_spent()               # single-tenant: no session to check, but the model budget still runs out
         return
     if not user:
-        # A visitor is not refused: they get their own copy of the office (see _workspace) and one goal in it,
-        # so the thing we sell - a task that ends with a file the owner can open - can be seen before signing up.
-        if not tenancy.is_guest(tenancy.active()):
-            raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
-        budget_spent()          # the one-goal cap is the goal route's business, not every write's
-        return
+        # No anonymous caller spends a model call, whatever route they found: the demo is a finished run to read,
+        # and the lever that costs money belongs to an account.
+        raise Err(401, "sign in to start work: the open demo is read-only. Create an account to run a goal.")
     budget_spent()
     now = time.time()
     with _GOAL_LOCK:
@@ -984,12 +981,12 @@ class Handler(BaseHTTPRequestHandler):
             spend_throttled(self.client_address[0], tenancy.acting_user())   # default closed: any other POST may spend the model
         if p == "/api/goals":
             if config.ACCOUNTS and not tenancy.acting_user() and tenancy.is_guest(tenancy.active()):
-                # One goal per visitor, counted on the goal itself: setting up the office is not a goal, and a
-                # visitor who is told they used their goal before they ever ran one is a dead end with a message.
-                if db.q1("SELECT v FROM meta WHERE k='guest_goal_used'"):
-                    raise Err(429, "this demo office has already run its one goal. Sign up for an office of your "
-                                   "own, or come back after the demo resets.")
-                db.meta_put("guest_goal_used", str(int(time.time())))
+                # An anonymous visitor is read-only, and this is the decision rather than a limit: a visitor is
+                # anyone on the internet, so "one goal per visitor" is a quota a script drains in a minute and the
+                # demo is empty when the person who matters arrives. They see a real goal that already ran, with
+                # its tasks, files and report; a signed-up account gets a live goal of its own.
+                raise Err(401, "sign in to start work: the open demo is read-only. You are looking at a real goal "
+                               "that already ran - create an account and give the office one of your own.")
             text = need(b, "text", 2000)
             try:
                 plan_throttled()      # the plan's pace, before a goal row exists

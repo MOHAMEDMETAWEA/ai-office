@@ -193,10 +193,10 @@ def integrity_note(tasks, missing, goal_text):
 
 # What the person sees when the model itself did not answer. Ours, because the provider's own words carry their pricing
 # and their links, and a customer's report is not a place for another company's sales copy.
-MODEL_FAIL_TEXT = ("The office is busy right now, so nothing was planned and nothing ran. This goal is still here: "
-                   "run it again in a moment and it will pick up where it stopped.")
-MODEL_FAIL_AR = ("المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت ومفيش حاجة اشتغلت. الهدف ما اتخصمش: لسه موجود، جرّبه تاني "
-                 "بعد شوية وهيكمّل من حيث وقف.")
+MODEL_FAIL_TEXT = ("The model did not answer, so nothing was planned and nothing ran. This goal is still here and "
+                   "nothing was charged: start it again and it plans from the start. Tasks it already created stay.")
+MODEL_FAIL_AR = ("الموديل ما ردّش، فمفيش حاجة اتخطّطت ومفيش حاجة اشتغلت. الهدف ما اتخصمش ولسه موجود: ابدأه تاني "
+                 "وهيتخطّط من الأول، وأي مهام اتعملت قبل كده بتفضل مكانها.")
 
 
 AR = re.compile(r"[\u0600-\u06FF]")
@@ -577,6 +577,15 @@ def plan_once(gm, goal_text, llm, goal_id):
         return 0, []
     made, rejected = _plan_tasks(payload, gm, goal_id)
     if not made: _plan_note(goal_id, "the plan JSON carried no usable tasks", text)
+    # The planner stopped appearing in the audit trail the day planning became one JSON reply instead of a
+    # create_task tool call per task: the export named every employee except the one who decided the work. The
+    # record says what he did, in the same table as everyone else.
+    try:
+        db.log_tool(None, gm["id"], "plan", {"goal": goal_text[:300]},
+                    f"{made} task(s) planned" + (f"; refused: {'; '.join(rejected)[:200]}" if rejected else ""),
+                    goal_id)
+    except Exception:
+        pass
     return made, rejected
 
 

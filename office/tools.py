@@ -349,6 +349,11 @@ def specs_for(emp):
         if n in SERVER_TOOLS:
             # Anthropic gets its own search; every other provider gets the registry tool of the same name, so a
             # role that was hired to research is never left without a way to look anything up.
+            #
+            # WEB_SEARCH=0 means the employees do not search the web at all, not "do not use the provider's own
+            # tool": a switch that only half works is worse than no switch, because the person who set it believes
+            # the thing is off. Off removes it from the server tools AND from the role's tools.
+            if not config.WEB_SEARCH: continue
             if config.web_available(): out.append(SERVER_TOOLS[n])
             elif n in REGISTRY:
                 t = REGISTRY[n]; out.append({"name": t.name, "description": t.description, "input_schema": t.schema})

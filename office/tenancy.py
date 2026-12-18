@@ -591,5 +591,15 @@ def clone_showcase(dst):
                     db.x(sql.upsert(table, cols, keys), tuple(r[c] for c in cols))
                 except Exception:
                     pass
+    # A copy that lost its team is an empty room, and the demo is what sells the product: a visitor opened it and
+    # found zero employees. The clone is a convenience; the office is not, so the office is what gets checked. The
+    # insert above still swallows its own error - this is the guard, not the cure.
+    try:
+        from . import seed as _seed
+        with scoped(dst, None):
+            if not db.list_employees():
+                _seed.seed()
+    except Exception:
+        pass
     return True
 
