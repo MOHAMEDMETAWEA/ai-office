@@ -212,6 +212,10 @@ TRANSIENT_FAIL = ("429", "rate limit", "rate_limit", "too many requests", "timeo
                   "connection", "temporarily", "overloaded", "503", "502", "504", "busy")
 # Out for the day is a different sentence from busy for a minute: one is back shortly, the other is back at reset.
 DAY_FAIL = ("402", "insufficient", "per day", "per-day", "daily", "quota")
+# The first wait after a busy refusal, doubled on each further refusal and capped at an hour. Short enough
+# that a provider that comes back in ten minutes is used, long enough that a counter which has not moved is
+# not re-asked every five minutes.
+RETRY_BACKOFF = 15 * 60
 
 
 def _queued_before(goal_id):
@@ -221,36 +225,65 @@ def _queued_before(goal_id):
         return False
 
 
+def goal_resume_at(goal_id):
+    """When the queue may try this goal again, as an epoch second. 0 means "now".
+
+    A goal that parked because every provider refused must come back on its own, and it must come back at a time
+    that can actually work: the refusal is a counter that moves at a reset, so retrying in five minutes is the same
+    refusal with a fresh timestamp."""
+    try:
+        row = db.q1("SELECT v FROM meta WHERE k=?", (f"resume_goal:{goal_id}",)) or {}
+        return float(row.get("v") or 0)
+    except Exception:
+        return 0
+
+
+def _goal_tries(goal_id):
+    try:
+        row = db.q1("SELECT v FROM meta WHERE k=?", (f"goal_tries:{goal_id}",)) or {}
+        return int(row.get("v") or 0)
+    except Exception:
+        return 0
+
+
 def plan_failed(goal_id, gm, reason, goal_text):
     """The goal could not be planned: queue it when the office was merely busy, fail it when it truly failed.
 
-    The sentence used to promise the work would "pick up where it stopped" while nothing was queued and nothing
-    restarted it. Either the promise becomes true or the words go: this makes it true, once, through the queue the
-    product already drains at boot and every few minutes."""
+    This used to queue exactly once and then fail on the second refusal, which turned a provider's daily counter
+    into a dead goal: five of ten goals on 18 Dec died that way, all at the first step, none of them the customer's
+    fault. A refusal that is a counter is a wait, not a verdict - so the goal stays queued, the sentence names the
+    time it will try again, and the drain respects that time instead of spending the next five minutes re-asking a
+    provider that has already said no for the day."""
     ar = bool(AR.search(goal_text or ""))
     low = str(reason or "").lower()
     day = any(t in low for t in DAY_FAIL)
-    if (day or any(t in low for t in TRANSIENT_FAIL)) and not _queued_before(goal_id):
+    if day or any(t in low for t in TRANSIENT_FAIL):
+        tries = _goal_tries(goal_id)
+        at = _resume_at() if day else time.time() + min(RETRY_BACKOFF * (2 ** min(tries, 5)), 3600)
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
         if day:
-            msg = ("المزوّد مش متاح لليوم، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيبقى لوحده أول ما يرجع، "
-                   "ومش محتاج تعمله حاجة." if ar else
+            msg = (f"المزوّد مش متاح لليوم، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيرجع لوحده حوالي **{when}**، "
+                   "ومش محتاج تعمله حاجة، ومفيش حاجة اتخصمت." if ar else
                    "The model provider is out for today, so nothing has been planned yet. This goal is saved in the "
-                   "queue and starts by itself when the provider is back; there is nothing for you to do.")
+                   f"queue and starts by itself around **{when}**; there is nothing for you to do, and nothing was charged.")
         else:
-            msg = ("المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيبقى لوحده أول ما المكتب يفضى، "
-                   "ومش محتاج تعمله حاجة." if ar else
+            msg = (f"المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيرجع لوحده حوالي **{when}**، "
+                   "ومش محتاج تعمله حاجة، ومفيش حاجة اتخصمت." if ar else
                    "The office is busy right now, so nothing has been planned yet. This goal is saved in the queue and "
-                   "starts by itself as soon as the office is free; there is nothing for you to do.")
+                   f"starts by itself around **{when}**; there is nothing for you to do, and nothing was charged.")
         db.update_goal(goal_id, "queued", msg)
-        try: db.meta_put(f"queued_once:{goal_id}", "1")
-        except Exception: pass
-        events.emit("goal_queued", goal_id=goal_id, text=goal_text, why="the office was busy")
+        try:
+            db.meta_put(f"queued_once:{goal_id}", "1")
+            db.meta_put(f"resume_goal:{goal_id}", str(at))
+            db.meta_put(f"goal_tries:{goal_id}", str(tries + 1))
+        except Exception:
+            pass
+        events.emit("goal_queued", goal_id=goal_id, text=goal_text, why="the office was busy", resume_at=int(at))
     else:
         msg = model_fail_text(str(reason or ""), arabic=ar)
         db.update_goal(goal_id, "failed", msg)
     events.emit("report", goal_id=goal_id, text=msg, agent_id=gm["id"])
     return db.get_goal(goal_id)
-
 
 
 def model_fail_text(reason="", arabic=False):
