@@ -275,6 +275,62 @@ def today_iso():
     return date.today().isoformat()
 
 
+_FACTS_READY = False
+
+
+def _facts_ready():
+    """The shared memory table, created once per process. A read path must never fail because it could not migrate."""
+    global _FACTS_READY
+    if _FACTS_READY: return
+    try:
+        db.x("CREATE TABLE IF NOT EXISTS goal_facts(goal_id TEXT, kind TEXT, key TEXT, value TEXT, "
+             "by_employee TEXT, ts REAL)")
+    except Exception:
+        pass
+    _FACTS_READY = True
+
+
+def remember(goal_id, kind, key, value, by_employee=""):
+    """One row of what the office knows about this goal: the client's ask, a decision, a failed attempt, a file.
+
+    `failed_attempt` is written with the same care as a success: a system that only remembers what worked relearns
+    the same mistake every day."""
+    if not goal_id: return
+    _facts_ready()
+    try:
+        db.x("INSERT INTO goal_facts(goal_id, kind, key, value, by_employee, ts) VALUES(?,?,?,?,?,?)",
+             (goal_id, kind, str(key or "")[:120], str(value or "")[:800], str(by_employee or "")[:60], time.time()))
+    except Exception:
+        pass
+
+
+def facts_digest(goal_id, limit=6):
+    """What every teammate needs from the ones before them, in a few hundred tokens instead of their whole reports.
+
+    Empty when the table has nothing yet, so a goal already running falls back to the old paste and nothing breaks."""
+    if not goal_id: return ""
+    _facts_ready()
+    try:
+        rows = db.q("SELECT kind, key, value, by_employee FROM goal_facts WHERE goal_id=? ORDER BY ts", (goal_id,))
+    except Exception:
+        return ""
+    if not rows: return ""
+    files = [r for r in rows if r["kind"] == "artefact"]
+    fails = [r for r in rows if r["kind"] == "failed_attempt"]
+    decs = [r for r in rows if r["kind"] == "decision"]
+    out = []
+    if decs:
+        out.append("Decisions already taken (do not reopen them):")
+        out += [f"- {r['value']}" for r in decs[-limit:]]
+    if files:
+        out.append("Files teammates already delivered (open them instead of redoing the work):")
+        out += [f"- {r['key']} by {r['by_employee'] or 'a teammate'}: {r['value']}" for r in files[-limit:]]
+    if fails:
+        out.append("Already tried and failed (do not repeat these):")
+        out += [f"- {r['value']}" for r in fails[-limit:]]
+    return "\n".join(out)
+
+
 def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # the goal was deleted or reset mid-run: write nothing
     emp = db.get_employee(task["owner_id"])
@@ -300,6 +356,14 @@ def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
     db.add_version(task["id"], task.get("output"))       # keep what this replaces
     db.update_task(task["id"], status, out)
+    # The shared memory, written at the one place every task passes through. A finished task records the file the
+    # next one can open and a line saying what is in it; a task that stopped records why, so the next attempt does
+    # not walk into the same wall.
+    _line = " ".join((out or "").split())[:240]
+    if status == "done" and task.get("artefact"):
+        remember(task["goal_id"], "artefact", task["artefact"], _line, emp["name"])
+    elif status in ("blocked", "unproven"):
+        remember(task["goal_id"], "failed_attempt", task["title"], f"{task['title']}: {_line}", emp["name"])
     score, checks = evals.check_task(db.get_task(task["id"]), emp)
     if status == "done" and not feedback and config.AUTO_REVISE and score < config.AUTO_REVISE:
         events.emit("task_auto_revision", task_id=task["id"], failed=evals.failed_checks(checks), owner_id=emp["id"], goal_id=task["goal_id"])
@@ -328,7 +392,9 @@ def execute_goal(goal_id, llm):
     # mail, so the writer asked the customer for content the office already had, and the packager running
     # beside it invented file names to cover the gap. Parallelism is a speed feature; this is correctness.
     for t in backlog:
-        ctx = upstream_text(None, finished)
+        # The shared memory first: a teammate's whole report pasted into every later prompt was the biggest token
+        # line in a goal. The paste stays as the fallback for a goal whose facts are not written yet.
+        ctx = facts_digest(goal_id) or upstream_text(None, finished)
         _in_company(tenant, user, llm, ctx)(t)
         if not db.get_goal(goal_id): return db.get_goal(goal_id)      # deleted or reset while the task ran
         finished = [t for t in db.list_tasks(goal_id) if t["status"] == "done"]
