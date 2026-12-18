@@ -300,12 +300,17 @@ class MockLLM:
         # create_task tool calls after the product changed to a JSON plan, so every goal in every test planned
         # nothing and failed - a stale fixture that read exactly like a broken product.
         if prompt.startswith("PLAN:") and '"tasks"' in prompt:
+            # Judge the goal itself, not the roster: the roster lists the Executive Assistant's tools, and the word
+            # "calendar" in it used to switch the stand-in to the morning-brief plan for any goal at all.
+            m = re.search(r"<<<(.*?)>>>", prompt, re.S)
+            goal = m.group(1) if m else prompt
             tasks = [{"owner": a.get("owner"), "title": a.get("title"), "description": a.get("description")}
-                     for n, a in self._calls("General Manager", prompt) if n == "create_task"]
+                     for n, a in self._calls("General Manager", "PLAN: " + goal) if n == "create_task"]
             return text_resp(json.dumps({"tasks": tasks}))
         # Every employee proves the work with a file: the product marks a task done only when one exists, so the
         # stand-in has to write one for every role, not only for the roles with no scripted calls.
-        if "Task:" in prompt and not any("write_file" in str(m.get("content")) for m in messages):
+        if "Task:" in prompt and not any("write_file" in str(m.get("content")) for m in messages
+                                         if m.get("role") == "assistant"):
             return tool_resp([("write_file", {"name": "deliverable.md", "content": self._text(role, prompt, done)})])
         if done < len(calls): return tool_resp([calls[done]])
         if not calls and done == 0 and "Task:" in prompt:
