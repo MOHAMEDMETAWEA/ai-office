@@ -278,7 +278,12 @@ def _drain_one_company(llm=None, start=None):
         if st["goals_per_day"] and st["goals_today"] + len(started) >= st["goals_per_day"]: return started
         q = db.q("SELECT id, text FROM goals WHERE status=? ORDER BY created_at", (QUEUED,))
         if not q: return started
-        g = q[0]
+        # A goal that parked because every provider refused carries the time it may be asked again. Starting it
+        # before that time spends a model call to collect the same refusal, and turns a wait into a failure.
+        now = time.time()
+        ready = [g for g in q if orchestrator.goal_resume_at(g["id"]) <= now]
+        if not ready: return started
+        g = ready[0]
         db.update_goal(g["id"], "in_progress", None)
         events.emit("goal_started", goal_id=g["id"], text=g["text"], from_queue=True)
         if start: start(g["id"], g["text"])
