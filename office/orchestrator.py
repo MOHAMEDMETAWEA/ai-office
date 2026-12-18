@@ -465,6 +465,23 @@ def resume_waiting(llm=None, start=None):
     return started
 
 
+def _refresh_goal_report(goal_id):
+    """Keep the goal's own sentence true after its tasks change state.
+
+    The report was written once, when the review ran. A task that later parked again - "it comes back around 00:15" -
+    left the sentence naming a moment that had already passed, while the task itself had moved to tomorrow. The board
+    is the truth and the report is derived from it, so any change to a task refreshes it."""
+    goal = db.get_goal(goal_id)
+    if not goal or goal["status"] in ("in_progress", "done", "refused", "answered", "needs_clarification"): return
+    tasks = db.list_tasks(goal_id)
+    if not tasks: return
+    ar = bool(AR.search(goal.get("text") or ""))
+    waiting = [t for t in tasks if t["status"] == "waiting"]
+    status = "queued" if waiting and len(waiting) == len(tasks) else (
+        "done" if all(t["status"] == "done" for t in tasks) else "needs_attention")
+    db.update_goal(goal_id, status, board_report(goal_id, tasks, arabic=ar))
+
+
 def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # the goal was deleted or reset mid-run: write nothing
     emp = db.get_employee(task["owner_id"])
@@ -497,6 +514,7 @@ def work_task(task, llm, context="", feedback="", previous=""):
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
     db.add_version(task["id"], task.get("output"))       # keep what this replaces
     db.update_task(task["id"], status, out)
+    _refresh_goal_report(task["goal_id"])
     # The shared memory, written at the one place every task passes through. A finished task records the file the
     # next one can open and a line saying what is in it; a task that stopped records why, so the next attempt does
     # not walk into the same wall.
