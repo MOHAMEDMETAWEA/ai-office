@@ -151,3 +151,23 @@ class Durability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShareLinksAreSignedWithAnUnGuessableKey(unittest.TestCase):
+    """A share link signed with the literal word "office" is forgeable by anyone who reads the source."""
+
+    def setUp(self):
+        from tests.helpers import fresh
+        fresh()
+
+    def test_the_secret_is_not_the_default_word(self):
+        from office import artefacts
+        s = artefacts._share_secret()
+        self.assertNotEqual(s, "office")
+        self.assertGreaterEqual(len(s), 20)
+
+    def test_it_is_the_same_on_every_call_and_after_a_restart(self):
+        from office import artefacts
+        a = artefacts.share_token("task_x", "f.docx")
+        self.assertEqual(a, artefacts.share_token("task_x", "f.docx"))
+        self.assertNotEqual(a, artefacts.share_token("task_y", "f.docx"))
