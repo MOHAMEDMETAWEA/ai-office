@@ -421,10 +421,26 @@ def _chain_refused(text):
     return "every provider in the chain refused" in low or "the model is busy right now" in low
 
 
-def _resume_at(now=None):
-    """When to try again. A daily counter does not move for hours, so retrying in five minutes is the same refusal
-    with a fresh timestamp: the wait is until the next reset, with a small margin past it."""
+_MINUTE_LIMIT = re.compile(r"(?i)tokens? per minute|\bTPM\b|per minute|try again in (\d+(?:\.\d+)?)s")
+
+
+def _resume_at(now=None, refusal=""):
+    """When to try again, read from the provider's own refusal.
+
+    A daily counter does not move for hours, so retrying in five minutes is the same refusal with a fresh timestamp:
+    for that one the wait is until the next reset. A per-minute limit is the opposite - groq answers "Limit 8000,
+    Used 7445, Requested 3434, please try again in 21.5s", and parking that task until midnight cost a whole day
+    for a twenty-second wait. Observed on 19 Dec: the first task of a goal spent the minute's tokens, the second
+    was refused, and a three-task goal that could have finished in a minute was told it would come back tomorrow.
+    """
     now = now or time.time()
+    m = _MINUTE_LIMIT.search(refusal or "")
+    if m:
+        try:
+            secs = float(m.group(1)) if m.group(1) else 60.0
+        except (TypeError, ValueError):
+            secs = 60.0
+        return now + max(45.0, min(secs + 15.0, 600.0))       # the provider's own number, with a small margin
     t = time.gmtime(now + 24 * 3600)
     midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 15, 0, 0, 0, -1))
     return midnight if midnight > now else now + 3600
@@ -503,9 +519,11 @@ def work_task(task, llm, context="", feedback="", previous=""):
     emp = db.get_employee(task["owner_id"])
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
+    raw_err = ""
     try:
         _task_prompt = f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('CEO feedback on your previous version (apply it; keep what was good):' + chr(10) + feedback + chr(10) + chr(10) + 'Your previous version:' + chr(10) + previous[:CTX_CHARS] + chr(10) + chr(10)) if feedback else ''}{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Today is {today_iso()}. Use this exact date in the deliverable and in its file name.\n\nReturn the finished deliverable as clean Markdown (headings, lists, tables where useful). Save it with write_file before you finish: a task is only done when the owner can open the file you wrote, and a task that ends without one stays open and is marked unproven. write_file builds the real file for you: give it the text and a name ending in .docx and it produces a genuine Word document (Arabic reads right to left); you never have to produce binary data yourself, and saying you cannot create a .docx is wrong - the tool does it."
         res = run_agent(emp, fit_prompt(_task_prompt), llm, task["goal_id"], task["id"])
+        raw_err = str(getattr(res, "error", "") or "")
         status, out = ("done" if res.status == "ok" else "blocked"), res.text
         if status == "blocked":
             out = blocked_text(res, task, out)
@@ -524,7 +542,7 @@ def work_task(task, llm, context="", feedback="", previous=""):
         # The whole chain said no. That is not this task's failure and it is not a thing to tell the customer to
         # fix: the task parks with the time it will try again, and the office resumes it without anyone clicking.
         status = "waiting"
-        at = _resume_at()
+        at = _resume_at(refusal=raw_err or out)
         db.meta_put(f"resume:{task['id']}", str(int(at)))
         out = _waiting_text(task, at)
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
