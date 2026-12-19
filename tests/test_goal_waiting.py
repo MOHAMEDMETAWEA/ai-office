@@ -153,3 +153,17 @@ class AShortRefusalIsAShortWait(unittest.TestCase):
     def test_an_unreadable_refusal_falls_back_to_the_next_reset(self):
         now = time.time()
         self.assertGreater(orchestrator._resume_at(now, ""), now + 3600)
+    def test_the_refusal_detail_is_read_from_the_router_not_from_the_generic_error(self):
+        """The raised error says only that everyone refused; the per-minute number lives in the router's log."""
+        from office import llm
+        llm.LAST_ERRORS.append({"ts": int(time.time()), "failures": [
+            "openrouter: closed for today (provider 402)",
+            "groq: HTTP 429 rate limited: tokens per minute (TPM): Limit 8000, Used 7445, Requested 3434. "
+            "Please try again in 21.5925s"]})
+        try:
+            now = time.time()
+            at = orchestrator._resume_at(now, orchestrator._last_refusals())
+            self.assertLess(at, now + 600)          # a minute, not midnight
+            self.assertGreater(at, now)
+        finally:
+            llm.LAST_ERRORS.pop()
