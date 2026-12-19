@@ -103,7 +103,10 @@ GEMINI_BASE_URL = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googl
 # The model Google retired (gemini-2.0-flash) is what this default used to name: every call answered 404 "no
 # longer available", so the provider sat in the chain failing everything. A default that cannot work is worse than
 # no default.
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+# Lite first, flash behind it: the free tier gives 3.5-flash-lite 15 requests a minute and 500 a day, and
+# 3.8-flash 5 a minute and 20 a day, on the same key and counted per project. The plan and the classification
+# need neither the biggest model nor the smallest allowance.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite,gemini-3.8-flash")
 # More free inference routes. Each speaks the OpenAI chat API, so a key in the environment is the whole setup: the
 # chain picks it up by itself, and one provider running out stops being the customer's problem.
 TOGETHER_API_KEY = os.getenv("TOGETHER_API_KEY", "")

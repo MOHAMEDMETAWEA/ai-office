@@ -262,7 +262,11 @@ class OpenAICompatLLM:
                 raise LLMError(f"network error: {e}", fallback=True, transient=True)
 
     def _candidates(self, model):
-        if self.model: return [self.model]
+        # A provider's own model setting may be an ordered list, the same way LLM_MODEL is: on 19 Dec the Gemini key
+        # was on 3.8-flash, whose free tier is 20 requests a day, while 3.5-flash-lite on the same key gives 500.
+        # Naming both, lite first, means the office uses the bigger allowance and still answers when the smaller one
+        # is exhausted - and a wrong name falls through to the next instead of failing the leg.
+        if self.model: return [m.strip() for m in str(self.model).split(",") if m.strip()]
         # LLM_MODEL may be an ordered list, and the caller already moves to the next candidate when one answers 429
         # with fallback set. Every free model is rate-limited at its upstream at some hour, and a planning call that
         # dies because one provider is busy is not a product: the list is the whole mechanism.
@@ -973,6 +977,9 @@ def provider_report():
         d = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
         closed = exhausted(label)
         out.append({"provider": label, "spent_today": spent(label), "daily": d,
+                    # The model string, because a ceiling is a fact about a model: 20 a day is 3.8-flash and 500 is
+                    # flash-lite on the same key, and without this line the operator cannot see which one is refused.
+                    "model": getattr(p, "model", None),
                     "exhausted_reason": (closed or {}).get("reason"), "exhausted_at": (closed or {}).get("at")})
     return out
 
