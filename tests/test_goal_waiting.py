@@ -1,0 +1,81 @@
+"""A wait is a wait, at the task and at the goal.
+
+The live board on 19 Dec showed a goal whose report said "3 tasks are waiting on the provider, they come back by
+themselves, nothing was charged" while its own status said needs_attention - the product asking a customer to look
+at something that needed nothing from them. Only work a person can act on makes a goal need attention.
+"""
+import time, unittest
+from office import artefacts, db, orchestrator, server
+from tests.helpers import fresh
+
+
+def task(status):
+    return {"id": "t_" + status, "status": status}
+
+
+class AGoalStateFollowsItsTasks(unittest.TestCase):
+    def test_one_finished_and_the_rest_parked_is_a_wait(self):
+        self.assertEqual(orchestrator.goal_status([task("done"), task("waiting")], False), "queued")
+
+    def test_everything_parked_is_a_wait(self):
+        self.assertEqual(orchestrator.goal_status([task("waiting"), task("waiting")], False), "queued")
+
+    def test_work_a_person_can_act_on_needs_attention(self):
+        self.assertEqual(orchestrator.goal_status([task("done"), task("unproven")], False), "needs_attention")
+        self.assertEqual(orchestrator.goal_status([task("blocked")], False), "needs_attention")
+
+    def test_all_done_and_delivered_is_done(self):
+        self.assertEqual(orchestrator.goal_status([task("done")], True), "done")
+
+
+class ThePageNeverAsksForAttentionItDoesNotNeed(unittest.TestCase):
+    def setUp(self):
+        fresh()
+        self.gm = db.employee_by_role("General Manager")
+
+    def test_a_queued_goal_with_a_finished_file_reports_what_it_has(self):
+        gid = db.create_goal("اكتب 3 نصائح لتسويق مقهى صغير، في ملف Word.")
+        writer = db.create_task(gid, "Draft the tips", "write", self.gm["id"], self.gm["id"])
+        artefacts.write(writer["id"], "tips.docx", "نصيحة واحدة")
+        db.update_task(writer["id"], "done", "wrote it")
+        db.x("UPDATE tasks SET artefact=? WHERE id=?", ("tips.docx", writer["id"]))
+        parked = db.create_task(gid, "Review the tips", "review", self.gm["id"], self.gm["id"])
+        db.update_task(parked["id"], "waiting", "the provider is not available right now")
+        at = int(time.time()) + 3600
+        db.meta_put(f"resume:{parked['id']}", str(at))
+        db.update_goal(gid, "queued", "stale text that must not survive the read")
+
+        g = server.goal_view(db.get_goal(gid))
+        self.assertEqual(g["status"], "queued")
+        self.assertEqual(g["resume_at"], at)
+        self.assertIn("خلصت 1 من 2", g["report"])          # the finished file is in the sentence
+        self.assertIn("tips.docx", g["report"])
+        self.assertIn("مستنية المزوّد", g["report"])
+        self.assertNotIn("اتخطّطت لسه", g["report"])        # nothing was "not planned yet"
+        self.assertNotIn("stale text", g["report"])
+
+    def test_a_queued_goal_with_no_work_yet_still_names_its_time(self):
+        gid = db.create_goal("اكتب 3 نصائح")
+        orchestrator.plan_failed(gid, self.gm, "503 overloaded", "اكتب 3 نصائح")
+        g = server.goal_view(db.get_goal(gid))
+        self.assertEqual(g["status"], "queued")
+        self.assertIn("الطابور", g["report"])
+        self.assertIn("resume_at", g)
+
+
+class AWordFileCarriesTheWordsNotTheMarkdown(unittest.TestCase):
+    def test_bold_marks_become_bold_and_disappear(self):
+        body = artefacts.docx_bytes("# نصائح\n**التاريخ:** 2026-12-19\nنص عادي.")
+        text, why = artefacts.text_of("tips.docx", body)
+        self.assertIsNone(why)
+        self.assertNotIn("**", text)
+        self.assertIn("التاريخ: 2026-12-19", text)
+        self.assertIn("<w:b/>", __import__("zipfile").ZipFile(__import__("io").BytesIO(body)).read("word/document.xml").decode())
+
+    def test_a_link_is_written_out_and_a_rule_is_dropped(self):
+        text, why = artefacts.text_of("x.docx", artefacts.docx_bytes("اقرأ [الدليل](https://example.com/a)\n---\nآخر سطر"))
+        self.assertIsNone(why)
+        self.assertIn("الدليل (https://example.com/a)", text)
+        self.assertNotIn("---", text)
+        self.assertNotIn("](", text)
+        self.assertIn("آخر سطر", text)
