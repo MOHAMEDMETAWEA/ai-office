@@ -525,15 +525,41 @@ def _llm_module():
     return _llm
 
 
-def resume_waiting(llm=None, start=None):
+RESUME_PER_TICK = 2          # how many parked tasks one drain may start
+WAIT_EXPIRES = 24 * 3600     # a task that waited a day is a decision, not a queue entry
+
+
+def _expired_text(task, waited):
+    ar = bool(AR.search((task.get("title") or "") + " " + (task.get("description") or "")))
+    hours = int(waited // 3600)
+    if ar:
+        return (f"المهمة دي استنت {hours} ساعة لأن مزوّدي النماذج كانوا عند حدّهم، ومش هبدأها من غير ما تعرف. "
+                "لو لسه محتاجها اكتب الهدف تاني لما الخدمة تفتح، وهتبدأ من أولها.")
+    return (f"This task waited {hours} hours because every model provider was at its limit, and it will not start "
+            f"without you knowing. If you still need it, ask for the goal again when the office is open and it will "
+            f"run from the start.")
+
+
+def resume_waiting(llm=None, start=None, limit=None):
     """Start the tasks that parked because the chain was out, once their resume time has come.
 
     The point of parking rather than blocking is that it ends by itself. A task that comes back and finds its own
     work already done stays done: only tasks still waiting are started, and a task that has an artefact is finished
-    whatever its row says."""
+    whatever its row says.
+
+    Two limits, both learned the hard way on 19 Dec. A few tasks per drain, because a reset that wakes thirty-four
+    parked tasks at once spends the whole fresh allowance before the first one produces anything, and the office is
+    back to refusing goals by breakfast. And a day's expiry, because a queue that holds work for a day without
+    saying so is indistinguishable from losing it."""
     started = []
     now = time.time()
+    cap = int(limit or RESUME_PER_TICK)
     for t in db.q("SELECT * FROM tasks WHERE status='waiting' ORDER BY created_at"):
+        if len(started) >= cap: break
+        waited_since = float(t.get("updated_at") or t.get("created_at") or 0)
+        if waited_since and now - waited_since > WAIT_EXPIRES:
+            db.update_task(t["id"], "blocked", _expired_text(t, now - waited_since))
+            continue
         row = db.q1("SELECT v FROM meta WHERE k=?", (f"resume:{t['id']}",)) or {}
         try: at = float(row.get("v") or 0)
         except (TypeError, ValueError): at = 0
