@@ -500,9 +500,16 @@ def _resume_at(now=None, refusal=""):
         except (TypeError, ValueError):
             secs = 60.0
         return now + max(45.0, min(secs + 15.0, 600.0))       # the provider's own number, with a small margin
-    t = time.gmtime(now + 24 * 3600)
-    midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 15, 0, 0, 0, -1))
-    return midnight if midnight > now else now + 3600
+    # The reset is the providers', not ours. OpenRouter and Groq count their free day from midnight UTC, and Google
+    # from midnight Pacific (08:00 UTC). Parking at local midnight woke the tasks at 00:15 Cairo - 1h45m before the
+    # first of those and nearly ten hours before Google's - so a task that "came back by itself" came back to the
+    # same closed legs and burned its three retries. The wait is to the first reset that will actually open one.
+    import calendar
+    g = time.gmtime(now)
+    reset = calendar.timegm((g.tm_year, g.tm_mon, g.tm_mday, 0, 15, 0, 0, 0, 0))
+    while reset <= now:
+        reset += 86400
+    return reset
 
 
 def _waiting_text(task, at):

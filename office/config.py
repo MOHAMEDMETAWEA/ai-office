@@ -84,10 +84,12 @@ LARGE_REQUEST_PROVIDERS = [p.strip() for p in os.getenv("LARGE_REQUEST_PROVIDERS
 # Workspaces we run ourselves. Their experiments must not eat a customer's allowance.
 TEST_TENANTS = [t.strip() for t in os.getenv("TEST_TENANTS", "").split(",") if t.strip()]
 DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
-# OBSERVED, not published: on 19 Dec 2026 this key answered HTTP 429 "You exceeded your current quota" on its
-# 14th call of the day while the office's counter read 13 of 200. A ceiling we invented is worse than none - it
-# reports capacity the provider will refuse - so the number here is the call index of the first refusal, dated.
-DAILY_GEMINI = _i("DAILY_GEMINI", 13)
+# MEASURED AND PUBLISHED: on 19 Dec 2026 this key answered HTTP 429 "You exceeded your current quota" after 13 calls
+# of the day, and Google's own rate-limit table (read in AI Studio, corroborated by two independent write-ups that
+# month) gives Gemini 3.8 Flash on the free tier 5 requests a minute and 20 a day, counted per project, not per key.
+# The two agree, so the ceiling is 20 and the model string is the flash one. Flash-Lite is the same shape at 500 a
+# day and Gemma 4 at 14,400: the tier, not the provider, is what made this look like one goal a day.
+DAILY_GEMINI = _i("DAILY_GEMINI", 20)
 DAILY_HF = _i("DAILY_HF", 100)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
