@@ -246,6 +246,11 @@ def write(task_id, name, content):
     if len(data) > MAX_BYTES:
         return f"Error: {len(data)} bytes is larger than one artefact may be ({MAX_BYTES}). Split it or trim it."
     n, note = honest_name(name, content)
+    if n.lower().endswith(".doc"):
+        # The bytes are a .docx zip. A file named .doc that contains a zip makes Word warn before it opens, and a
+        # warning is the first thing a customer sees: the extension is a fact about the bytes, not a label.
+        n = n[:-4] + ".docx"
+        note = note or " Named .docx because the file is a real Word document, not the older .doc format."
     n = unique_in_goal(task_id, n)
     ctype = _ctype(n)
     if n.lower().endswith((".docx", ".doc")):

@@ -111,7 +111,9 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 # How many times one run may continue itself when a deliverable is longer than the output limit. Each
 # continuation is another model call, so this is the ceiling on a runaway writer.
 MAX_SEGMENTS = _i("MAX_SEGMENTS", 4)   # a real deliverable needs more than 2048; below this they get cut
-MAX_STEPS = _i("MAX_STEPS", 8)
+# A legitimate task cut off at eight steps is a product defect, not a budget: a free model takes more steps to the
+# same deliverable than a paid one. The cap is a ceiling, and a task that reaches it says so in those words.
+MAX_STEPS = _i("MAX_STEPS", 14)
 MAX_TOKENS_PER_RUN = _i("MAX_TOKENS_PER_RUN", 40000)
 MAX_TASKS_PER_GOAL = _i("MAX_TASKS_PER_GOAL", 6)
 # The global cap is about the box: how many background jobs this deployment runs at once. Each job is a thread that

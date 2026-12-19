@@ -841,11 +841,16 @@ def _persist_spend():
 
 
 def _persist_refusal(provider, reason, detail=""):
-    """Write the refusal where a restart cannot lose it, next to the provider's own words."""
+    """Write the refusal where a restart cannot lose it, next to the provider's own words.
+
+    Two places: the last one, for the operator reading why the office is quiet right now, and an append-only log, so
+    the day's row can say which provider refused and how often after the process has been restarted (which, on a
+    product that ships most days, is most days)."""
     try:
         from . import db as _db            # imported here: llm is imported by modules that db depends on
         _db.meta_put("last_refusal", json.dumps({"provider": provider, "reason": reason, "at": int(time.time()),
                                                  "detail": str(detail)[:400]}, ensure_ascii=False))
+        _db.log_refusal(provider, reason, detail)
     except Exception:
         pass
 

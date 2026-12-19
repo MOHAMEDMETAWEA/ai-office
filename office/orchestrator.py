@@ -92,6 +92,12 @@ BUSY_PHRASES = ("المزوّد مشغول", "provider was busy")
 CEILING_PHRASES = ("سقف المهمة", "call ceiling")
 
 
+def _short(task, limit=60):
+    """The task's own name, short enough to sit inside a sentence about it."""
+    t = " ".join(str((task or {}).get("title") or "this task").split())
+    return t if len(t) <= limit else t[:limit - 1].rstrip() + "\u2026"
+
+
 def blocked_text(res, task, partial, reason=None):
     """Why this task stopped, in the product's own words, ahead of whatever the teammate had written.
 
@@ -127,9 +133,11 @@ def blocked_text(res, task, partial, reason=None):
                      "اللي تعمله: جرّب الهدف تاني بعد دقيقتين — بيكمّل من حيث وقف."),
             "too_big": ("**المهمة ما خلصتش:** الطلب كبر على الموديل في خطوة واحدة.",
                         "اللي تعمله: جرّب تاني، ولو اتكرر قسّم الهدف لجزئين أصغر."),
-            "ceiling": ("**المهمة ما خلصتش:** المهمة الواحدة احتاجت نداءات أكتر من سقف المهمة الواحدة عندنا.",
-                        "اللي تعمله: جرّب تاني، ولو اتكرر قسّم الهدف لمهمتين أصغر عشان كل واحدة تخلص في سقفها."),
-            "steps": ("**المهمة ما خلصتش:** الموظف استهلك كل خطواته المسموحة قبل ما يخلّص المهمة.",
+            "ceiling": (f"**المهمة ما خلصتش:** المهمة الواحدة احتاجت أكتر من سقف النداءات المسموح عندنا ({config.MAX_STEPS} خطوة).",
+                        f"اللي خلص من الشغل تحت، والناقص إن «{_short(task)}» ماوصلتش للتسليم الكامل. "
+                        "اللي تعمله: جرّب تاني، ولو اتكرر قسّم الهدف لمهمتين أصغر."),
+            "steps": (f"**المهمة ما خلصتش:** الموظف استهلك كل خطواته المسموحة ({config.MAX_STEPS} خطوة) قبل ما يخلّص المهمة.",
+                      f"اللي خلص منها تحت، والناقص إن «{_short(task)}» لسه محتاجة تتمة. "
                       "اللي تعمله: جرّب تاني، أو قسّم المهمة لخطوتين."),
             "error": ("**المهمة ما خلصتش:** النداء للموديل فشل." + (f": {err}" if err else ""),
                       "اللي تعمله: جرّب تاني بعد شوية؛ لو اتكرر ابعتلنا السطر اللي فوق."),
@@ -146,11 +154,14 @@ def blocked_text(res, task, partial, reason=None):
                      "What you can do: run the goal again in a couple of minutes; it continues from where it stopped."),
             "too_big": ("**This task did not finish:** the request was too large for the model in one step.",
                         "What you can do: run it again, and if it repeats, split the goal into two smaller ones."),
-            "ceiling": ("**This task did not finish:** one task needed more model calls than this office allows in "
-                        "a single run.",
+            "ceiling": (f"**This task did not finish:** one task needed more model calls than this office allows in "
+                        f"a single run ({config.MAX_STEPS} steps).",
+                        f"Below is the work that was done; what is missing is the rest of \u201c{_short(task)}\u201d. "
                         "What you can do: run it again, and if it repeats, split the goal so each task finishes "
                         "inside its ceiling."),
-            "steps": ("**This task did not finish:** the teammate used all of its allowed steps without finishing.",
+            "steps": (f"**This task did not finish:** the teammate used all of its allowed steps "
+                      f"({config.MAX_STEPS}) without finishing.",
+                      f"Below is what it produced; what is missing is the rest of \u201c{_short(task)}\u201d. "
                       "What you can do: run it again, or split the task in two."),
             "error": ("**This task did not finish:** the model call failed." + (f": {err}" if err else ""),
                       "What you can do: run it again in a moment; if it repeats, send us the line above."),

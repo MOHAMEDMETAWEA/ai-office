@@ -265,6 +265,42 @@ def clear_artefact(tid):
 # change. 400 KB of text becomes about 533 KB, which both backends store without complaint.
 _STORE_READY = set()
 
+_REFUSALS_READY = set()
+
+
+def ensure_refusal_log():
+    """The table a provider's refusals are written to, created on first use in any database.
+
+    The counters in the router live in memory, so every deploy reset them and the day's row read "no refusals" on a
+    day the office had spent the morning being refused. A metric that resets whenever the product ships is a metric
+    that lies on exactly the days anyone looks."""
+    key = ("pg", tenancy.pg_schema(tenancy.active())) if sql.backend() == "postgres" else ("sqlite", tenancy.db_path())
+    if key in _REFUSALS_READY:
+        return
+    x("CREATE TABLE IF NOT EXISTS provider_refusals(id TEXT PRIMARY KEY, ts REAL, provider TEXT, "
+      "reason TEXT, detail TEXT)")
+    _REFUSALS_READY.add(key)
+
+
+def log_refusal(provider, reason="", detail=""):
+    try:
+        ensure_refusal_log()
+        x(sql.insert_or_replace("provider_refusals", ["id", "ts", "provider", "reason", "detail"]),
+          (f"ref_{int(time.time() * 1000)}_{provider}", time.time(), str(provider), str(reason)[:80], str(detail)[:300]))
+    except Exception:
+        pass                     # a metric is not worth failing a request over
+
+
+def refusals_since(since):
+    """{provider: count} of refusals recorded at or after `since`, or {} when the table is not there yet."""
+    try:
+        ensure_refusal_log()
+        return {r["provider"]: r["n"] for r in q("SELECT provider, COUNT(*) AS n FROM provider_refusals "
+                                                 "WHERE ts >= ? GROUP BY provider", (since,))}
+    except Exception:
+        return {}
+
+
 def ensure_artefact_store():
     """Create the store in this database if it predates the table.
 

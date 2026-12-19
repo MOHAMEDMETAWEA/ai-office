@@ -100,11 +100,14 @@ def metrics():
         "SELECT COUNT(*) n FROM goals g WHERE g.status='done' AND g.created_at >= ? AND EXISTS "
         "(SELECT 1 FROM tasks t WHERE t.goal_id=g.id AND t.updated_at >= ?)", (day, day))["n"]
     steps_today = db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs WHERE created_at >= ?", (day,))["n"]
+    # From the database, so a deploy does not turn a day of refusals into a quiet day. The router's in-memory list is
+    # merged in for the refusals that happened since the last write.
     try:
-        refusals = {}
+        refusals = dict(db.refusals_since(day))
         for row in (getattr(llm, "PROVIDER_ERRORS", []) or []):
             if (row.get("ts") or 0) >= day:
-                refusals[row.get("provider") or "?"] = refusals.get(row.get("provider") or "?", 0) + 1
+                p = row.get("provider") or "?"
+                refusals[p] = refusals.get(p, 0) + 1
     except Exception:
         refusals = {}
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
