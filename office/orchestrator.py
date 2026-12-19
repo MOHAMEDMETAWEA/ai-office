@@ -440,6 +440,16 @@ def _waiting_text(task, at):
             f"**{when}**; there is nothing for you to do, and nothing was charged.")
 
 
+def _llm_module():
+    """The router, imported where it is used.
+
+    resume_waiting() ran a thread that called get_llm() without importing it: every parked task raised NameError
+    inside its thread, so "it comes back by itself" never happened and nothing in the request path ever saw it.
+    A late import keeps the module graph as it is and makes the call real."""
+    from . import llm as _llm
+    return _llm
+
+
 def resume_waiting(llm=None, start=None):
     """Start the tasks that parked because the chain was out, once their resume time has come.
 
@@ -460,7 +470,7 @@ def resume_waiting(llm=None, start=None):
         tenant, user = tenancy.active(), tenancy.acting_user()
         def _run(tid=t["id"], tenant=tenant, user=user, llm=llm):
             with tenancy.scoped(tenant, user):
-                work_task(db.get_task(tid), llm or get_llm())
+                work_task(db.get_task(tid), llm or _llm_module().get_llm())
         threading.Thread(target=_run, daemon=True).start()
     return started
 
@@ -606,8 +616,8 @@ def execute_goal(goal_id, llm):
         # The work is finished; the report is not. Saying so closes the goal. Letting the exception out
         # leaves it "in_progress" for ever, which is the worst of both: the user waits, and nothing says why.
         text = board_report(goal_id, tasks, arabic=ar)
-        note = ("(the General Manager could not write the report: %s)" % type(e).__name__) if not ar else \
-               "(مدير المكتب ما قدرش يكتب التقرير: %s)" % type(e).__name__
+        note = ("(the General Manager could not write the report: %s: %s)" % (type(e).__name__, e)) if not ar else \
+               "(مدير المكتب ما قدرش يكتب التقرير: %s: %s)" % (type(e).__name__, e)
         db.update_goal(goal_id, "needs_attention", text + "\n\n" + note)
         events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
         return db.get_goal(goal_id)
