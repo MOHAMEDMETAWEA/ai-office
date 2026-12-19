@@ -56,3 +56,58 @@ class ATransientFailureComesBack(unittest.TestCase):
             db.meta_put(f"resume:{tid}", "0")             # the backoff has elapsed
         orchestrator.work_task(db.get_task(tid), TransientLLM("network error: The read operation timed out"))
         self.assertEqual(db.get_task(tid)["status"], "blocked")
+
+class ChainLLM:
+    """The router's own final error: the message is the same whether a leg blinked or every leg was closed."""
+    def __init__(self, message): self.message = message
+    def complete(self, *a, **k):
+        from office import llm
+        raise llm.LLMError(self.message, fallback=False)
+
+
+BUSY = "the model is busy right now: every provider in the chain refused this request"
+
+
+class AChainThatFailedToAnswerIsNotAChainClosedForTheDay(unittest.TestCase):
+    """19 Dec: gemini answered 503 "high demand", the other two legs were closed for their own day, and the two
+    tasks that hit it were parked until 00:15 - a lost task to anyone watching. The legs' day closures were in the
+    same sentence as the blink, and the park time read them instead of the failure that actually happened."""
+
+    def setUp(self):
+        fresh()
+        self.gm = db.employee_by_role("General Manager")
+        from office import llm
+        llm.LAST_ERRORS.clear()
+
+    def _task(self):
+        gid = db.create_goal("اكتب 3 نصائح في ملف Word، وبعدها راجع الملف")
+        t = db.create_task(gid, "Validate Word File Readability", "open the file and read it back", self.gm["id"], self.gm["id"])
+        db.update_task(t["id"], "backlog")
+        return t["id"]
+
+    def _resume(self, tid):
+        return float((db.q1("SELECT v FROM meta WHERE k=?", (f"resume:{tid}",)) or {}).get("v") or 0)
+
+    def test_a_blink_comes_back_in_minutes(self):
+        from office import llm
+        llm.LAST_ERRORS.append({"ts": int(time.time()), "failures": [
+            "gemini: HTTP 503 : UNAVAILABLE high demand",
+            "openrouter: closed for today (our counter)",
+            "groq: closed for today (provider daily limit)"]})
+        tid = self._task()
+        orchestrator.work_task(db.get_task(tid), ChainLLM(BUSY))
+        t = db.get_task(tid)
+        self.assertEqual(t["status"], "waiting")
+        self.assertNotIn("00:15", t["output"])
+        self.assertLess(self._resume(tid), time.time() + 600)
+
+    def test_every_leg_closed_for_its_own_day_waits_for_the_reset(self):
+        from office import llm
+        llm.LAST_ERRORS.append({"ts": int(time.time()), "failures": [
+            "openrouter: closed for today (our counter)",
+            "groq: closed for today (provider daily limit)"]})
+        tid = self._task()
+        orchestrator.work_task(db.get_task(tid), ChainLLM(BUSY))
+        t = db.get_task(tid)
+        self.assertEqual(t["status"], "waiting")
+        self.assertIn("00:15", t["output"])
