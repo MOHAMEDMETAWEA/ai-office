@@ -93,13 +93,31 @@ def metrics():
     files_today = db.q1("SELECT COUNT(*) n FROM tasks WHERE artefact IS NOT NULL AND artefact<>'' AND created_at >= ?",
                         (day,))["n"]
     files_open = db.q1("SELECT COUNT(*) n FROM tasks WHERE artefact IS NOT NULL AND artefact<>'' AND status<>'done'")["n"]
+    # The row a person compares day to day: goals asked for, goals that finished, what a finished goal cost in
+    # calls, and which provider said no and how often. Without it every morning re-derives the same numbers by hand,
+    # and a provider that refuses all day looks exactly like a quiet one.
+    completed_today = db.q1(
+        "SELECT COUNT(*) n FROM goals g WHERE g.status='done' AND g.created_at >= ? AND EXISTS "
+        "(SELECT 1 FROM tasks t WHERE t.goal_id=g.id AND t.updated_at >= ?)", (day, day))["n"]
+    steps_today = db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs WHERE created_at >= ?", (day,))["n"]
+    try:
+        refusals = {}
+        for row in (getattr(llm, "PROVIDER_ERRORS", []) or []):
+            if (row.get("ts") or 0) >= day:
+                refusals[row.get("provider") or "?"] = refusals.get(row.get("provider") or "?", 0) + 1
+    except Exception:
+        refusals = {}
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
             "queued_over_a_day": stale,
             # The last time the resume loop ran and what it saw. A parked task's page says it comes back by itself;
             # without this line nobody can tell a loop that is not running from a loop that runs and sees nothing.
             "last_resume": (db.q1("SELECT v FROM meta WHERE k='last_resume'") or {}).get("v", ""),
-            "today": {"goals": goals_today, "clean_completions": clean, "artefacts": files_today,
-                      "artefacts_open": files_open, "calls_per_completed_task": (round(steps / done, 2) if done else None)},
+            "today": {"goals": goals_today, "goals_started": goals_today, "goals_completed": completed_today,
+                      "clean_completions": clean,
+                      "calls_per_completed_goal": (round(steps_today / completed_today, 2) if completed_today else None),
+                      "refusals_by_provider": refusals,
+                      "artefacts": files_today, "artefacts_open": files_open,
+                      "calls_per_completed_task": (round(steps / done, 2) if done else None)},
             "completed_tasks": done, "reworked_tasks": reworked,
             "calls_per_completed_task": (round(steps / done, 2) if done else None),
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),

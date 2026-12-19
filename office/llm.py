@@ -781,6 +781,11 @@ def exhausted(provider, model=None):
     if not rec: return None
     was = str(rec.get("model") or "")
     if model and was and was != str(model): return None
+    # A closure recorded before the model was part of the record says only "no credit". Credit cannot be the reason
+    # a model that costs nothing is unreachable, so a free model is still asked. Without this a paid-model 402 from
+    # earlier in the day kept every :free model closed until midnight - a free route that looks broken.
+    if not was and model and config.is_free_model(str(model)) and "402" in str(rec.get("reason") or ""):
+        return None
     return rec
 
 
