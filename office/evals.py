@@ -52,6 +52,22 @@ def calls_today():
     return db.q1("SELECT COALESCE(SUM(steps),0) n FROM runs WHERE created_at>=?", (day0,))["n"]
 
 
+def day_start(when=None):
+    """Midnight today in the office's own timezone, as an epoch second.
+
+    The server runs in UTC. Counting "today" from UTC midnight put the work done between midnight and 2am in Cairo
+    into yesterday's row, so the day's numbers were wrong for the first hours of every day the customer was awake.
+    Falls back to the server's midnight only when the timezone database is missing on the image.
+    """
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        now = datetime.fromtimestamp(when if when is not None else time.time(), ZoneInfo(config.TZ))
+        return now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    except Exception:
+        return time.mktime(time.strptime(time.strftime("%Y-%m-%d", time.localtime(when)), "%Y-%m-%d"))
+
+
 def metrics():
     per = [{**r, "cost_usd": cost(r["i"], r["o"])} for r in db.usage_by_employee()]
     by_status = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM tasks GROUP BY status")}
@@ -70,7 +86,7 @@ def metrics():
     # many goals were asked for, how many finished with nothing left over, how many files came out, and how many of
     # those files belong to work that is still open. Counting "done" alone hid the difference between a goal that
     # finished and a goal that produced a file and then could not be proven.
-    day = time.mktime(time.strptime(time.strftime("%Y-%m-%d"), "%Y-%m-%d"))
+    day = day_start()
     goals_today = db.q1("SELECT COUNT(*) n FROM goals WHERE created_at >= ?", (day,))["n"]
     clean = db.q1("SELECT COUNT(*) n FROM goals g WHERE g.created_at >= ? AND g.status='done' AND NOT EXISTS "
                   "(SELECT 1 FROM tasks t WHERE t.goal_id=g.id AND t.status<>'done')", (day,))["n"]

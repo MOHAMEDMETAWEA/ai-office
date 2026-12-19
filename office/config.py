@@ -19,6 +19,10 @@ def _i(k, d): return int(os.getenv(k, d))
 def _f(k, d): return float(os.getenv(k, d))
 
 DB_PATH = os.getenv("OFFICE_DB", "office.db")
+# The day the office counts in. A number compared day by day has to be the reader's day: with a UTC boundary the
+# work done between midnight and 2am in Cairo belongs to yesterday, and the first thing a customer notices is that
+# today's work is missing from today. This is the office's own timezone, not the server's.
+TZ = os.getenv("OFFICE_TZ", "Africa/Cairo")
 # A Postgres connection string, when the product runs somewhere its filesystem does not survive a redeploy.
 # Empty means SQLite at DB_PATH, which is what a single machine and the test suite use.
 DATABASE_URL = os.getenv("DATABASE_URL", "")
