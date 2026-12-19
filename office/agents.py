@@ -105,6 +105,8 @@ def run_agent(emp, prompt, llm, goal_id=None, task_id=None, history=None, announ
     if announce: events.emit("agent_state", agent_id=emp["id"], name=emp["name"], state="working", task_id=task_id)
     try:
         for steps in range(1, config.MAX_STEPS + 1):
+            from . import llm as _llm_mod
+            _llm_mod.set_phase("task")
             r = llm.complete(system, messages, specs, emp.get("model") or config.LLM_MODEL)
             in_tok += r.input_tokens; out_tok += r.output_tokens
             messages.append({"role": "assistant", "content": r.raw_content})

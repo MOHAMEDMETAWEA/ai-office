@@ -754,7 +754,9 @@ def execute_goal(goal_id, llm):
                         + f"\n{t['output']}" for t in tasks)
     ar = bool(AR.search(goal.get("text") or ""))
     try:
+        _llm_module().set_phase("review")
         rep = run_agent(gm, REVIEW.format(goal=goal["text"], outputs=outs), llm, goal_id)
+        _llm_module().set_phase("task")
         text = (rep.text or "").strip()
         # A reviewer that could not answer is not a report about the work: the board is. Taking its sentence as the
         # goal's report is how a goal with three tasks and a finished file said "nothing was planned and nothing ran".
@@ -887,6 +889,7 @@ def plan_once(gm, goal_text, llm, goal_id):
                                  f"{made} task(s) from a stored plan", goal_id)
                 except Exception: pass
                 return made, rejected
+    _llm_module().set_phase("plan")
     r = llm.complete("You are the General Manager of a small company. You answer with JSON.",
                      [{"role": "user", "content": prompt}], None, None, 2500)
     text = "".join(getattr(b, "text", "") for b in (getattr(r, "blocks", None) or [])
@@ -937,7 +940,9 @@ def run_goal(goal_text, llm, goal_id=None):
     events.emit("goal_created", goal_id=goal_id, text=goal_text)
     # What is this request? A refusal, a clarifying question or a direct answer is not a plan, and
     # answering all three with a project was the most damaging thing the office could do.
+    _llm_module().set_phase("classify")
     verdict = intent.classify(goal_text, llm)
+    _llm_module().set_phase("plan")
     if verdict["kind"] in ("refuse", "clarify", "answer"):
         status = {"refuse": "refused", "clarify": "needs_clarification", "answer": "answered"}[verdict["kind"]]
         db.update_goal(goal_id, status, verdict["message"])

@@ -274,6 +274,7 @@ class OpenAICompatLLM:
         return ids
 
     def complete(self, system, messages, tools, model, max_tokens=None):
+        _note_phase_call()
         cands, last = self._candidates(model), None
         for i, m in enumerate(cands):
             try:
@@ -685,6 +686,7 @@ class RouterLLM:
 
     def complete(self, system, messages, tools, model=None, max_tokens=None):
         if not self.providers: raise LLMError("no model provider is configured", fallback=False)
+        _note_phase_call()          # one request, whatever the chain does behind it
         failures = []
         busy = []                       # providers that said "not now" rather than "not ever"
         transient = False               # a provider failed to answer, rather than refusing the work
@@ -922,6 +924,31 @@ def _persist_refusal(provider, reason, detail=""):
         _db.log_refusal(provider, reason, detail)
     except Exception:
         pass
+
+
+_PHASE = threading.local()
+_PHASE_CALLS = {}
+_PHASE_LOCK = threading.Lock()
+
+
+def set_phase(name):
+    """Say what the next model call is for: plan, classify, review, or task.
+
+    "13.9 calls per completed task" says the office spends a lot and nothing about where. Every reduction attempt
+    needs the split: a plan read from the store and a review that costs a call are different problems with different
+    fixes, and without this number the only way to know was to guess and re-measure."""
+    _PHASE.name = str(name or "other")
+
+
+def _note_phase_call():
+    name = getattr(_PHASE, "name", "other")
+    with _PHASE_LOCK:
+        _PHASE_CALLS[name] = _PHASE_CALLS.get(name, 0) + 1
+
+
+def phase_calls():
+    with _PHASE_LOCK:
+        return dict(_PHASE_CALLS)
 
 
 def open_legs(tools=True):

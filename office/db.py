@@ -287,7 +287,11 @@ def log_refusal(provider, reason="", detail=""):
     try:
         ensure_refusal_log()
         x(sql.insert_or_replace("provider_refusals", ["id", "ts", "provider", "reason", "detail"]),
-          (f"ref_{int(time.time() * 1000)}_{provider}", time.time(), str(provider), str(reason)[:80], str(detail)[:300]))
+          # The id carries random bits: two refusals from the same provider in the same millisecond used to share an
+          # id, and INSERT OR REPLACE quietly kept one of them - a day's refusals undercounted by however fast they
+          # arrived.
+          (f"ref_{int(time.time() * 1000)}_{provider}_{os.urandom(4).hex()}", time.time(), str(provider),
+           str(reason)[:80], str(detail)[:300]))
     except Exception:
         pass                     # a metric is not worth failing a request over
 

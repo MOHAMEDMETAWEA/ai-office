@@ -127,6 +127,9 @@ def metrics():
                       # Plans answered from the store instead of bought. It is the number that says whether the
                       # cache is doing anything: a repeated goal should cost no plan call at all.
                       "plan_cache_hits": db.plan_cache_hits_since(day),
+                      # Where the calls went, so a reduction has a target instead of a guess: a plan, a review, a
+                      # task's own steps. Counted per request, not per provider attempt.
+                      "calls_by_phase": llm.phase_calls(),
                       "calls_per_completed_task": (round(steps / done, 2) if done else None)},
             "completed_tasks": done, "reworked_tasks": reworked,
             "calls_per_completed_task": (round(steps / done, 2) if done else None),
