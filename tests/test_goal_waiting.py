@@ -54,6 +54,21 @@ class ThePageNeverAsksForAttentionItDoesNotNeed(unittest.TestCase):
         self.assertNotIn("اتخطّطت لسه", g["report"])        # nothing was "not planned yet"
         self.assertNotIn("stale text", g["report"])
 
+    def test_a_planned_goal_with_everything_parked_says_so(self):
+        """The live board showed four planned tasks, all parked, under a report saying nothing had been planned."""
+        gid = db.create_goal("اكتب 3 نصائح في ملف Word")
+        for title in ("Draft", "Create the file", "Validate the file"):
+            t = db.create_task(gid, title, "write", self.gm["id"], self.gm["id"])
+            db.update_task(t["id"], "waiting", "the provider is not available right now")
+            db.meta_put(f"resume:{t['id']}", str(int(time.time()) + 3600))
+        db.update_goal(gid, "queued", "stale")
+        g = server.goal_view(db.get_goal(gid))
+        self.assertEqual(g["status"], "queued")
+        self.assertIn("خلصت 0 من 3", g["report"])
+        self.assertIn("مستنية المزوّد", g["report"])
+        self.assertNotIn("اتخطّطت لسه", g["report"])
+        self.assertGreater(g["resume_at"], int(time.time()))
+
     def test_a_promise_to_come_back_does_not_outlive_the_wait(self):
         """The live board showed "it comes back around 00:25, nothing for you to do" under a goal whose tasks had
         already run and come back unproven. A promise with a time is not a report about what happened."""
