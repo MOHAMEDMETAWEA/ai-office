@@ -128,3 +128,28 @@ class AWordFileCarriesTheWordsNotTheMarkdown(unittest.TestCase):
         self.assertNotIn("---", text)
         self.assertNotIn("](", text)
         self.assertIn("آخر سطر", text)
+
+class AShortRefusalIsAShortWait(unittest.TestCase):
+    """A per-minute limit is not a daily one.
+
+    groq's own words on 19 Dec: "Limit 8000, Used 7445, Requested 3434. Please try again in 21.5925s". The task was
+    parked until midnight - a whole day for a twenty-second wait - and a three-task goal that could have finished in
+    a minute was told it would come back tomorrow.
+    """
+
+    def test_a_tokens_per_minute_refusal_comes_back_in_a_minute_not_a_day(self):
+        now = time.time()
+        groq = ('HTTP 429 rate limited by groq: {"error":{"message":"Rate limit reached for model `openai/gpt-oss-120b`'
+                ' on tokens per minute (TPM): Limit 8000, Used 7445, Requested 3434. Please try again in 21.5925s."}}')
+        at = orchestrator._resume_at(now, groq)
+        self.assertGreaterEqual(at, now + 45)
+        self.assertLessEqual(at, now + 600)
+
+    def test_a_daily_refusal_still_waits_for_the_reset(self):
+        now = time.time()
+        at = orchestrator._resume_at(now, "HTTP 429 rate limited (per day)")
+        self.assertGreater(at, now + 3600)
+
+    def test_an_unreadable_refusal_falls_back_to_the_next_reset(self):
+        now = time.time()
+        self.assertGreater(orchestrator._resume_at(now, ""), now + 3600)
