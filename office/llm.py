@@ -784,6 +784,12 @@ PROVIDERS = {
     # raw block now and written back in to_openai_messages, so the second leg can serve the agent loop.
     "gemini": {"base": lambda: config.GEMINI_BASE_URL, "key": lambda: config.GEMINI_API_KEY,
                "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI},
+    # The same key, the same project, a different model - and on the free tier that is a different allowance: Google
+    # gives 3.8-flash 20 requests a day and 3.5-flash-lite 500, counted per project per model. It is a second leg,
+    # not a second provider: its own counter, its own closure, and a 404 here falls through to the next leg instead
+    # of failing the office. Named separately because a ceiling is a fact about a model.
+    "gemini-lite": {"base": lambda: config.GEMINI_BASE_URL, "key": lambda: config.GEMINI_API_KEY,
+                    "model": lambda: config.GEMINI_LITE_MODEL, "daily": lambda: config.DAILY_GEMINI_LITE},
     "huggingface": {"base": lambda: config.HF_BASE_URL, "key": lambda: config.HF_TOKEN,
                     "model": lambda: config.HF_MODEL, "daily": lambda: config.DAILY_HF},
     "together": {"base": lambda: config.TOGETHER_BASE_URL, "key": lambda: config.TOGETHER_API_KEY,
@@ -1000,7 +1006,7 @@ def _chain():
     if not names:
         # A provider is in the chain only if it has a key. A local model has to be asked for by name: a chain that
         # quietly starts with a localhost address spends every first call waiting for a connection that is not there.
-        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral")
+        names = [n for n in ("openrouter", "groq", "cerebras", "gemini", "gemini-lite", "huggingface", "together", "mistral")
                  if PROVIDERS[n]["key"]()]
     out = []
     for name in names:
@@ -1010,7 +1016,7 @@ def _chain():
     # A provider that has a key but is not named in LLM_CHAIN is still capacity, and adding a key should be all it
     # takes to add it. It goes after the named ones, so the chain's own order is never overridden; the office just
     # stops running out of providers because nobody remembered to edit a comma-separated list.
-    for name in ("openrouter", "groq", "cerebras", "gemini", "huggingface", "together", "mistral"):
+    for name in ("openrouter", "groq", "cerebras", "gemini", "gemini-lite", "huggingface", "together", "mistral"):
         if name in names: continue
         llm = _make(name)
         if llm is not None: out.append((name, llm))

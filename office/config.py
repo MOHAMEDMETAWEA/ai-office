@@ -90,6 +90,10 @@ DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
 # The two agree, so the ceiling is 20 and the model string is the flash one. Flash-Lite is the same shape at 500 a
 # day and Gemma 4 at 14,400: the tier, not the provider, is what made this look like one goal a day.
 DAILY_GEMINI = _i("DAILY_GEMINI", 20)
+# The lite model on the same key and the same project, with its own published free allowance: 15 requests a
+# minute and 500 a day. Two legs, two counters, because the limit is per project per model.
+GEMINI_LITE_MODEL = os.getenv("GEMINI_LITE_MODEL", "gemini-3.5-flash-lite")
+DAILY_GEMINI_LITE = _i("DAILY_GEMINI_LITE", 500)
 DAILY_HF = _i("DAILY_HF", 100)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
