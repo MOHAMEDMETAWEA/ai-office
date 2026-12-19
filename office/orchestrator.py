@@ -654,7 +654,16 @@ def work_task(task, llm, context="", feedback="", previous=""):
                 status = "blocked"
         else:
             status = "waiting"
-            at = _resume_at(refusal=(raw_err or out) + " " + _last_refusals())
+            # A park time has to match the reason. If every leg is closed for its own day, the wait is the reset. If a
+            # leg is merely rate limited - the chain is alive, just busy - the wait is minutes: on 19 Dec a Google
+            # 429 that named no retry window sent three tasks to 00:15 while both Gemini legs were open and only
+            # cooling down, and the customer read "it comes back tomorrow" for a five-minute pause.
+            try:
+                day_closed = not _llm_module().open_legs(tools=True)
+            except Exception:
+                day_closed = True
+            at = (_resume_at(refusal=(raw_err or out) + " " + _last_refusals()) if day_closed
+                  else time.time() + 300)
             db.meta_put(f"resume:{task['id']}", str(int(at)))
             out = _waiting_text(task, at)
     if status == "blocked" and _transient(raw_err or out):
