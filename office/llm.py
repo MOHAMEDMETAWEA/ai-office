@@ -79,7 +79,7 @@ class AnthropicLLM:
                 with urllib.request.urlopen(req, timeout=self.READ_TIMEOUT) as r: data = json.loads(r.read())
                 break
             except urllib.error.HTTPError as e:
-                detail = e.read().decode("utf8", "replace")[:300]
+                detail = e.read().decode("utf8", "replace")[:900]      # a 429's retry window sits past the first 300
                 if e.code in self.RETRY and attempt < 3: _sleep(min(2 ** attempt, 8)); continue
                 raise LLMError(f"HTTP {e.code}: {detail}")
             except (urllib.error.URLError, TimeoutError) as e:
@@ -601,8 +601,26 @@ def calls_by_outcome():
         return dict(_CALLS_BY_OUTCOME)
 
 
-_DAY_WINDOW = re.compile(r"per[ -]?day|per-day|\bdaily\b|\btpd\b|tokens per day|requests per day|"
-                          r"exceeded your current quota|insufficient quota|check your plan and billing")
+# Only a window the provider names as a day closes a leg for the day. Google answers a per-MINUTE burst with
+# "You exceeded your current quota, please check your plan and billing details" - the same sentence it uses for a
+# daily one - so that wording proves nothing on its own. On 19 Dec it closed two healthy Gemini legs and made a
+# five-a-minute limit look like a wall at thirteen calls.
+_DAY_WINDOW = re.compile(r"per[ -]?day|per-day|\bdaily\b|\btpd\b|tokens per day|requests per day")
+_RETRY_HINT = re.compile(r"retrydelay\"?\s*:\s*\"?(\d+(?:\.\d+)?)s|retry in (\d+(?:\.\d+)?)s|try again in (\d+(?:\.\d+)?)s", re.I)
+
+def retry_hint(text):
+    """The seconds the provider itself asked for, or None.
+
+    A 429 that names a retry window is a rate limit: the same request a minute later is served. Closing that
+    provider for the day is a self-inflicted outage, and it is the difference between a slow office and a dead
+    one."""
+    m = _RETRY_HINT.search(str(text or ""))
+    if not m: return None
+    for g in m.groups():
+        if g:
+            try: return float(g)
+            except ValueError: return None
+    return None
 
 
 def day_window(text):
@@ -731,6 +749,15 @@ class RouterLLM:
                     # the office spent the rest of the morning with one leg.
                     exhaust(label, "provider daily limit", msg, model=asked)
                 elif "429" in msg or "rate limit" in low:
+                    wait = retry_hint(msg)
+                    if wait:
+                        # The provider told us how long to wait. That is the park time, and nothing is closed: five
+                        # refusals in a row with no answer between them is the only thing that closes a leg.
+                        _persist_refusal(label, "rate limited", msg)
+                        if failures: failures[-1] += f" | try again in {wait:.0f}s"
+                        # Nothing is closed here. A rate limit is the provider asking for a pause, and the chain's own
+                        # health window already stops asking a leg that keeps refusing: it is out for ten minutes, not
+                        # for the day. Only the provider's own words about a day close it (see day_window).
                     # A 429 is a signal to move on, not a reason to wait in front of the next provider. The old
                     # code slept twenty seconds here and asked the same provider again before trying anyone else,
                     # so one busy provider held up the whole chain while three others sat idle. The provider is
