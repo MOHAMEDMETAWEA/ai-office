@@ -45,3 +45,28 @@ class AProviderThatCannotAnswerAToolCall(unittest.TestCase):
         router = llm.RouterLLM([("gemini", gem), ("openrouter", Recording("openrouter"))])
         router.complete("sys", [{"role": "user", "content": "hi"}], [{"type": "function", "function": {"name": "x"}}])
         self.assertGreaterEqual(llm.calls_by_outcome().get("skipped_no_tools", 0), 1)
+
+class AClosureNamesTheModelItWasAbout(unittest.TestCase):
+    """A 402 earned by a paid model must not close the provider for a free one.
+
+    On 19 Dec the office switched its model to three :free ones and could not reach any of them: the provider was
+    still closed for the day by a 402 that had named a paid model. A free route that looks broken is worse than no
+    free route, because nobody looks for the money question again.
+    """
+
+    def setUp(self):
+        fresh()
+        from office import llm as _llm
+        with _llm._SPENT_LOCK:
+            _llm._EXHAUSTED.clear()
+
+    def test_a_closure_for_one_model_does_not_close_another(self):
+        from office import llm as _llm
+        _llm.exhaust("openrouter", "provider 402", "insufficient credits", model="openai/gpt-oss-120b")
+        self.assertIsNotNone(_llm.exhausted("openrouter", "openai/gpt-oss-120b"))
+        self.assertIsNone(_llm.exhausted("openrouter", "z-ai/glm-5.3:free"))
+
+    def test_a_closure_with_no_model_still_closes_the_provider(self):
+        from office import llm as _llm
+        _llm.exhaust("groq", "provider daily limit", "per day")
+        self.assertIsNotNone(_llm.exhausted("groq", "llama-3.3-70b-versatile"))
