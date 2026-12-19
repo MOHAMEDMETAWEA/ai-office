@@ -415,6 +415,20 @@ def facts_digest(goal_id, limit=6):
     return "\n".join(out)
 
 
+def _last_refusals():
+    """The providers' own words for the last failed chain.
+
+    The error that reaches this module says only "every provider in the chain refused"; the number that decides
+    between a twenty-second wait and a wait until midnight lives in the router's own log of refusals. Without it a
+    per-minute limit was read as a daily one and the task parked for a day.
+    """
+    try:
+        rows = getattr(_llm_module(), "LAST_ERRORS", []) or []
+        return " ".join(str(f) for f in (rows[-1].get("failures") or []))
+    except Exception:
+        return ""
+
+
 def _chain_refused(text):
     """True when the run stopped because every provider in the chain refused, not because this task went wrong."""
     low = str(text or "").lower()
@@ -542,7 +556,7 @@ def work_task(task, llm, context="", feedback="", previous=""):
         # The whole chain said no. That is not this task's failure and it is not a thing to tell the customer to
         # fix: the task parks with the time it will try again, and the office resumes it without anyone clicking.
         status = "waiting"
-        at = _resume_at(refusal=raw_err or out)
+        at = _resume_at(refusal=(raw_err or out) + " " + _last_refusals())
         db.meta_put(f"resume:{task['id']}", str(int(at)))
         out = _waiting_text(task, at)
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
