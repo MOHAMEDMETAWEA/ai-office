@@ -894,6 +894,11 @@ def exhausted(provider, model=None):
     # earlier in the day kept every :free model closed until midnight - a free route that looks broken.
     if not was and model and config.is_free_model(str(model)) and "402" in str(rec.get("reason") or ""):
         return None
+    # A closure recorded by the old rule - any 429 carrying Google's "exceeded your current quota" wording counted as a
+    # day - is not evidence of a day: the detail it kept names no day window, so the leg is asked again. A real daily
+    # refusal keeps its "tokens per day" or "per day" in the detail and stays closed.
+    if "daily limit" in str(rec.get("reason") or "") and not day_window(rec.get("detail")):
+        return None
     return rec
 
 
