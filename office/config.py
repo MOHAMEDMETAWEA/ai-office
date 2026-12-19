@@ -120,7 +120,10 @@ MAX_PARALLEL_GOALS = _i("MAX_PARALLEL_GOALS", 4)
 MAX_GOALS_PER_ACCOUNT = _i("MAX_GOALS_PER_ACCOUNT", 2)
 HOST = os.getenv("OFFICE_HOST", "127.0.0.1")
 PORT = _i("OFFICE_PORT", 8000)
-TOKEN = os.getenv("OFFICE_TOKEN", "")
+# A single global access token is for the one-office install, where there are no sessions to check. With accounts on
+# it locks the public product behind a header nobody sends: setting OFFICE_TOKEN on the hosted service turned every
+# page, including /api/health and every share link, into a 401 for the whole world.
+TOKEN = os.getenv("OFFICE_TOKEN", "") if not ACCOUNTS else ""
 # Clean-up (delete a goal, delete a task, reset the demo) needs its own token even when the office is open.
 # Empty means the public demo cannot be cleaned up by a stranger; the UI hides the buttons to match.
 ADMIN_TOKEN = os.getenv("OFFICE_ADMIN_TOKEN", "")

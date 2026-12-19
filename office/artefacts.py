@@ -263,6 +263,25 @@ def read(task_id, name):
     return body, ctype or _ctype(name)
 
 
+def _share_secret():
+    """The key that signs share links: random per install, kept in the office's own database.
+
+    It used to be `config.TOKEN or "office"`. On a hosted office TOKEN is empty, so every share link in every
+    workspace was signed with the literal word "office" - a key anyone can read in the source, which makes a link
+    forgeable for any file whose task id is known. It is generated once, on first use, and never leaves the install."""
+    import secrets
+    row = db.q1("SELECT v FROM meta WHERE k='share_secret'") or {}
+    got = (row.get("v") or "").strip()
+    if got:
+        return got
+    fresh = secrets.token_urlsafe(32)
+    try:
+        db.meta_put("share_secret", fresh)
+    except Exception:
+        return config.TOKEN or fresh
+    return fresh
+
+
 def share_token(task_id, name, tenant=None):
     """A key that opens exactly one file without a session, so a deliverable can be sent on to the customer's client.
 
@@ -271,7 +290,7 @@ def share_token(task_id, name, tenant=None):
     own path, so it cannot be guessed or widened to another file, and it stays the same across deploys."""
     import hashlib, hmac
     from . import tenancy
-    secret = (config.TOKEN or "office").encode()
+    secret = _share_secret().encode()
     tenant = tenant if tenant is not None else (tenancy.active() or "")
     return hmac.new(secret, f"{tenant}/{task_id}/{name}".encode(), hashlib.sha256).hexdigest()[:32]
 
