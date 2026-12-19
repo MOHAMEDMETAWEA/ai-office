@@ -112,3 +112,31 @@ class AQueuedGoalCannotDisagreeWithItself(unittest.TestCase):
         self.assertIn(when, g["report"])
         self.assertNotIn("00:25", g["report"])
         self.assertEqual(g["resume_at"], int(at))
+
+
+class TheBoardSaysWhatHappened(unittest.TestCase):
+    def setUp(self): fresh()
+
+    def test_a_task_that_ran_and_came_back_unproven_is_not_reported_as_not_having_run(self):
+        gid, gm = _goal_with([("Research", "backlog", None), ("Review", "backlog", None)])
+        for t in db.list_tasks(gid):
+            db.update_task(t["id"], "unproven", "ran, no evidence")
+        text = orchestrator.board_report(gid, db.list_tasks(gid), arabic=True)
+        self.assertNotIn("مفيش مهمة اشتغلت", text)
+        self.assertIn("مهمة اشتغلت", text)
+
+    def test_a_resumed_task_leaves_the_queue_sentence_behind(self):
+        gid, gm = _goal_with([("Research", "backlog", None)])
+        t = db.list_tasks(gid)[0]
+        db.update_task(t["id"], "waiting", "parked")
+        db.meta_put(f"resume:{t['id']}", str(int(time.time() - 60)))
+        db.update_goal(gid, "queued", "الهدف محفوظ في الطابور وهيرجع لوحده حوالي 00:25")
+        started = []
+        with mock.patch.object(orchestrator, "work_task",
+                               side_effect=lambda task, llm=None, **kw: db.update_task(task["id"], "unproven", "ran")):
+            started = orchestrator.resume_waiting(llm=object())
+            time.sleep(0.3)                     # the resume runs the task on its own thread
+        self.assertIn(t["id"], started)
+        g = db.get_goal(gid)
+        self.assertNotIn("الطابور", g["report"] or "")
+        self.assertEqual(g["status"], "needs_attention")
