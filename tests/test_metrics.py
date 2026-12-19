@@ -148,3 +148,15 @@ class TheRowComparedDayToDay(unittest.TestCase):
         row = evals.metrics()["today"]
         self.assertEqual(row["refusals_by_provider"].get("groq"), 2)
         self.assertEqual(row["refusals_by_provider"].get("gemini"), 1)
+    def test_the_daily_ceiling_is_reported_beside_the_spend(self):
+        """A ceiling nobody can see is how a self-imposed stop read as a provider refusal for a whole morning."""
+        from office import llm
+        real = llm.provider_report
+        llm.provider_report = lambda: [{"provider": "openrouter", "spent_today": 50, "daily": 50},
+                                       {"provider": "groq", "spent_today": 37, "daily": 1000}]
+        try:
+            calls = evals.metrics()["today"]["provider_calls"]
+            self.assertEqual(calls["openrouter"], {"spent": 50, "daily": 50})
+            self.assertEqual(calls["groq"], {"spent": 37, "daily": 1000})
+        finally:
+            llm.provider_report = real
