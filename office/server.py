@@ -328,7 +328,11 @@ def _drain_one_company(llm=None, start=None):
         # A goal that parked because every provider refused carries the time it may be asked again. Starting it
         # before that time spends a model call to collect the same refusal, and turns a wait into a failure.
         now = time.time()
-        ready = [g for g in q if orchestrator.goal_resume_at(g["id"]) <= now]
+        # A goal whose work is parked comes back task by task (resume_waiting), not by being planned again: starting
+        # it here would re-plan a goal that already produced a file and duplicate work the customer was told was
+        # done. Only a goal parked before it had any work needs the drain.
+        ready = [g for g in q if orchestrator.goal_resume_at(g["id"]) <= now
+                 and not db.q1("SELECT id FROM tasks WHERE goal_id=? AND status='waiting' LIMIT 1", (g["id"],))]
         if not ready: return started
         g = ready[0]
         db.update_goal(g["id"], "in_progress", None)
@@ -530,6 +534,12 @@ def goal_view(g, missing=()):
     if not g:
         return g
     g = dict(g)
+    # A goal saved by an older build can still be stored as "needs attention" while its only unfinished work is
+    # parked on the provider. The badge is read from the same rows the report is, so the two cannot disagree.
+    if g.get("status") == "needs_attention" and not missing:
+        rows = db.list_tasks(g["id"])
+        if rows and orchestrator.goal_status(rows) == "queued":
+            g["status"] = QUEUED
     if g.get("status") == "done" and missing:
         g["status"] = "needs_attention"
         g["file_missing"] = len(missing)
