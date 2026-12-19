@@ -138,3 +138,13 @@ class TheRowComparedDayToDay(unittest.TestCase):
         self.assertEqual(row["refusals_by_provider"].get("groq"), 2)
         self.assertEqual(row["refusals_by_provider"].get("gemini"), 1)
         llm.PROVIDER_ERRORS.clear()
+    def test_refusals_survive_a_restart(self):
+        """The counters lived in memory, so every deploy made the day read "no refusals". This is the database row."""
+        from office import llm
+        db.log_refusal("groq", "rate limited", "HTTP 429")
+        db.log_refusal("groq", "rate limited", "HTTP 429")
+        db.log_refusal("gemini", "bad request", "HTTP 400")
+        llm.PROVIDER_ERRORS.clear()                      # what a restart leaves behind
+        row = evals.metrics()["today"]
+        self.assertEqual(row["refusals_by_provider"].get("groq"), 2)
+        self.assertEqual(row["refusals_by_provider"].get("gemini"), 1)
