@@ -84,6 +84,35 @@ def _docx_para(line, bold=False):
     return f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{_x(line)}</w:t></w:r></w:p>'
 
 
+def text_of(name, body):
+    """The text inside a produced file, for the teammate who has to read it.
+
+    read_file used to hand a reviewer the raw bytes of a .docx decoded as utf-8, which is a zip: the reviewer got a
+    page of symbols and honestly answered "I cannot read this", so every goal that produced a Word file and then
+    reviewed it ended unproven. Paragraphs are returned in document order, which is the order a person reads them."""
+    n = (name or "").lower()
+    if n.endswith((".docx", ".pptx", ".xlsx")):
+        import io, re, zipfile
+        part = {"docx": "word/document.xml", "pptx": None, "xlsx": None}
+        if not n.endswith(".docx"):
+            return None, "this office can read .docx text; " + n.rsplit(".", 1)[-1] + " is a format it does not extract"
+        try:
+            with zipfile.ZipFile(io.BytesIO(body)) as z:
+                xml = z.read(part["docx"]).decode("utf-8", "replace")
+        except Exception:
+            return None, "the file is named .docx but it is not a readable Word document"
+        # A paragraph is </w:p>; a line break inside one is <w:br/>. Turn both into newlines BEFORE dropping tags so
+        # the text keeps the shape the author wrote, then drop the tags.
+        xml = xml.replace("<w:br/>", "\n").replace("</w:p>", "\n")
+        text = re.sub(r"<[^>]+>", "", xml)
+        text = (text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                    .replace("&quot;", '"').replace("&apos;", "'"))
+        return "\n".join(ln.strip() for ln in text.splitlines() if ln.strip()), None
+    if n.endswith(BINARY_EXT):
+        return None, "this office cannot read the text inside a " + n.rsplit(".", 1)[-1] + " file"
+    return body.decode("utf-8", "replace"), None
+
+
 def docx_bytes(text):
     """A real .docx from Markdown-ish plain text: the zip Word opens, with RTL where the line is Arabic."""
     body = []

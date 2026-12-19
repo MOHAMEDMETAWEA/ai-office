@@ -176,7 +176,11 @@ def read_file(ctx, a):
     if body is None:
         return (f"Error: {hit['artefact']} is listed on task '{hit['title']}', but its bytes are missing, so there is "
                 f"nothing to read. Say so instead of describing a file you could not open.")
-    text = body.decode("utf-8", "replace")
+    text, why = artefacts.text_of(hit["artefact"], body)
+    if text is None:
+        # A clear refusal is useful; a page of zip symbols is not. The reviewer must be able to say "I cannot read
+        # this format" and have that be true, instead of guessing at what the file might contain.
+        return f"Error: {hit['artefact']} cannot be read as text: {why}. Say so in your answer instead of describing it."
     who = (db.get_employee(hit["owner_id"]) or {}).get("name", "a teammate")
     head = f"File {hit['artefact']} ({len(body)} bytes, {ctype or 'unknown type'}) from {who}'s task '{hit['title']}':"
     if len(text) > MAX_RESULT:
