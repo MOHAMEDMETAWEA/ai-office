@@ -102,12 +102,26 @@ class AChainThatFailedToAnswerIsNotAChainClosedForTheDay(unittest.TestCase):
         self.assertLess(self._resume(tid), time.time() + 600)
 
     def test_every_leg_closed_for_its_own_day_waits_for_the_reset(self):
+        """The reset is the providers', not ours: midnight UTC for OpenRouter and Groq, 08:00 UTC for Google.
+
+        This used to assert the literal "00:15", which was Cairo's midnight - 1h45m before the first provider reset,
+        so the tasks woke to the same closed legs and spent their retries. The sentence still names a time; the time
+        is now at or after the next UTC midnight."""
+        import calendar
         from office import llm
         llm.LAST_ERRORS.append({"ts": int(time.time()), "failures": [
             "openrouter: closed for today (our counter)",
             "groq: closed for today (provider daily limit)"]})
         tid = self._task()
+        before = time.time()
         orchestrator.work_task(db.get_task(tid), ChainLLM(BUSY))
         t = db.get_task(tid)
         self.assertEqual(t["status"], "waiting")
-        self.assertIn("00:15", t["output"])
+        at = self._resume(tid)
+        self.assertGreater(at, before)
+        g = time.gmtime(before)
+        next_utc = calendar.timegm((g.tm_year, g.tm_mon, g.tm_mday, 0, 15, 0, 0, 0, 0))
+        while next_utc <= before:
+            next_utc += 86400
+        self.assertAlmostEqual(at, next_utc, delta=120)
+        self.assertIn(time.strftime("%Y-%m-%d %H:%M", time.localtime(at)), t["output"])
