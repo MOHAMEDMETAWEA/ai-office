@@ -629,6 +629,12 @@ class RouterLLM:
         failures = []
         busy = []                       # providers that said "not now" rather than "not ever"
         for label, p in self._order(system, messages, tools):
+            if tools and PROVIDERS.get(label, {}).get("tools", True) is False:
+                # A provider that refuses every tool call is not capacity for a tool-calling request: asking it
+                # spends a round trip to collect a 400 that the next provider would have answered.
+                failures.append(f"{label}: cannot answer a tool call (scoped to plain completions)")
+                _note_call("skipped_no_tools")
+                continue
             if _health_out(label):
                 failures.append(f"{label}: out after repeated failures"); _note_call("skipped_out")
                 continue
@@ -694,8 +700,14 @@ PROVIDERS = {
              "model": lambda: config.GROQ_MODEL, "daily": lambda: config.DAILY_GROQ},
     "cerebras": {"base": lambda: config.CEREBRAS_BASE_URL, "key": lambda: config.CEREBRAS_API_KEY,
                  "model": lambda: config.CEREBRAS_MODEL, "daily": lambda: config.DAILY_CEREBRAS},
+    # Gemini answers a plain completion but refuses a tool call: "Function call is missing a thought_signature in
+    # functionCall parts" (observed 19 Dec, HTTP 400 on every tool-calling request). The field it wants is one the
+    # OpenAI-compatible shape we speak does not carry back, so this provider cannot serve the agent loop at all - and
+    # a provider that cannot answer costs an attempt on every request. It stays in the table, scoped to calls with
+    # no tools (classification and other plain completions), where it works. Removing that scope is the fix to add
+    # when a real tool-calling Gemini response is available to read the field from; until then, no guessing.
     "gemini": {"base": lambda: config.GEMINI_BASE_URL, "key": lambda: config.GEMINI_API_KEY,
-               "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI},
+               "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI, "tools": False},
     "huggingface": {"base": lambda: config.HF_BASE_URL, "key": lambda: config.HF_TOKEN,
                     "model": lambda: config.HF_MODEL, "daily": lambda: config.DAILY_HF},
     "together": {"base": lambda: config.TOGETHER_BASE_URL, "key": lambda: config.TOGETHER_API_KEY,
