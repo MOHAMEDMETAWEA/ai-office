@@ -94,3 +94,21 @@ class TheReportFollowsTheBoard(unittest.TestCase):
         orchestrator._refresh_goal_report(gid)
         second = db.get_goal(gid)
         self.assertNotEqual(first["report"], second["report"], "the sentence kept a time that had already passed")
+
+
+class AQueuedGoalCannotDisagreeWithItself(unittest.TestCase):
+    """The sentence a queued goal shows is derived from the field the drain uses, so they cannot drift apart."""
+
+    def setUp(self): fresh()
+
+    def test_the_text_shows_the_time_the_drain_will_use(self):
+        from office import server
+        gid = db.create_goal("اكتب 3 نصائح")
+        at = time.time() + 1800
+        db.meta_put(f"resume_goal:{gid}", str(at))
+        db.update_goal(gid, "queued", "نص قديم يقول 00:25")
+        g = server.goal_view(db.get_goal(gid))
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+        self.assertIn(when, g["report"])
+        self.assertNotIn("00:25", g["report"])
+        self.assertEqual(g["resume_at"], int(at))
