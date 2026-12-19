@@ -124,7 +124,16 @@ def to_openai_messages(system, messages):
         else:
             if isinstance(c, str): out.append({"role": "assistant", "content": c}); continue
             text = "".join(b.get("text", "") for b in c if b["type"] == "text")
-            calls = [{"id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": json.dumps(b.get("input") or {})}} for b in c if b["type"] == "tool_use"]
+            calls = []
+            for b in c:
+                if b["type"] != "tool_use": continue
+                call = {"id": b["id"], "type": "function",
+                        "function": {"name": b["name"], "arguments": json.dumps(b.get("input") or {})}}
+                # Whatever the provider put beside this call goes back with it. Gemini stamps every tool call with
+                # a thought_signature and refuses the next request without it; a client that rebuilds the message
+                # from the four fields it understands drops the field and cannot run a tool loop at all.
+                if b.get("extra_content"): call["extra_content"] = b["extra_content"]
+                calls.append(call)
             msg = {"role": "assistant", "content": text or ("" if not calls else None)}
             if calls: msg["tool_calls"] = calls
             out.append(msg)
@@ -279,7 +288,12 @@ class OpenAICompatLLM:
             except ValueError: inp = {}
             if not isinstance(inp, dict): inp = {}
             cid = c.get("id") or f"call_{n}"
-            raw.append({"type": "tool_use", "id": cid, "name": fn.get("name", ""), "input": inp}); blocks.append(Block("tool_use", id=cid, name=fn.get("name", ""), input=inp))
+            call_block = {"type": "tool_use", "id": cid, "name": fn.get("name", ""), "input": inp}
+            # The provider's own field, kept rather than dropped: Gemini's thought_signature arrives here and is
+            # the only thing that lets the next turn of a tool loop be accepted. It is written back by
+            # to_openai_messages; nothing else in the office reads it.
+            if c.get("extra_content"): call_block["extra_content"] = c["extra_content"]
+            raw.append(call_block); blocks.append(Block("tool_use", id=cid, name=fn.get("name", ""), input=inp))
         if not raw: raw = [{"type": "text", "text": ""}]; blocks = [Block("text", text="")]
         has_calls = any(b.type == "tool_use" for b in blocks)
         stop = "tool_use" if has_calls else ("max_tokens" if ch.get("finish_reason") == "length" else "end_turn")
@@ -563,6 +577,20 @@ def calls_by_outcome():
         return dict(_CALLS_BY_OUTCOME)
 
 
+_DAY_WINDOW = re.compile(r"per[ -]?day|per-day|\bdaily\b|\btpd\b|tokens per day|requests per day")
+
+
+def day_window(text):
+    """True only when the provider's own words name a day as the window it refused on.
+
+    A refusal is a statement about a window, and the window decides the response. "Please try again in 21.5s" is a
+    queue: the provider is busy for a minute, and closing it until midnight throws away every call it had left.
+    "tokens per day (TPD)" is a quota: waiting inside the same day cannot fix it, so it is closed and the chain
+    climbs. The two are told apart by what the provider wrote, never by the status code, because both arrive as 429.
+    """
+    return bool(_DAY_WINDOW.search(str(text or "").lower()))
+
+
 _HEALTH = {}
 _HEALTH_LOCK = threading.Lock()
 FAILS_BEFORE_OUT = 3
@@ -618,6 +646,17 @@ class RouterLLM:
     def _order(self, system, messages, tools):
         """Big requests go to the providers that accept them first; small ones keep the fast free key in front."""
         est = self.request_tokens(system, messages, tools)
+        if not tools:
+            # A request that needs no tools (planning, classification) can be answered by any provider, so it goes
+            # where there is the most left: the leg that can answer a tool call is the scarce one, and a plan that
+            # spends it leaves the tasks it just created with nothing to run on.
+            def headroom(lp):
+                label = lp[0]
+                cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
+                if not cap: return 1.0
+                if exhausted(label) or spent(label) >= cap: return -1.0
+                return (cap - spent(label)) / float(cap)
+            return sorted(self.providers, key=headroom, reverse=True)
         if est <= config.LARGE_REQUEST_TOKENS:
             return self.providers
         big = [lp for lp in self.providers if lp[0] in config.LARGE_REQUEST_PROVIDERS]
@@ -656,8 +695,13 @@ class RouterLLM:
                     PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label, "error": msg[:300]})
                     del PROVIDER_ERRORS[:-20]
                 _persist_refusal(label, "refused", msg)
-                if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
-                    exhaust(label, "provider 402" if "402" in msg else "provider daily limit", msg, model=asked)
+                if "402" in msg:
+                    exhaust(label, "provider 402", msg, model=asked)
+                elif day_window(msg):
+                    # Only the provider's own words about a day close it for the day. A per-minute refusal is a
+                    # queue: on 19 Dec a tokens-per-minute 429 closed groq with 963 of its 1000 calls unspent, and
+                    # the office spent the rest of the morning with one leg.
+                    exhaust(label, "provider daily limit", msg, model=asked)
                 elif "429" in msg or "rate limit" in low:
                     # A 429 is a signal to move on, not a reason to wait in front of the next provider. The old
                     # code slept twenty seconds here and asked the same provider again before trying anyone else,
@@ -701,14 +745,13 @@ PROVIDERS = {
              "model": lambda: config.GROQ_MODEL, "daily": lambda: config.DAILY_GROQ},
     "cerebras": {"base": lambda: config.CEREBRAS_BASE_URL, "key": lambda: config.CEREBRAS_API_KEY,
                  "model": lambda: config.CEREBRAS_MODEL, "daily": lambda: config.DAILY_CEREBRAS},
-    # Gemini answers a plain completion but refuses a tool call: "Function call is missing a thought_signature in
-    # functionCall parts" (observed 19 Dec, HTTP 400 on every tool-calling request). The field it wants is one the
-    # OpenAI-compatible shape we speak does not carry back, so this provider cannot serve the agent loop at all - and
-    # a provider that cannot answer costs an attempt on every request. It stays in the table, scoped to calls with
-    # no tools (classification and other plain completions), where it works. Removing that scope is the fix to add
-    # when a real tool-calling Gemini response is available to read the field from; until then, no guessing.
+    # Gemini refused every tool call on 19 Dec: "Function call is missing a thought_signature in functionCall
+    # parts" (HTTP 400). The signature is not a field of the call - it arrives beside it, in the response's
+    # extra_content, and has to be sent back with the assistant message. The client dropped it, so this provider
+    # was scoped out of tool calls and the office was left with one leg that could answer one. It is kept on the
+    # raw block now and written back in to_openai_messages, so the second leg can serve the agent loop.
     "gemini": {"base": lambda: config.GEMINI_BASE_URL, "key": lambda: config.GEMINI_API_KEY,
-               "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI, "tools": False},
+               "model": lambda: config.GEMINI_MODEL, "daily": lambda: config.DAILY_GEMINI},
     "huggingface": {"base": lambda: config.HF_BASE_URL, "key": lambda: config.HF_TOKEN,
                     "model": lambda: config.HF_MODEL, "daily": lambda: config.DAILY_HF},
     "together": {"base": lambda: config.TOGETHER_BASE_URL, "key": lambda: config.TOGETHER_API_KEY,

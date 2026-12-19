@@ -833,6 +833,18 @@ def _plan_tasks(payload, gm, goal_id):
     return made, rejected
 
 
+def plan_key(gm, goal_text):
+    """A digest of the three things a plan depends on: the office, the team that will do it, and the words asked.
+
+    The team is part of the key because the same sentence planned for a different roster is a different plan, and a
+    cached one would hand work to a role that no longer exists. Normalising the words keeps a trailing space or a
+    doubled space from buying the same plan twice."""
+    import hashlib
+    roster = roster_text(gm["id"])
+    words = " ".join(str(goal_text or "").lower().split())
+    return hashlib.sha1(((tenancy.active() or "") + "|" + roster + "|" + words).encode("utf-8")).hexdigest()
+
+
 def plan_once(gm, goal_text, llm, goal_id):
     """The whole plan from one model call.
 
@@ -841,6 +853,20 @@ def plan_once(gm, goal_text, llm, goal_id):
     while the work is happening. One call returns the plan as data: it is faster, and the plan can be read and
     judged in one place instead of being reconstructed from a chat log."""
     prompt = PLAN_JSON.format(goal=goal_text, roster=roster_text(gm["id"]), n=config.MAX_TASKS_PER_GOAL)
+    key = plan_key(gm, goal_text)
+    cached = db.plan_cache_get(key)
+    if cached:
+        try: payload = json.loads(cached)
+        except Exception: payload = None
+        if payload:
+            made, rejected = _plan_tasks(payload, gm, goal_id)
+            if made:
+                # The same request, answered from the stored plan: no model call, no plan tokens. Recorded in the
+                # audit trail as what it is, because a plan that appears without a call must not look like one.
+                try: db.log_tool(None, gm["id"], "plan", {"goal": goal_text[:300], "cached": True},
+                                 f"{made} task(s) from a stored plan", goal_id)
+                except Exception: pass
+                return made, rejected
     r = llm.complete("You are the General Manager of a small company. You answer with JSON.",
                      [{"role": "user", "content": prompt}], None, None, 2500)
     text = "".join(getattr(b, "text", "") for b in (getattr(r, "blocks", None) or [])
@@ -867,6 +893,10 @@ def plan_once(gm, goal_text, llm, goal_id):
         _plan_note(goal_id, "the plan reply was not JSON", text)
         return 0, []
     made, rejected = _plan_tasks(payload, gm, goal_id)
+    if made:
+        # Stored only after it produced tasks: a reply that planned nothing is not worth repeating, and caching it
+        # would make the second attempt fail the same way with no model call to blame.
+        db.plan_cache_put(key, json.dumps(payload, ensure_ascii=False))
     if not made: _plan_note(goal_id, "the plan JSON carried no usable tasks", text)
     # The planner stopped appearing in the audit trail the day planning became one JSON reply instead of a
     # create_task tool call per task: the export named every employee except the one who decided the work. The

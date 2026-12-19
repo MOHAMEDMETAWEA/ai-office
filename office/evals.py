@@ -124,6 +124,9 @@ def metrics():
                       "provider_calls": {p["provider"]: {"spent": p.get("spent_today"), "daily": p.get("daily")}
                                          for p in (llm.provider_report() or [])},
                       "artefacts": files_today, "artefacts_open": files_open,
+                      # Plans answered from the store instead of bought. It is the number that says whether the
+                      # cache is doing anything: a repeated goal should cost no plan call at all.
+                      "plan_cache_hits": db.plan_cache_hits_since(day),
                       "calls_per_completed_task": (round(steps / done, 2) if done else None)},
             "completed_tasks": done, "reworked_tasks": reworked,
             "calls_per_completed_task": (round(steps / done, 2) if done else None),

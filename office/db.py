@@ -266,6 +266,7 @@ def clear_artefact(tid):
 _STORE_READY = set()
 
 _REFUSALS_READY = set()
+_PLAN_CACHE_READY = set()
 
 
 def ensure_refusal_log():
@@ -299,6 +300,52 @@ def refusals_since(since):
                                                  "WHERE ts >= ? GROUP BY provider", (since,))}
     except Exception:
         return {}
+
+
+def ensure_plan_cache():
+    """The table a repeated plan is kept in, created on first use in any database.
+
+    The demo's goals are asked again and again - by the owner testing, by visitors trying the same example - and
+    every one of them paid for a fresh plan. A plan for the same words, with the same team, is the same plan: the
+    second one is read instead of bought. Keyed by a digest, so the words themselves are not copied into a second
+    table."""
+    key = ("pg", tenancy.pg_schema(tenancy.active())) if sql.backend() == "postgres" else ("sqlite", tenancy.db_path())
+    if key in _PLAN_CACHE_READY:
+        return
+    x("CREATE TABLE IF NOT EXISTS plan_cache(id TEXT PRIMARY KEY, plan TEXT, hits INTEGER, ts REAL)")
+    _PLAN_CACHE_READY.add(key)
+
+
+def plan_cache_get(k):
+    """The stored plan for this key, or None. Reading it counts as a hit."""
+    try:
+        ensure_plan_cache()
+        rows = q("SELECT plan, hits FROM plan_cache WHERE id = ?", (k,))
+        if not rows:
+            return None
+        x(sql.insert_or_replace("plan_cache", ["id", "plan", "hits", "ts"]),
+          (k, rows[0]["plan"], int(rows[0].get("hits") or 0) + 1, time.time()))
+        return rows[0]["plan"]
+    except Exception:
+        return None
+
+
+def plan_cache_put(k, plan_json):
+    """Remember a plan that produced tasks, so the same request does not pay for it twice."""
+    try:
+        ensure_plan_cache()
+        x(sql.insert_or_replace("plan_cache", ["id", "plan", "hits", "ts"]), (k, plan_json, 0, time.time()))
+    except Exception:
+        pass
+
+
+def plan_cache_hits_since(since):
+    """How many times a stored plan was reused at or after `since`."""
+    try:
+        ensure_plan_cache()
+        return int((q1("SELECT COALESCE(SUM(hits),0) n FROM plan_cache WHERE ts >= ?", (since,)) or {}).get("n") or 0)
+    except Exception:
+        return 0
 
 
 def ensure_artefact_store():
