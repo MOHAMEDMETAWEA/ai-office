@@ -52,6 +52,12 @@ LLM_CHAIN = os.getenv("LLM_CHAIN", "")
 HF_BASE_URL = os.getenv("HF_BASE_URL", "https://router.huggingface.co/v1")
 HF_TOKEN = os.getenv("HF_TOKEN", "")
 HF_MODEL = os.getenv("HF_MODEL", "Qwen/Qwen2.5-7B-Instruct")
+# How many calls this office will make to OpenRouter in a day. The default is not ours to invent: OpenRouter's own
+# published rule (openrouter.ai/docs/faq) is "If you have purchased at least 10 credits, your free model rate limit
+# will be 1000 requests per day. Otherwise, you will be rate limited to 50 free model API requests per day." A cap
+# above the provider's own ceiling collects refusals; a cap below it stops the office early. This number should equal
+# what the account can actually serve, and it is reported in /api/metrics beside the spend so the two are read
+# together: at 12.9 calls per completed task, 50 calls a day is one goal, and 800 is about nineteen.
 DAILY_OPENROUTER = _i("DAILY_OPENROUTER", 50)
 DAILY_GROQ = _i("DAILY_GROQ", 1000)
 # The product limit is goals per month, per the plan. The call budget above is a safety valve for a runaway loop,

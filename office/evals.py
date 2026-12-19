@@ -119,6 +119,10 @@ def metrics():
                       "clean_completions": clean,
                       "calls_per_completed_goal": (round(steps_today / completed_today, 2) if completed_today else None),
                       "refusals_by_provider": refusals,
+                      # The ceiling beside the spend. "50 of 50" is a stop the office chose; a bare count read as a
+                      # provider refusal for a whole morning on 19 Dec, and the two numbers together cannot.
+                      "provider_calls": {p["provider"]: {"spent": p.get("spent_today"), "daily": p.get("daily")}
+                                         for p in (llm.provider_report() or [])},
                       "artefacts": files_today, "artefacts_open": files_open,
                       "calls_per_completed_task": (round(steps / done, 2) if done else None)},
             "completed_tasks": done, "reworked_tasks": reworked,
