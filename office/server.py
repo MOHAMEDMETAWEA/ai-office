@@ -533,6 +533,21 @@ def goal_view(g, missing=()):
     if g.get("status") == "done" and missing:
         g["status"] = "needs_attention"
         g["file_missing"] = len(missing)
+    if g.get("status") == QUEUED:
+        # The time a queued goal will try again is stored once, in the field the drain compares against the clock.
+        # The sentence used to be stored beside it and drifted: one goal read 02:05 in its field and 00:25 in its
+        # text, which is two parts of the product disagreeing about the same goal. The text is now derived from the
+        # field at read time, so it cannot say anything the drain is not about to do.
+        at = orchestrator.goal_resume_at(g["id"])
+        if at:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+            ar = bool(orchestrator.AR.search(g.get("text") or ""))
+            g["report"] = (f"المكتب مشغول دلوقتي، فمفيش حاجة اتخطّطت لسه. الهدف محفوظ في الطابور وهيرجع لوحده حوالي **{when}**، "
+                           "ومش محتاج تعمله حاجة، ومفيش حاجة اتخصمت." if ar else
+                           "The office is busy right now, so nothing has been planned yet. This goal is saved in the "
+                           f"queue and starts by itself around **{when}**; there is nothing for you to do, and nothing "
+                           "was charged.")
+            g["resume_at"] = int(at)
     return g
 
 
