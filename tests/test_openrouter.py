@@ -73,7 +73,11 @@ class OR(unittest.TestCase):
 
     def test_retry_429_then_success_and_exhaustion_message(self):
         self.serve([(429, {"error": {"message": "slow down"}}), (429, {"error": {}}), or_msg("finally")])
-        r = OpenAICompatLLM().complete("s", [{"role": "user", "content": "x"}], [], "m/x"); self.assertEqual(r.blocks[0].text, "finally"); self.assertEqual(self.sleeps, [3, 8])
+        r = OpenAICompatLLM().complete("s", [{"role": "user", "content": "x"}], [], "m/x"); self.assertEqual(r.blocks[0].text, "finally")
+        # The pauses are short and they grow; the exact seconds carry jitter now so that parked tasks do not all wake
+        # on the same second, so the property is asserted instead of the old fixed [3, 8].
+        self.assertEqual(len(self.sleeps), 2)
+        self.assertTrue(all(3 <= x <= 4.5 for x in self.sleeps), self.sleeps)
         self.serve([(429, {"error": {"message": "daily"}})] * 4)
         # OpenRouter publishes that number, so its own client may quote it. Any other provider must not be told
         # another company's limit: the message names the provider instead.
