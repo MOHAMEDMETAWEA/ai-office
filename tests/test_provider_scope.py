@@ -70,3 +70,11 @@ class AClosureNamesTheModelItWasAbout(unittest.TestCase):
         from office import llm as _llm
         _llm.exhaust("groq", "provider daily limit", "per day")
         self.assertIsNotNone(_llm.exhausted("groq", "llama-3.3-70b-versatile"))
+    def test_a_legacy_402_closure_does_not_block_a_free_model(self):
+        """A closure recorded before the model was part of the record still says "no credit", and a free model
+        needs none. Observed 19 Dec: a paid-model 402 from the morning kept every :free model closed all day."""
+        from office import llm as _llm
+        with _llm._SPENT_LOCK:
+            _llm._EXHAUSTED[("openrouter", _llm._day())] = {"reason": "provider 402", "at": 0, "detail": ""}
+        self.assertIsNone(_llm.exhausted("openrouter", "z-ai/glm-5.3:free"))
+        self.assertIsNotNone(_llm.exhausted("openrouter", "openai/gpt-oss-120b"))

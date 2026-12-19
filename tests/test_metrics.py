@@ -103,3 +103,38 @@ class TheDayIsTheReadersDay(unittest.TestCase):
         db.x("UPDATE goals SET created_at=? WHERE id=?", (evals.day_start() - 1800, gid))   # 23:30 the night before
         row = evals.metrics()["today"]
         self.assertEqual(row["goals"], 0)
+
+class TheRowComparedDayToDay(unittest.TestCase):
+    """Goals asked for, goals that finished, what a finished goal cost, and who refused.
+
+    The row is what tomorrow compares against: without it every morning re-derives the same numbers by hand, and a
+    provider that refused all day looks exactly like a quiet one.
+    """
+
+    def setUp(self):
+        helpers.fresh()
+        self.gm = db.employee_by_role("General Manager")
+
+    def test_it_counts_a_goal_that_finished_and_the_calls_it_took(self):
+        gid = db.create_goal("اكتب نصائح في ملف Word")
+        t = db.create_task(gid, "Draft", "write", self.gm["id"], self.gm["id"])
+        artefacts.write(t["id"], "tips.docx", "نصيحة")
+        db.update_task(t["id"], "done", "wrote it")
+        db.update_goal(gid, "done", "done")
+        db.log_run("run1", self.gm["id"], t["id"], gid, 4, 100, 50, "ok")
+        row = evals.metrics()["today"]
+        self.assertEqual(row["goals_started"], 1)
+        self.assertEqual(row["goals_completed"], 1)
+        self.assertEqual(row["calls_per_completed_goal"], 4.0)
+        self.assertEqual(row["clean_completions"], 1)
+
+    def test_refusals_are_counted_per_provider_for_today(self):
+        from office import llm
+        llm.PROVIDER_ERRORS.clear()
+        llm.PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": "groq", "error": "HTTP 429"})
+        llm.PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": "groq", "error": "HTTP 429"})
+        llm.PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": "gemini", "error": "HTTP 400"})
+        row = evals.metrics()["today"]
+        self.assertEqual(row["refusals_by_provider"].get("groq"), 2)
+        self.assertEqual(row["refusals_by_provider"].get("gemini"), 1)
+        llm.PROVIDER_ERRORS.clear()
