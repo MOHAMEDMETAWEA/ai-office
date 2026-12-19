@@ -529,11 +529,28 @@ def board_tasks(rows, stored=None):
     return rows, missing
 
 
+_PARK = ("هيرجع لوحده", "محفوظ في الطابور", "comes back by itself", "saved in the queue")
+
+
+def _park_sentence(text):
+    """True when a stored report is only a promise to come back later, in either language this office speaks."""
+    t = text or ""
+    return any(m in t for m in _PARK)
+
+
 def goal_view(g, missing=()):
     """A goal as the board has to show it: never "done" while a file it promised cannot be fetched."""
     if not g:
         return g
     g = dict(g)
+    # A park sentence is a promise with a time in it, not history. Once the goal is no longer queued the promise has
+    # either been kept or broken, and repeating it tells the customer to wait for something that already happened -
+    # the live board on 19 Dec showed "it comes back around 00:25, there is nothing for you to do" under a goal
+    # whose tasks had already run and come back unproven. The rows say what happened, so the rows write the report.
+    if g.get("status") != QUEUED and _park_sentence(g.get("report")):
+        rows = db.list_tasks(g["id"])
+        if rows:
+            g["report"] = orchestrator.board_report(g["id"], rows, arabic=bool(orchestrator.AR.search(g.get("text") or "")))
     # A goal saved by an older build can still be stored as "needs attention" while its only unfinished work is
     # parked on the provider. The badge is read from the same rows the report is, so the two cannot disagree.
     if g.get("status") == "needs_attention" and not missing:
