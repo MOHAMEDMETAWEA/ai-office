@@ -76,12 +76,39 @@ def _x(t):
     return (t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-def _docx_para(line, bold=False):
-    rtl = bool(ARABIC.search(line))
+# Markdown is a format for a screen. A document that carries it is the office handing its customer its own
+# plumbing: the first Word file this office delivered opened with "**التاريخ:** 2026-12-19". The marks are turned
+# into what Word draws (a bold run, plain text, a link written out) at write time, so the file is the deliverable
+# and not the source of one.
+_MARKS = re.compile(r"\*\*(.+?)\*\*|__(.+?)__|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)")
+_RULE = re.compile(r"^\s*([-*_])\1{2,}\s*$")
+
+
+def _run(text, bold=False):
+    rtl = bool(ARABIC.search(text))
     rpr = ("<w:rPr>" + ("<w:b/>" if bold else "") +
            ('<w:rtl/><w:lang w:bidi="ar-EG"/>' if rtl else "") + "</w:rPr>")
+    return f'<w:r>{rpr}<w:t xml:space="preserve">{_x(text)}</w:t></w:r>'
+
+
+def _runs(line, bold=False):
+    """One line as Word runs: **bold** becomes bold, `code` becomes plain, [text](url) is written out."""
+    out, pos = [], 0
+    for m in _MARKS.finditer(line or ""):
+        if m.start() > pos: out.append(_run(line[pos:m.start()], bold))
+        strong, strong2, code, label, url = m.groups()
+        if strong or strong2: out.append(_run(strong or strong2, True))
+        elif code: out.append(_run(code, bold))
+        else: out.append(_run(f"{label} ({url})", bold))
+        pos = m.end()
+    if pos < len(line or ""): out.append(_run(line[pos:], bold))
+    return "".join(out) or _run("", bold)
+
+
+def _docx_para(line, bold=False):
+    rtl = bool(ARABIC.search(line))
     ppr = "<w:pPr><w:bidi/></w:pPr>" if rtl else ""
-    return f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{_x(line)}</w:t></w:r></w:p>'
+    return f'<w:p>{ppr}{_runs(line, bold)}</w:p>'
 
 
 def text_of(name, body):
@@ -118,6 +145,8 @@ def docx_bytes(text):
     body = []
     for ln in (text or "").replace("\r\n", "\n").split("\n"):
         s = ln.rstrip()
+        if _RULE.match(s): continue                    # a horizontal rule is a screen decoration, not a line of text
+        s = re.sub(r"^\s*>\s?", "", s)                 # a quote is still the words; the ">" is the markdown
         if not s:
             body.append("<w:p/>"); continue
         if s.startswith("# "):

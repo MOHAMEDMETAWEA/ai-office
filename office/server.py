@@ -538,7 +538,16 @@ def goal_view(g, missing=()):
         # The sentence used to be stored beside it and drifted: one goal read 02:05 in its field and 00:25 in its
         # text, which is two parts of the product disagreeing about the same goal. The text is now derived from the
         # field at read time, so it cannot say anything the drain is not about to do.
-        at = orchestrator.goal_resume_at(g["id"])
+        #
+        # A goal can now be queued with work already done (the rest parked on the provider). "Nothing has been
+        # planned yet" would then be false, so a goal with finished tasks gets the report built from its rows.
+        at = orchestrator.resume_at(g["id"])
+        done = [t for t in db.list_tasks(g["id"]) if t["status"] == "done"]
+        if done:
+            ar = bool(orchestrator.AR.search(g.get("text") or ""))
+            g["report"] = orchestrator.board_report(g["id"], db.list_tasks(g["id"]), arabic=ar)
+            if at: g["resume_at"] = int(at)
+            return g
         if at:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
             ar = bool(orchestrator.AR.search(g.get("text") or ""))

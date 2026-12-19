@@ -553,6 +553,34 @@ def _in_company(tenant, user, llm, ctx):
     return run
 
 
+def goal_status(tasks, delivered=False):
+    """The goal's state, from the same rows the report is read from.
+
+    A task parked on the provider is a wait, and a goal whose only unfinished work is parked is waiting too. It used
+    to be "needs_attention" unless *every* task was waiting, so a goal with one finished file and three parked tasks
+    asked the customer to look at something that needed nothing from them - the alarm that teaches people to ignore
+    alarms. Only work that a person can act on makes a goal need attention.
+    """
+    if delivered: return "done"
+    rest = [t for t in tasks if t["status"] != "done"]
+    if rest and all(t["status"] == "waiting" for t in rest): return "queued"
+    return "needs_attention"
+
+
+def resume_at(goal_id):
+    """The soonest time this goal comes back by itself: its own park time, or the latest parked task's."""
+    at = goal_resume_at(goal_id)
+    try:
+        for t in db.list_tasks(goal_id):
+            if t["status"] != "waiting": continue
+            row = db.q1("SELECT v FROM meta WHERE k=?", (f"resume:{t['id']}",)) or {}
+            try: at = max(at, float(row.get("v") or 0))
+            except (TypeError, ValueError): pass
+    except Exception:
+        pass
+    return at
+
+
 def board_report(goal_id, tasks, arabic=False):
     """What actually happened, read from the board rather than from the last thing that failed.
 
@@ -636,10 +664,7 @@ def execute_goal(goal_id, llm):
     missing = artefacts.missing_in(tasks)
     text = text + integrity_note(tasks, missing, goal.get("text", ""))
     delivered = all(t["status"] == "done" for t in tasks) and not missing
-    waiting = [t for t in tasks if t["status"] == "waiting"]
-    # Every task parked on the provider is a goal that comes back by itself, not a goal that needs a person: it is
-    # queued, and the page can say so, instead of "needs attention" for work nobody can act on.
-    status = "done" if delivered else ("queued" if waiting and len(waiting) == len(tasks) else "needs_attention")
+    status = goal_status(tasks, delivered)
     db.update_goal(goal_id, status, text)
     events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
     return db.get_goal(goal_id)
