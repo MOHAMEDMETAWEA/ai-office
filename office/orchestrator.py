@@ -470,19 +470,25 @@ def resume_waiting(llm=None, start=None):
         tenant, user = tenancy.active(), tenancy.acting_user()
         def _run(tid=t["id"], tenant=tenant, user=user, llm=llm):
             with tenancy.scoped(tenant, user):
-                work_task(db.get_task(tid), llm or _llm_module().get_llm())
+                task = db.get_task(tid)
+                work_task(task, llm or _llm_module().get_llm())
+                # The resumed task has just changed the board, and nobody else will look at this goal again: the
+                # request that started it is long gone. Without this the goal kept the sentence it had while it was
+                # queued - "it comes back around 00:25" - after it had already come back and run.
+                _refresh_goal_report(task["goal_id"], force=True)
         threading.Thread(target=_run, daemon=True).start()
     return started
 
 
-def _refresh_goal_report(goal_id):
+def _refresh_goal_report(goal_id, force=False):
     """Keep the goal's own sentence true after its tasks change state.
 
     The report was written once, when the review ran. A task that later parked again - "it comes back around 00:15" -
     left the sentence naming a moment that had already passed, while the task itself had moved to tomorrow. The board
     is the truth and the report is derived from it, so any change to a task refreshes it."""
     goal = db.get_goal(goal_id)
-    if not goal or goal["status"] in ("in_progress", "done", "refused", "answered", "needs_clarification"): return
+    if not goal or goal["status"] in ("done", "refused", "answered", "needs_clarification"): return
+    if goal["status"] == "in_progress" and not force: return
     tasks = db.list_tasks(goal_id)
     if not tasks: return
     ar = bool(AR.search(goal.get("text") or ""))
@@ -563,19 +569,24 @@ def board_report(goal_id, tasks, arabic=False):
         try: at = max(at, float(row.get("v") or 0))
         except (TypeError, ValueError): pass
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at else ""
+    # A task that ran and came back unproven is not a task that did not run. Counting only done and waiting made the
+    # report say "no task ran" over a board where three tasks had run and one had produced a file.
+    unproven = [t for t in tasks if t["status"] in ("unproven", "blocked")]
     if arabic:
         parts = [f"خلصت {len(done)} من {len(tasks)} مهمة."]
         if files: parts.append("الملفات: " + "، ".join(files) + ".")
+        if unproven: parts.append(f"{len(unproven)} مهمة اشتغلت ومااتأكدتش من نتيجتها (ناقصة دليل).")
         if waiting:
             parts.append(f"{len(waiting)} مهمة مستنية المزوّد" + (f"، وهترجع لوحدها حوالي **{when}**" if when else "") + ".")
-        if not done and not waiting: parts.append("مفيش مهمة اشتغلت.")
+        if not done and not waiting and not unproven: parts.append("مفيش مهمة اشتغلت.")
         parts.append("مفيش حاجة اتخصمت.")
         return " ".join(parts)
     parts = [f"{len(done)} of {len(tasks)} tasks finished."]
     if files: parts.append("Files: " + ", ".join(files) + ".")
+    if unproven: parts.append(f"{len(unproven)} task(s) ran but their result was not proven.")
     if waiting:
         parts.append(f"{len(waiting)} task(s) are waiting on the provider" + (f" and resume around **{when}**" if when else "") + ".")
-    if not done and not waiting: parts.append("No task ran.")
+    if not done and not waiting and not unproven: parts.append("No task ran.")
     parts.append("Nothing was charged.")
     return " ".join(parts)
 
