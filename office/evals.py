@@ -66,11 +66,24 @@ def metrics():
     # the queue is drained at boot and every few minutes, so a day in the queue means the drain is not running.
     stale = db.q1("SELECT COUNT(*) n FROM goals WHERE status='queued' AND created_at < ?",
                   (time.time() - 86400,))["n"]
+    # The daily row, from the tables. It answers the four questions a person asks about a day of this office: how
+    # many goals were asked for, how many finished with nothing left over, how many files came out, and how many of
+    # those files belong to work that is still open. Counting "done" alone hid the difference between a goal that
+    # finished and a goal that produced a file and then could not be proven.
+    day = time.mktime(time.strptime(time.strftime("%Y-%m-%d"), "%Y-%m-%d"))
+    goals_today = db.q1("SELECT COUNT(*) n FROM goals WHERE created_at >= ?", (day,))["n"]
+    clean = db.q1("SELECT COUNT(*) n FROM goals g WHERE g.created_at >= ? AND g.status='done' AND NOT EXISTS "
+                  "(SELECT 1 FROM tasks t WHERE t.goal_id=g.id AND t.status<>'done')", (day,))["n"]
+    files_today = db.q1("SELECT COUNT(*) n FROM tasks WHERE artefact IS NOT NULL AND artefact<>'' AND created_at >= ?",
+                        (day,))["n"]
+    files_open = db.q1("SELECT COUNT(*) n FROM tasks WHERE artefact IS NOT NULL AND artefact<>'' AND status<>'done'")["n"]
     return {"employees": per, "tasks_by_status": by_status, "eval_avg": round(ev["avg"], 2), "evals": ev["n"],
             "queued_over_a_day": stale,
             # The last time the resume loop ran and what it saw. A parked task's page says it comes back by itself;
             # without this line nobody can tell a loop that is not running from a loop that runs and sees nothing.
             "last_resume": (db.q1("SELECT v FROM meta WHERE k='last_resume'") or {}).get("v", ""),
+            "today": {"goals": goals_today, "clean_completions": clean, "artefacts": files_today,
+                      "artefacts_open": files_open, "calls_per_completed_task": (round(steps / done, 2) if done else None)},
             "completed_tasks": done, "reworked_tasks": reworked,
             "calls_per_completed_task": (round(steps / done, 2) if done else None),
             "total_cost_usd": round(sum(p["cost_usd"] for p in per), 4), "llm_calls_today": calls, "daily_limit": config.daily_limit(),
