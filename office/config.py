@@ -59,7 +59,10 @@ HF_MODEL = os.getenv("HF_MODEL", "Qwen/Qwen2.5-7B-Instruct")
 # what the account can actually serve, and it is reported in /api/metrics beside the spend so the two are read
 # together: at 12.9 calls per completed task, 50 calls a day is one goal, and 800 is about nineteen.
 DAILY_OPENROUTER = _i("DAILY_OPENROUTER", 50)
-DAILY_GROQ = _i("DAILY_GROQ", 1000)
+# OBSERVED: groq refused with "tokens per day (TPD)" on 19 Dec 2026 after 37 calls of this office's work. Its
+# real ceiling is tokens, not calls, so a call count can only be the index at which it stopped - which is what
+# this is. Raising it without a new observation would claim calls the key does not have.
+DAILY_GROQ = _i("DAILY_GROQ", 37)
 # The product limit is goals per month, per the plan. The call budget above is a safety valve for a runaway loop,
 # not a product limit: a customer who bought 40 goals may run five in one day and none the next.
 GOALS_PER_MONTH = _i("GOALS_PER_MONTH", 40)
@@ -81,7 +84,10 @@ LARGE_REQUEST_PROVIDERS = [p.strip() for p in os.getenv("LARGE_REQUEST_PROVIDERS
 # Workspaces we run ourselves. Their experiments must not eat a customer's allowance.
 TEST_TENANTS = [t.strip() for t in os.getenv("TEST_TENANTS", "").split(",") if t.strip()]
 DAILY_CEREBRAS = _i("DAILY_CEREBRAS", 1000)
-DAILY_GEMINI = _i("DAILY_GEMINI", 200)
+# OBSERVED, not published: on 19 Dec 2026 this key answered HTTP 429 "You exceeded your current quota" on its
+# 14th call of the day while the office's counter read 13 of 200. A ceiling we invented is worse than none - it
+# reports capacity the provider will refuse - so the number here is the call index of the first refusal, dated.
+DAILY_GEMINI = _i("DAILY_GEMINI", 13)
 DAILY_HF = _i("DAILY_HF", 100)
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")

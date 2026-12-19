@@ -596,7 +596,8 @@ def calls_by_outcome():
         return dict(_CALLS_BY_OUTCOME)
 
 
-_DAY_WINDOW = re.compile(r"per[ -]?day|per-day|\bdaily\b|\btpd\b|tokens per day|requests per day")
+_DAY_WINDOW = re.compile(r"per[ -]?day|per-day|\bdaily\b|\btpd\b|tokens per day|requests per day|"
+                          r"exceeded your current quota|insufficient quota|check your plan and billing")
 
 
 def day_window(text):
@@ -921,6 +922,21 @@ def _persist_refusal(provider, reason, detail=""):
         _db.log_refusal(provider, reason, detail)
     except Exception:
         pass
+
+
+def open_legs(tools=True):
+    """The providers that could answer a request right now, by the same rules complete() uses.
+
+    The caller needs this before it accepts work: a chain whose every leg is closed by its own day cannot serve the
+    goal, and telling the person at submit time is honest, while planning the work and parking it until midnight
+    looks like the product and is not."""
+    out = []
+    for label, _p in _chain():
+        if tools and PROVIDERS.get(label, {}).get("tools", True) is False: continue
+        cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
+        if exhausted(label) or (cap and spent(label) >= cap): continue
+        out.append(label)
+    return out
 
 
 def provider_report():

@@ -239,6 +239,34 @@ def queue_goal(text, why):
     return gid
 
 
+_ARABIC = re.compile(r"[\u0600-\u06ff]")
+
+
+def _legs_open():
+    """Whether any provider could actually answer a task right now.
+
+    Read through the router's own rules (closed for its own day, or its counter spent), so this cannot disagree with
+    what complete() will do a second later. Mock mode has no providers by design and is not a closed office."""
+    if config.LLM_PROVIDER == "mock":
+        return True
+    try:
+        from . import llm as _llm
+        return bool(_llm.open_legs(tools=True))
+    except Exception:
+        return True                     # an unreadable router is not evidence of a closed one
+
+
+def _closed_text(text):
+    """What a person is told when the office has no capacity left today, in the language they wrote in."""
+    reset = time.strftime("%H:%M", time.localtime(orchestrator._resume_at()))
+    if _ARABIC.search(text or ""):
+        return (f"الخدمة وصلت لحدّها اليوم من مزوّدي النماذج، فمش هبدأ الشغل ده وأوعدك بملف مش هيطلع. "
+                f"الحصة بتتجدّد بعد منتصف الليل (حوالي {reset})، تعالى بعدها والهدف هيشتغل من أوله.")
+    return (f"Every model provider behind the office is at its own limit for today, so this work will not start now "
+            f"and I will not take it and hold it until midnight. The allowance resets after midnight (around {reset}); "
+            f"come back then and the goal runs from the start.")
+
+
 def _drain_targets():
     """Every company whose queued goals this drain may start.
 
@@ -1207,6 +1235,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise Err(401, "sign in to start work: the open demo is read-only. You are looking at a real goal "
                                "that already ran - create an account and give the office one of your own.")
             text = need(b, "text", 2000)
+            # Honest degradation, at the moment of submit. When every leg is closed by its own day the office cannot
+            # serve this goal, and taking it anyway parks the work until midnight - a queue that silently holds a
+            # person's work for eleven hours looks like the product and is not. The person is told now, in their own
+            # language, and nothing is created.
+            if not _legs_open():
+                raise Err(503, _closed_text(text))
             try:
                 plan_throttled()      # the plan's pace, before a goal row exists
             except Err as e:
