@@ -6,7 +6,7 @@ provider calls, and how often a task needed a second run - are read here rather 
 import unittest
 
 from tests import helpers
-from office import db, evals
+from office import artefacts, db, evals
 
 
 class Metrics(unittest.TestCase):
@@ -30,3 +30,43 @@ class Metrics(unittest.TestCase):
         self.assertEqual(m["completed_tasks"], 1)
         self.assertEqual(m["reworked_tasks"], 1)
         self.assertEqual(m["calls_per_completed_task"], 7.0)
+
+class TheDailyRow(unittest.TestCase):
+    """A day of this office in five numbers, counted from the tables.
+
+    "Done" alone hid the difference between a goal that finished and a goal that produced a file and could not be
+    proven, so the row separates a clean completion from a goal that merely ended. It is the line that will say
+    whether the review fix worked once a review actually runs.
+    """
+
+    def setUp(self):
+        helpers.fresh()
+        self.gm = db.employee_by_role("General Manager")
+
+    def test_a_clean_completion_is_counted_and_a_partial_one_is_not(self):
+        good = db.create_goal("اكتب نصائح في ملف Word")
+        t = db.create_task(good, "Draft", "write", self.gm["id"], self.gm["id"])
+        artefacts.write(t["id"], "tips.docx", "نصيحة")
+        db.update_task(t["id"], "done", "wrote it")
+        db.update_goal(good, "done", "done")
+
+        partial = db.create_goal("هدف تاني")
+        t2 = db.create_task(partial, "Review", "review", self.gm["id"], self.gm["id"])
+        db.update_task(t2["id"], "unproven", "ran, no proof")
+        db.update_goal(partial, "needs_attention", "not proven")
+
+        row = evals.metrics()["today"]
+        self.assertEqual(row["goals"], 2)
+        self.assertEqual(row["clean_completions"], 1)      # only the goal whose every task finished
+        self.assertEqual(row["artefacts"], 1)
+        self.assertEqual(row["artefacts_open"], 0)         # the one file belongs to a finished task
+        self.assertIn("calls_per_completed_task", row)
+
+    def test_a_file_whose_task_is_still_open_is_counted_as_open(self):
+        gid = db.create_goal("هدف")
+        t = db.create_task(gid, "Draft", "write", self.gm["id"], self.gm["id"])
+        artefacts.write(t["id"], "draft.docx", "مسودة")
+        db.update_task(t["id"], "unproven", "ran, no proof")
+        row = evals.metrics()["today"]
+        self.assertEqual(row["artefacts"], 1)
+        self.assertEqual(row["artefacts_open"], 1)
