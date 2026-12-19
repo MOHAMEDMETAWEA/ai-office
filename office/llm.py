@@ -639,7 +639,8 @@ class RouterLLM:
                 failures.append(f"{label}: out after repeated failures"); _note_call("skipped_out")
                 continue
             cap = PROVIDERS.get(label, {}).get("daily", lambda: 0)()
-            closed = exhausted(label)
+            asked = getattr(p, "model", None) or model
+            closed = exhausted(label, asked)
             if closed or (cap and spent(label) >= cap):
                 why = (closed or {}).get("reason", "our counter")
                 failures.append(f"{label}: closed for today ({why})"); _note_call("skipped_exhausted")
@@ -656,7 +657,7 @@ class RouterLLM:
                     del PROVIDER_ERRORS[:-20]
                 _persist_refusal(label, "refused", msg)
                 if "402" in msg or "per day" in low or "per-day" in low or "daily" in low:
-                    exhaust(label, "provider 402" if "402" in msg else "provider daily limit", msg)
+                    exhaust(label, "provider 402" if "402" in msg else "provider daily limit", msg, model=asked)
                 elif "429" in msg or "rate limit" in low:
                     # A 429 is a signal to move on, not a reason to wait in front of the next provider. The old
                     # code slept twenty seconds here and asked the same provider again before trying anyone else,
@@ -755,19 +756,32 @@ def charge(provider, n=1):
     _persist_spend()
 
 
-def exhaust(provider, reason="provider", detail=""):
-    """Stop asking this provider today, and record who decided that and when."""
+def exhaust(provider, reason="provider", detail="", model=""):
+    """Stop asking this provider today, and record who decided that and when.
+
+    The model travels with the record: "no credit" is a statement about a model, not about every model a provider
+    serves. On 19 Dec a 402 earned by a paid model kept every :free model on the same provider unreachable until
+    midnight, which is the difference between a free route that works and one that looks broken.
+    """
     with _SPENT_LOCK:
-        _EXHAUSTED[(provider, _day())] = {"reason": reason, "at": int(time.time()), "detail": str(detail)[:200]}
+        _EXHAUSTED[(provider, _day())] = {"reason": reason, "at": int(time.time()), "detail": str(detail)[:200],
+                                          "model": str(model or "")}
     _persist_refusal(provider, reason, detail)
     _persist_spend()
 
 
-def exhausted(provider):
-    """{"reason", "at", "detail"} when this provider is closed for today, else None."""
+def exhausted(provider, model=None):
+    """{"reason", "at", "detail"} when this provider is closed for today, else None.
+
+    A closure recorded against one model does not close the provider for a different one: the question "can this
+    model answer" is not answered by a refusal that named another."""
     _load_spend()
     with _SPENT_LOCK:
-        return _EXHAUSTED.get((provider, _day()))
+        rec = _EXHAUSTED.get((provider, _day()))
+    if not rec: return None
+    was = str(rec.get("model") or "")
+    if model and was and was != str(model): return None
+    return rec
 
 
 # The counter used to live only in this module's memory. A deploy restarted the process and the office believed it
