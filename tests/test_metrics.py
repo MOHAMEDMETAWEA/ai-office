@@ -3,10 +3,10 @@
 A pilot is sold on calls per customer-day, so the two figures behind that sum - what a completed task costs in
 provider calls, and how often a task needed a second run - are read here rather than assumed in a spreadsheet.
 """
-import unittest
+import time, unittest
 
 from tests import helpers
-from office import artefacts, db, evals
+from office import artefacts, config, db, evals
 
 
 class Metrics(unittest.TestCase):
@@ -70,3 +70,36 @@ class TheDailyRow(unittest.TestCase):
         row = evals.metrics()["today"]
         self.assertEqual(row["artefacts"], 1)
         self.assertEqual(row["artefacts_open"], 1)
+
+class TheDayIsTheReadersDay(unittest.TestCase):
+    """A day compared day by day is the customer's day, not the server's.
+
+    With a UTC boundary, work done between midnight and 2am in Cairo landed in yesterday's row: the first thing
+    anyone checking the number in the morning would see is that today's work was missing from today.
+    """
+
+    def setUp(self):
+        helpers.fresh()
+        self.gm = db.employee_by_role("General Manager")
+        self._tz = config.TZ
+        config.TZ = "Africa/Cairo"
+
+    def tearDown(self):
+        config.TZ = self._tz
+
+    def test_midnight_is_midnight_in_cairo(self):
+        start = evals.day_start()
+        self.assertEqual(time.strftime("%H:%M", time.gmtime(start + 2 * 3600)), "00:00")   # Cairo is UTC+2 in winter
+        self.assertLessEqual(start, time.time())
+
+    def test_work_done_just_after_cairo_midnight_belongs_to_today(self):
+        gid = db.create_goal("اكتب نصائح في ملف Word")
+        db.x("UPDATE goals SET created_at=? WHERE id=?", (evals.day_start() + 1800, gid))   # 00:30 in Cairo
+        row = evals.metrics()["today"]
+        self.assertEqual(row["goals"], 1)
+
+    def test_work_done_before_cairo_midnight_belongs_to_yesterday(self):
+        gid = db.create_goal("هدف امبارح")
+        db.x("UPDATE goals SET created_at=? WHERE id=?", (evals.day_start() - 1800, gid))   # 23:30 the night before
+        row = evals.metrics()["today"]
+        self.assertEqual(row["goals"], 0)
