@@ -75,3 +75,24 @@ class TheWindow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AClosureWrittenByTheOldRule(unittest.TestCase):
+    """The record outlives the code that wrote it, so the read has to re-judge it.
+
+    Two Gemini legs were closed for the day at 19:30 by the old rule, on a per-minute 429. After the fix those rows
+    were still there and the office still refused every goal. A closure whose own detail names no day is not a day.
+    """
+
+    def setUp(self):
+        fresh()
+        llm._EXHAUSTED.clear()
+        llm._SPENT.clear()
+
+    def test_a_google_quota_closure_from_the_old_rule_no_longer_closes_the_leg(self):
+        llm.exhaust("gemini-lite", "provider daily limit", GOOGLE_QUOTA)
+        self.assertIsNone(llm.exhausted("gemini-lite"))
+
+    def test_a_real_daily_closure_still_holds(self):
+        llm.exhaust("groq", "provider daily limit", GROQ_TPD)
+        self.assertIsNotNone(llm.exhausted("groq"))
