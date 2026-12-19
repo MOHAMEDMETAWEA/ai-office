@@ -579,6 +579,7 @@ def work_task(task, llm, context="", feedback="", previous=""):
     db.update_task(task["id"], "in_progress")
     events.emit("task_updated", task_id=task["id"], status="in_progress", owner=emp["name"], owner_id=emp["id"], goal_id=task["goal_id"])
     raw_err = ""
+    err_transient = False
     try:
         _task_prompt = f"Overall goal: {(db.get_goal(task['goal_id']) or {}).get('text', '')}\n\nTask: {task['title']}\n\n{task['description']}\n\n{('CEO feedback on your previous version (apply it; keep what was good):' + chr(10) + feedback + chr(10) + chr(10) + 'Your previous version:' + chr(10) + previous[:CTX_CHARS] + chr(10) + chr(10)) if feedback else ''}{('Finished work from teammates (use it; do not redo it):' + chr(10) + context + chr(10) + chr(10)) if context else ''}Today is {today_iso()}. Use this exact date in the deliverable and in its file name.\n\nReturn the finished deliverable as clean Markdown (headings, lists, tables where useful). Save it with write_file before you finish: a task is only done when the owner can open the file you wrote, and a task that ends without one stays open and is marked unproven. write_file builds the real file for you: give it the text and a name ending in .docx and it produces a genuine Word document (Arabic reads right to left); you never have to produce binary data yourself, and saying you cannot create a .docx is wrong - the tool does it."
         res = run_agent(emp, fit_prompt(_task_prompt), llm, task["goal_id"], task["id"])
@@ -596,14 +597,33 @@ def work_task(task, llm, context="", feedback="", previous=""):
             # file's existence, not the row that names it: a row survives a deploy and its bytes did not.
             status, out = "unproven", unproven_text(out)
     except Exception as e:
+        err_transient = bool(getattr(e, "transient", False))
         status, out = "blocked", blocked_text(None, task, "", reason=f"{type(e).__name__}: {e}")
     if status == "blocked" and _chain_refused(out):
         # The whole chain said no. That is not this task's failure and it is not a thing to tell the customer to
         # fix: the task parks with the time it will try again, and the office resumes it without anyone clicking.
-        status = "waiting"
-        at = _resume_at(refusal=(raw_err or out) + " " + _last_refusals())
-        db.meta_put(f"resume:{task['id']}", str(int(at)))
-        out = _waiting_text(task, at)
+        # What it parks on is read from the failure itself. A provider that failed to answer (503, a read that timed
+        # out) recovers in seconds; only a chain whose legs are all closed for their own day waits for the reset.
+        # On 19 Dec a gemini 503 parked two tasks until 00:15 because the other legs' day closures were in the same
+        # sentence - the customer saw a lost task, not a busy minute.
+        transient = err_transient or _transient((raw_err or "") + " " + _last_refusals())
+        if transient:
+            tries = _transient_tries(task["id"]) + 1
+            if tries <= TRANSIENT_TRIES:
+                status = "waiting"
+                db.meta_put(f"transient:{task['id']}", str(tries))
+                at = time.time() + TRANSIENT_BACKOFF[min(tries, len(TRANSIENT_BACKOFF)) - 1]
+                db.meta_put(f"resume:{task['id']}", str(int(at)))
+                out = _retry_text(task, at, tries)
+            else:
+                # It has had its three quick attempts. A fourth promise would be a task parked until midnight on a
+                # failure the customer can see, so this one stops as a failure and says what it was.
+                status = "blocked"
+        else:
+            status = "waiting"
+            at = _resume_at(refusal=(raw_err or out) + " " + _last_refusals())
+            db.meta_put(f"resume:{task['id']}", str(int(at)))
+            out = _waiting_text(task, at)
     if status == "blocked" and _transient(raw_err or out):
         # Same rule as a refusal, one layer down: a dropped connection gets a short backoff and a stored attempt
         # count, and only an exhausted count blocks. Without the count a task would retry a dead route for ever.

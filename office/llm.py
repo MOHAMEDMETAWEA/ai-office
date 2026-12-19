@@ -6,7 +6,17 @@ from typing import Callable
 from . import config
 
 class LLMError(Exception):
-    def __init__(self, msg, fallback=False): super().__init__(msg); self.fallback = fallback   # fallback: another model may succeed
+    def __init__(self, msg, fallback=False, transient=False):
+        super().__init__(msg); self.fallback = fallback   # fallback: another model may succeed
+        # transient: the provider did not refuse the work, it failed to answer it (503, a dropped connection, a read
+        # that timed out). A task that stops on one of these must come back in seconds, not at midnight: the next
+        # attempt usually works, and a task that requeues to midnight is indistinguishable from a lost one.
+        self.transient = transient
+
+def _jitter(seconds):
+    """A wait with a little spread, so every parked task does not wake at the same second."""
+    import random
+    return max(0.5, float(seconds) + random.uniform(0, max(0.5, float(seconds) / 2.0)))
 
 _sleep = time.sleep      # indirection so tests can skip retry back-off without patching time.sleep globally
 
@@ -60,10 +70,13 @@ class AnthropicLLM:
         if tools: body["tools"] = tools
         req = urllib.request.Request(config.ANTHROPIC_BASE_URL.rstrip("/") + "/v1/messages", data=json.dumps(body).encode(),
               headers={"content-type": "application/json", "x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"})
-        attempts = 1 if self.label else 4      # behind a router, a refusal means try the next provider, not wait
+        # Behind a router a refusal means climb to the next provider, not wait - but a 503 or a read that times out is
+        # the provider failing to answer, and one more attempt a few seconds later is usually enough. The read
+        # timeout is short on purpose: a single 120-second wait held a whole task on 19 Dec and the goal stalled.
+        attempts = 2 if self.label else 4
         for attempt in range(attempts):
             try:
-                with urllib.request.urlopen(req, timeout=120) as r: data = json.loads(r.read())
+                with urllib.request.urlopen(req, timeout=self.READ_TIMEOUT) as r: data = json.loads(r.read())
                 break
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf8", "replace")[:300]
@@ -186,6 +199,7 @@ def provider_models(label="groq", ttl=600):
 
 class OpenAICompatLLM:
     RETRY = (429, 500, 502, 503, 504)
+    READ_TIMEOUT = 45          # one provider's bad minute must not become the task's whole slice
 
     def __init__(self, base_url=None, key=None, model=None, label=""):
         """Any provider that speaks the OpenAI chat API - OpenRouter, Hugging Face, a local Ollama, a gateway.
@@ -216,7 +230,11 @@ class OpenAICompatLLM:
                 daily = e.code == 429 and "per-day" in detail      # daily cap: waiting a few seconds cannot help
                 left = _left_from(getattr(e, "headers", None))
                 _set_provider_left(left if left is not None else (0 if daily else None))
-                if e.code in self.RETRY and attempt < attempts - 1 and not daily: _sleep([3, 8, 15][attempt] if e.code == 429 else 2 ** attempt); continue
+                if e.code in self.RETRY and attempt < attempts - 1 and not daily:
+                    # A 429 is a counter: asking again seconds later gets the same answer, so it moves on with a short
+                    # pause. A 5xx is the provider having a bad moment, and one jittered retry here is cheaper than
+                    # another whole round of the chain. Jitter keeps parked tasks from waking on the same second.
+                    _sleep(_jitter(3 if e.code == 429 else 1.5 + attempt * 2)); continue
                 # The hint used to name OpenRouter's own free tier for every provider: a gemini refusal read
                 # "OpenRouter free tier: 50 requests/day" in the log, which is a false statement about a different
                 # company. The provider's name is here; its pricing is not ours to quote.
@@ -237,10 +255,11 @@ class OpenAICompatLLM:
                 # the next provider would have served.
                 fallback = e.code in (401, 402, 403, 404, 408, 409, 413, 425, 429, 500, 502, 503, 504) or \
                     (e.code == 400 and "tool" in detail.lower())
-                raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=fallback)
+                raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=fallback,
+                               transient=e.code in (500, 502, 503, 504))
             except (urllib.error.URLError, TimeoutError) as e:
-                if attempt < attempts - 1: _sleep(2 ** attempt); continue
-                raise LLMError(f"network error: {e}")
+                if attempt < attempts - 1: _sleep(_jitter(2 + attempt)); continue
+                raise LLMError(f"network error: {e}", fallback=True, transient=True)
 
     def _candidates(self, model):
         if self.model: return [self.model]
@@ -667,6 +686,7 @@ class RouterLLM:
         if not self.providers: raise LLMError("no model provider is configured", fallback=False)
         failures = []
         busy = []                       # providers that said "not now" rather than "not ever"
+        transient = False               # a provider failed to answer, rather than refusing the work
         for label, p in self._order(system, messages, tools):
             if tools and PROVIDERS.get(label, {}).get("tools", True) is False:
                 # A provider that refuses every tool call is not capacity for a tool-calling request: asking it
@@ -691,6 +711,7 @@ class RouterLLM:
             except LLMError as e:
                 msg = str(e); low = msg.lower()
                 failures.append(f"{label}: {msg}")
+                transient = transient or bool(getattr(e, "transient", False))
                 with LAST_ERRORS_LOCK:            # every refusal, even when the next provider then answers
                     PROVIDER_ERRORS.append({"ts": int(time.time()), "provider": label, "error": msg[:300]})
                     del PROVIDER_ERRORS[:-20]
@@ -732,7 +753,11 @@ class RouterLLM:
             LAST_ERRORS.append({"ts": int(time.time()), "failures": failures[-4:]})
             del LAST_ERRORS[:-10]
         print("every provider failed: " + "; ".join(failures)[:400], flush=True)
-        raise LLMError("the model is busy right now: every provider in the chain refused this request", fallback=False)
+        # The flag travels with the error: a task that stopped because a provider failed to answer comes back in
+        # seconds, while one that stopped because every provider was closed for the day waits for the reset. The
+        # caller cannot read that difference from the message, because the message is the same for both.
+        raise LLMError("the model is busy right now: every provider in the chain refused this request",
+                       fallback=False, transient=transient)
 
 
 # Free tiers that can stand behind the router. Each speaks the OpenAI chat API, so adding one is a key in the
