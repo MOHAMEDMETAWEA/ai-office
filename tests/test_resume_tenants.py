@@ -38,7 +38,7 @@ class ResumeEveryCompany(unittest.TestCase):
         seen = []
         def fake_work(task, llm=None, **kw): seen.append(task["id"])
         with mock.patch.object(server.orchestrator, "work_task", side_effect=fake_work):
-            started = server.resume_all_tenants(llm=object())
+            started = server.resume_all_tenants()   # no llm: the resume must build its own router
             time.sleep(0.2)                      # the resume runs each task on its own thread
         self.assertIn(a, started)
         self.assertIn(b, started)
