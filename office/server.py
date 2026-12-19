@@ -569,10 +569,13 @@ def goal_view(g, missing=()):
         # A goal can now be queued with work already done (the rest parked on the provider). "Nothing has been
         # planned yet" would then be false, so a goal with finished tasks gets the report built from its rows.
         at = orchestrator.resume_at(g["id"])
-        done = [t for t in db.list_tasks(g["id"]) if t["status"] == "done"]
-        if done:
+        rows = db.list_tasks(g["id"])
+        # Any planned work means the office has something to say about it: the live board showed a goal with four
+        # planned tasks, every one of them parked on the provider, reporting "nothing has been planned yet". The
+        # rows are the report; "nothing was planned" is only true when there are no rows.
+        if rows:
             ar = bool(orchestrator.AR.search(g.get("text") or ""))
-            g["report"] = orchestrator.board_report(g["id"], db.list_tasks(g["id"]), arabic=ar)
+            g["report"] = orchestrator.board_report(g["id"], rows, arabic=ar)
             if at: g["resume_at"] = int(at)
             return g
         if at:
