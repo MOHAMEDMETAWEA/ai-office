@@ -587,6 +587,66 @@ def goal_view(g, missing=()):
     return g
 
 
+def store_identity():
+    """Which database this workspace's rows are actually in, and how much is in it.
+
+    Two questions an operator has to answer without a database client and without seeing a password: is this store
+    shared with another product, and how close is it to whatever ends it. The host and the database name answer the
+    first; the row and byte counts answer the second. The connection string is never returned.
+    """
+    from urllib.parse import urlsplit
+    url = config.DATABASE_URL or ""
+    info = {"backend": "postgres" if url else "sqlite", "host": "", "database": "", "rows": {}, "artefacts": {}}
+    if url:
+        try: info["host"] = urlsplit(url).hostname or ""
+        except Exception: pass
+    try: info["database"] = (db.q1("SELECT current_database() AS d") or {}).get("d") or ""
+    except Exception as e: info["database"] = f"unreadable ({type(e).__name__})"
+    for t in ("employees", "goals", "tasks", "evals", "artefact_files"):
+        try: info["rows"][t] = db.q1(f"SELECT COUNT(*) AS n FROM {t}")["n"]
+        except Exception: pass
+    try:
+        r = db.q1("SELECT COALESCE(SUM(bytes),0) AS b FROM artefact_files") or {}
+        info["artefacts"] = {"files": info["rows"].get("artefact_files", 0), "bytes": int(r.get("b") or 0)}
+    except Exception: pass
+    return info
+
+
+BACKUP_TABLES = ("employees", "goals", "tasks", "evals", "approvals", "schedules", "runs")
+BACKUP_CEILING = 60_000_000        # a free instance must not be asked to serialise a database into one reply
+
+
+def backup_dump(include_files=True):
+    """This workspace's own rows as one JSON document, so a dated copy can exist outside the database.
+
+    The store that holds the files has a deletion date on it. A backup is not a fix for that, but it turns a loss
+    into a decision: the rows, and the files themselves (base64, the same encoding the store uses), leave here in
+    one request. A dump larger than the ceiling says so instead of taking the instance down with it.
+    """
+    out = {"taken_at": int(time.time()), "workspace": tenancy.active(), "tables": {}}
+    size = 0
+    for name in BACKUP_TABLES:
+        try:
+            rows = db.q(f"SELECT * FROM {name}")
+            out["tables"][name] = rows
+            size += len(json.dumps(rows, default=str))
+        except Exception as e:
+            out["tables"][name] = {"error": f"{type(e).__name__}: {e}"}
+    if include_files:
+        try:
+            files = db.q("SELECT task_id, name, ctype, bytes, created_at, body FROM artefact_files")
+            size += len(json.dumps(files, default=str))
+            if size > BACKUP_CEILING:
+                out["artefact_files"] = {"omitted": f"{len(files)} files would push this past {BACKUP_CEILING} bytes",
+                                         "count": len(files)}
+            else:
+                out["artefact_files"] = files
+        except Exception as e:
+            out["artefact_files"] = {"error": f"{type(e).__name__}: {e}"}
+    out["bytes"] = size
+    return out
+
+
 def ensure_showcase():
     """The demo board is the product's own evidence, so it must never be missing: a reset, a failed deploy or a
     half-finished seed would leave a visitor looking at an empty office. Rebuilt on read, for the demo tenant
@@ -855,6 +915,13 @@ class Handler(BaseHTTPRequestHandler):
                                                        for g in db.q("SELECT id FROM goals WHERE status='queued' "
                                                                      "ORDER BY created_at LIMIT 3")],
                                         "providers": __import__("office.llm", fromlist=["x"]).provider_report()})
+            if p == "/api/workspace/db":
+                # Which store this office's rows are in, host and database name only - never the connection string.
+                session_required("the store's identity"); return self._send(200, store_identity())
+            if p == "/api/workspace/backup":
+                # A dated copy of this workspace's rows and files, for as long as the store exists. Read-only.
+                session_required("the backup")
+                return self._send(200, backup_dump(include_files=(qs.get("files") or ["1"])[0] != "0"))
             if p == "/api/events":
                 session_required("the live stream"); return self._sse()
             if p == "/api/chat": return self._send(200, db.history((qs.get("employee_id") or [""])[0], 40))
