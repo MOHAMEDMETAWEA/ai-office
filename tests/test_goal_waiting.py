@@ -54,6 +54,28 @@ class ThePageNeverAsksForAttentionItDoesNotNeed(unittest.TestCase):
         self.assertNotIn("اتخطّطت لسه", g["report"])        # nothing was "not planned yet"
         self.assertNotIn("stale text", g["report"])
 
+    def test_a_goal_saved_by_an_older_build_is_read_as_the_wait_it_is(self):
+        gid = db.create_goal("اكتب نصائح في ملف Word")
+        done = db.create_task(gid, "Draft", "write", self.gm["id"], self.gm["id"])
+        db.update_task(done["id"], "done", "wrote it")
+        parked = db.create_task(gid, "Review", "review", self.gm["id"], self.gm["id"])
+        db.update_task(parked["id"], "waiting", "provider unavailable")
+        db.meta_put(f"resume:{parked['id']}", str(int(time.time()) + 3600))
+        db.update_goal(gid, "needs_attention", "old text")      # what the previous build stored
+        self.assertEqual(server.goal_view(db.get_goal(gid))["status"], "queued")
+
+    def test_the_drain_does_not_replan_a_goal_whose_work_is_parked(self):
+        """Planning it again would duplicate the file that already finished. Parked work resumes task by task."""
+        gid = db.create_goal("اكتب نصائح في ملف Word")
+        done = db.create_task(gid, "Draft", "write", self.gm["id"], self.gm["id"])
+        db.update_task(done["id"], "done", "wrote it")
+        parked = db.create_task(gid, "Review", "review", self.gm["id"], self.gm["id"])
+        db.update_task(parked["id"], "waiting", "provider unavailable")
+        db.update_goal(gid, "queued", "waiting on the provider")
+        started = []
+        self.assertEqual(server.drain_queue(start=lambda g, t: started.append(g)), [])
+        self.assertEqual(started, [])
+
     def test_a_queued_goal_with_no_work_yet_still_names_its_time(self):
         gid = db.create_goal("اكتب 3 نصائح")
         orchestrator.plan_failed(gid, self.gm, "503 overloaded", "اكتب 3 نصائح")
