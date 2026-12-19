@@ -415,6 +415,40 @@ def facts_digest(goal_id, limit=6):
     return "\n".join(out)
 
 
+# A dropped connection is not a verdict about the work. On 19 Dec a review task reached in_progress and died on
+# "network error: The read operation timed out" - the most transient failure there is - and it went straight to
+# blocked, the same terminal state a refusal used to end a goal with. The customer saw a product that cannot review
+# a document when in fact the provider blinked. These are the words a transient failure arrives in.
+TRANSIENT = ("timed out", "timeout", "connection reset", "connection aborted", "connection error", "network error",
+             "temporarily unavailable", "remote end closed", "incompleteread", "bad gateway", "service unavailable",
+             "gateway timeout", "502", "503", "504")
+TRANSIENT_TRIES = 3
+TRANSIENT_BACKOFF = (30, 120, 300)      # seconds; the first retry is the one that usually works
+
+
+def _transient(text):
+    """True when the failure is a dropped connection rather than something about this task's work."""
+    low = str(text or "").lower()
+    return any(t in low for t in TRANSIENT)
+
+
+def _transient_tries(task_id):
+    try:
+        return int((db.q1("SELECT v FROM meta WHERE k=?", (f"transient:{task_id}",)) or {}).get("v") or 0)
+    except Exception:
+        return 0
+
+
+def _retry_text(task, at, tries=0):
+    ar = bool(AR.search((task.get("title") or "") + " " + (task.get("description") or "")))
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+    if ar:
+        return (f"الاتصال بالمزوّد انقطع في نص الشغل، فالمهمة دي هترجع لوحدها حوالي **{when}** وتكمّل من غير ما تعمل "
+                "حاجة. مفيش حاجة اتخصمت.")
+    return (f"The connection to the provider dropped mid-task, so this task tries again by itself around **{when}**; "
+            "there is nothing for you to do, and nothing was charged.")
+
+
 def _last_refusals():
     """The providers' own words for the last failed chain.
 
@@ -559,6 +593,18 @@ def work_task(task, llm, context="", feedback="", previous=""):
         at = _resume_at(refusal=(raw_err or out) + " " + _last_refusals())
         db.meta_put(f"resume:{task['id']}", str(int(at)))
         out = _waiting_text(task, at)
+    if status == "blocked" and _transient(raw_err or out):
+        # Same rule as a refusal, one layer down: a dropped connection gets a short backoff and a stored attempt
+        # count, and only an exhausted count blocks. Without the count a task would retry a dead route for ever.
+        tries = _transient_tries(task["id"]) + 1
+        db.meta_put(f"transient:{task['id']}", str(tries))
+        if tries <= TRANSIENT_TRIES:
+            status = "waiting"
+            at = time.time() + TRANSIENT_BACKOFF[min(tries, len(TRANSIENT_BACKOFF)) - 1]
+            db.meta_put(f"resume:{task['id']}", str(int(at)))
+            out = _retry_text(task, at, tries)
+    if status in ("done", "unproven") and _transient_tries(task["id"]):
+        db.meta_put(f"transient:{task['id']}", "0")      # the next failure starts its own count
     if not db.get_goal(task["goal_id"]): return          # deleted while this task was running
     db.add_version(task["id"], task.get("output"))       # keep what this replaces
     db.update_task(task["id"], status, out)
