@@ -253,8 +253,14 @@ class OpenAICompatLLM:
                 # 413 belongs here: it is the provider saying this one request is bigger than what it will take, and
                 # another provider with a larger ceiling answers it. Leaving it out ended the whole run on a request
                 # the next provider would have served.
+                # A 400 is not automatically this office's fault. OpenRouter passes an upstream's failure through with
+                # its own 400: on 20 Dec every task of a goal died on "Provider returned error ... DEGRADED function
+                # cannot be invoked" from the Nvidia backend, and the chain stopped instead of climbing to a leg that
+                # would have answered. The words that mean "not about your request" are the ones to climb on.
+                upstream_400 = any(w in detail.lower() for w in ("provider returned error", "degraded function",
+                                                                 "cannot be invoked", "upstream"))
                 fallback = e.code in (401, 402, 403, 404, 408, 409, 413, 425, 429, 500, 502, 503, 504) or \
-                    (e.code == 400 and "tool" in detail.lower())
+                    (e.code == 400 and ("tool" in detail.lower() or upstream_400))
                 raise LLMError(f"HTTP {e.code} {hint}: {detail}".replace("  ", " "), fallback=fallback,
                                transient=e.code in (500, 502, 503, 504))
             except (urllib.error.URLError, TimeoutError) as e:
