@@ -96,3 +96,27 @@ class AClosureWrittenByTheOldRule(unittest.TestCase):
     def test_a_real_daily_closure_still_holds(self):
         llm.exhaust("groq", "provider daily limit", GROQ_TPD)
         self.assertIsNotNone(llm.exhausted("groq"))
+
+
+class AnUpstream400(unittest.TestCase):
+    """A 400 that is the provider's upstream failing is not this office's bad request.
+
+    OpenRouter passes an upstream failure through as its own 400: "Provider returned error ... DEGRADED function
+    cannot be invoked" from the Nvidia backend stopped a whole goal on 20 Dec while three other legs were open.
+    """
+
+    def test_an_upstream_failure_climbs_to_the_next_leg(self):
+        import json as _json
+        from tests.helpers import FakeOpenRouter, or_msg
+        from office import llm as L
+        body = {"error": {"message": "Provider returned error", "code": 400,
+                          "metadata": {"raw": _json.dumps({"status": 400, "detail": "DEGRADED function cannot be "
+                                                                                    "invoked"})}}}
+        fake = FakeOpenRouter([(400, body), or_msg("answered by the next leg")])
+        try:
+            client = L.OpenAICompatLLM(fake.url, "k", None, "")
+            # Two candidates, because a fallback only matters when there is somewhere to climb to.
+            r = client.complete("s", [{"role": "user", "content": "x"}], [], "nvidia/a:free,nvidia/b:free")
+            self.assertEqual(r.blocks[0].text, "answered by the next leg")
+        finally:
+            fake.close()
