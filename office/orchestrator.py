@@ -561,7 +561,11 @@ def resume_waiting(llm=None, start=None, limit=None):
     started = []
     now = time.time()
     cap = int(limit or RESUME_PER_TICK)
-    for t in db.q("SELECT * FROM tasks WHERE status='waiting' ORDER BY created_at"):
+    # Newest first. The drain used to take the oldest, so a backlog of forty-five tasks parked overnight took every
+    # slot while the goal a person had just asked for sat behind them - on 20 Dec a fresh goal's two tasks waited
+    # while the drain started work from the day before. The oldest tasks also expire after a day now, so serving the
+    # newest first is what keeps the queue honest rather than what starves it.
+    for t in db.q("SELECT * FROM tasks WHERE status='waiting' ORDER BY updated_at DESC, created_at DESC"):
         if len(started) >= cap: break
         waited_since = float(t.get("updated_at") or t.get("created_at") or 0)
         if waited_since and now - waited_since > WAIT_EXPIRES:
