@@ -959,6 +959,10 @@ class Handler(BaseHTTPRequestHandler):
             if m := re.fullmatch(r"/api/goals/([\w-]+)", p):
                 g = db.get_goal(m[1])
                 if not g: raise Err(404, "goal not found")
+                # Read-time truth: the status and the sentence are derived from the task rows, so a goal whose tasks
+                # all finished is done the moment it is read, whatever the last writer left behind.
+                try: orchestrator._refresh_goal_report(m[1], force=True); g = db.get_goal(m[1]) or g
+                except Exception: pass
                 gtasks, gmissing = board_tasks(db.list_tasks(m[1]))
                 return self._send(200, {**goal_view(g, gmissing), "tasks": gtasks, "usage": db.usage_summary(m[1])})
             if m := re.fullmatch(r"/api/tasks/([\w-]+)", p):

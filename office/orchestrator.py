@@ -589,6 +589,10 @@ def resume_waiting(llm=None, start=None, limit=None):
             # task came back, wrote its file, and the board showed it "done" with the text "the provider is not
             # available right now, it resumes around 01:04" still in it: a finished task that reads as a lost one.
             db.update_task(t["id"], "done", _delivered_text(t))
+            # The goal's own sentence and status are derived from its tasks, so the row that just changed has to say
+            # so here too. On 20 Dec the last task of a goal was finished on this path and the goal stayed
+            # "needs_attention" with a report reading "2 of 3, one waiting" over three finished tasks.
+            _refresh_goal_report(t["goal_id"], force=True)
             continue
         started.append(t["id"])
         # One thread per resumed task, like every other background run in the office. The tenant travels with it
