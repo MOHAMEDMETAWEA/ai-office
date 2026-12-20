@@ -536,6 +536,15 @@ RESUME_PER_TICK = 2          # how many parked tasks one drain may start
 WAIT_EXPIRES = 24 * 3600     # a task that waited a day is a decision, not a queue entry
 
 
+def _delivered_text(task):
+    """What a task says when it is done because its file exists: the file, in the owner's language."""
+    name = task.get("artefact") or ""
+    ar = bool(AR.search((task.get("title") or "") + " " + (task.get("description") or "")))
+    if ar:
+        return f"خلصت: الملف موجود ويُفتح — {name}"
+    return f"Done: the file exists and opens - {name}"
+
+
 def _expired_text(task, waited):
     ar = bool(AR.search((task.get("title") or "") + " " + (task.get("description") or "")))
     hours = int(waited // 3600)
@@ -575,7 +584,12 @@ def resume_waiting(llm=None, start=None, limit=None):
         try: at = float(row.get("v") or 0)
         except (TypeError, ValueError): at = 0
         if at and at > now: continue
-        if artefacts.proven(t["id"]): db.update_task(t["id"], "done", t.get("output")); continue
+        if artefacts.proven(t["id"]):
+            # The work exists, so the row is done - but not with the sentence it parked with. On 20 Dec a verification
+            # task came back, wrote its file, and the board showed it "done" with the text "the provider is not
+            # available right now, it resumes around 01:04" still in it: a finished task that reads as a lost one.
+            db.update_task(t["id"], "done", _delivered_text(t))
+            continue
         started.append(t["id"])
         # One thread per resumed task, like every other background run in the office. The tenant travels with it
         # because the resume loop runs outside any request and therefore outside any company's scope.
