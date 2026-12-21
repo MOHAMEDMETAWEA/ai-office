@@ -612,6 +612,19 @@ def calls_by_outcome():
 # daily one - so that wording proves nothing on its own. On 19 Dec it closed two healthy Gemini legs and made a
 # five-a-minute limit look like a wall at thirteen calls.
 _DAY_WINDOW = re.compile(r"per[ -]?day|per-day|\bdaily\b|\btpd\b|tokens per day|requests per day")
+# The structured detail is the fact, the sentence is not. Google's 429 body names the limit it refused on
+# ("GenerateRequestsPerDayPerProjectPerModel-FreeTier" or "...PerMinute...") inside ErrorInfo/QuotaFailure, while
+# "You exceeded your current quota, please check your plan and billing details" is the same sentence for a minute
+# and for a day. So the named limit decides; prose decides only when the error carries no named limit at all.
+_QUOTA_FIELD = re.compile(r'"(?:quota_?id|quota_?limit|quota_?metric|limit_?name)"\s*:\s*"([^"]{0,240})"', re.I)
+_DAY_LIMIT = re.compile(r"per[ _-]?day|perday|daily|_day|\bday\b", re.I)
+
+
+def quota_limits(text):
+    """Every limit the provider's structured error detail names, in order. Empty when it names none."""
+    return [m.group(1) for m in _QUOTA_FIELD.finditer(str(text or ""))]
+
+
 _RETRY_HINT = re.compile(r"retrydelay\"?\s*:\s*\"?(\d+(?:\.\d+)?)s|retry in (\d+(?:\.\d+)?)s|try again in (\d+(?:\.\d+)?)s", re.I)
 
 def retry_hint(text):
@@ -636,8 +649,17 @@ def day_window(text):
     queue: the provider is busy for a minute, and closing it until midnight throws away every call it had left.
     "tokens per day (TPD)" is a quota: waiting inside the same day cannot fix it, so it is closed and the chain
     climbs. The two are told apart by what the provider wrote, never by the status code, because both arrive as 429.
-    """
-    return bool(_DAY_WINDOW.search(str(text or "").lower()))
+
+    When the body carries a structured limit (quotaId/quotaLimit/quotaMetric), that field decides: a limit named as
+    per-day closes the day, a per-minute one is a queue. The sentence alone decides only when no limit is named,
+    because Google writes the same sentence for a minute and for a day."""
+    t = str(text or "")
+    named = quota_limits(t)
+    if named:
+        # A per-day limit is the one a wait inside the day cannot fix; a per-minute one is a queue, and the answer
+        # to it is the provider's own retry hint, not a closed leg.
+        return any(_DAY_LIMIT.search(n) for n in named)
+    return bool(_DAY_WINDOW.search(t.lower()))
 
 
 _HEALTH = {}
