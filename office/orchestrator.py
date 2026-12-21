@@ -617,7 +617,10 @@ def _refresh_goal_report(goal_id, force=False):
     left the sentence naming a moment that had already passed, while the task itself had moved to tomorrow. The board
     is the truth and the report is derived from it, so any change to a task refreshes it."""
     goal = db.get_goal(goal_id)
-    if not goal or goal["status"] in ("done", "refused", "answered", "needs_clarification"): return
+    # A finished goal is derived from its rows too. Leaving "done" out of the refresh made its report whichever
+    # writer ran last - the reviewer's prose, or this sentence - so the same board read two different ways and the
+    # customer saw the race. The reviewer's text is not lost: it stays on the general-manager task.
+    if not goal or goal["status"] in ("refused", "answered", "needs_clarification"): return
     if goal["status"] == "in_progress" and not force: return
     tasks = db.list_tasks(goal_id)
     if not tasks: return
@@ -835,6 +838,10 @@ def execute_goal(goal_id, llm):
         db.update_goal(goal_id, "needs_attention", text + "\n\n" + note)
         events.emit("report", goal_id=goal_id, text=text, agent_id=gm["id"])
         return db.get_goal(goal_id)
+    # The goal's own report is derived from the rows (see _refresh_goal_report), so the reviewer's text is kept
+    # beside it rather than inside it: same sentence every read, and the review still readable on its own.
+    try: db.meta_put(f"review:{goal_id}", text)
+    except Exception: pass
     text = text + budget_note(tasks, goal.get("text", ""))
     missing = artefacts.missing_in(tasks)
     text = text + integrity_note(tasks, missing, goal.get("text", ""))

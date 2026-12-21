@@ -575,6 +575,10 @@ def goal_view(g, missing=()):
     # either been kept or broken, and repeating it tells the customer to wait for something that already happened -
     # the live board on 19 Dec showed "it comes back around 00:25, there is nothing for you to do" under a goal
     # whose tasks had already run and come back unproven. The rows say what happened, so the rows write the report.
+    try:
+        row = db.q1("SELECT v FROM meta WHERE k=?", (f"review:{g['id']}",)) or {}
+        if row.get("v"): g["review"] = row["v"]          # the reviewer's own text, next to the derived sentence
+    except Exception: pass
     if g.get("status") != QUEUED and _park_sentence(g.get("report")):
         rows = db.list_tasks(g["id"])
         if rows:
