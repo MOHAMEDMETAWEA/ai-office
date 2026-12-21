@@ -915,14 +915,19 @@ class Handler(BaseHTTPRequestHandler):
                     raise Err(403, "missing or wrong CSRF token")
         if method == "GET":
             if p == "/api/health":
-                if DB_DOWN: return self._send(503, {"ok": False, "version": version.__version__, "database": DB_DOWN,
-                                                    "note": "the database is unreachable; the service is up and will answer as soon as it is fixed"})
+                # The check runs here, not at startup: "is it alive" is a question about now. The answer names the
+                # database because that is the dependency this endpoint actually verifies.
+                down = _db_probe()
+                if down: return self._send(503, {"ok": False, "version": version.__version__, "database": down,
+                                                 "checked": ["database"],
+                                                 "note": "the database is unreachable; the service is up and will answer as soon as it is fixed"})
                 # Which commit is actually running. The platform injects this; without it "is the fix live?" was
                 # answered by watching a goal fail, which is not an answer.
                 commit = (os.getenv("RENDER_GIT_COMMIT") or os.getenv("VERCEL_GIT_COMMIT_SHA")
                           or os.getenv("GIT_COMMIT") or "")
                 return self._send(200, {"ok": True, "version": version.__version__, "commit": commit[:12],
-                                        "provider": config.LLM_PROVIDER, "employees": len(db.list_employees())})
+                                        "provider": config.LLM_PROVIDER, "employees": len(db.list_employees()),
+                                        "database": "ok", "checked": ["database", "employees"]})
             if p == "/api/state": return self._send(200, state())
             if p == "/api/metrics":
                 # Behind the session, because every number here is read out of one workspace's own rows: without a
@@ -1477,6 +1482,26 @@ def _demo_reset_loop():
 
 DB_DOWN = ""          # set when the database cannot be reached at startup; the process still serves
 
+
+def _db_probe(tries=1):
+    """Ask the database one question and return "" when it answers, or the error when it does not.
+
+    The latch below used to be written once at startup and never read again: a container that started while the
+    database was still waking up answered 503 for its whole life, and the page still loaded, so the product looked
+    alive and its own health check said it was dead. A check that cannot become true again is not a check."""
+    global DB_DOWN
+    last = ""
+    for i in range(max(1, int(tries))):
+        try:
+            db.q1("SELECT 1 AS ok")
+            DB_DOWN = ""                      # the database answered: whatever the latch said is no longer true
+            return ""
+        except Exception as e:
+            last = f"{type(e).__name__}: {e}"
+            if i + 1 < max(1, int(tries)): time.sleep(2 * (i + 1))
+    DB_DOWN = last
+    return last
+
 def _prepare_showcase():
     """The demo office is the first thing a stranger sees, so it must not open on a setup card. A name and a
     business type are rows, not a model call, and they are set once."""
@@ -1501,9 +1526,12 @@ def make_server(host=None, port=None):
             _prepare_showcase()
     except Exception as e:
         # A wrong connection string must not take the service down: a process that is up and says what is
-        # wrong can be fixed by setting one variable, and a crash loop cannot be read at all.
-        DB_DOWN = f"{type(e).__name__}: {e}"
-        print(f"ERROR: the database is unreachable ({DB_DOWN}). Serving 503 until it is fixed.", flush=True)
+        # wrong can be fixed by setting one variable, and a crash loop cannot be read at all. Three attempts with a
+        # pause, because a serverless database that has been idle takes a few seconds to wake and a single try at
+        # boot is what latched this process into 503 on 21 Dec.
+        down = _db_probe(tries=3)
+        if down:
+            print(f"ERROR: the database is unreachable ({down}); the first read to succeed will clear it.", flush=True)
     if config.ACCOUNTS and not DB_DOWN:
         threading.Thread(target=_demo_reset_loop, daemon=True).start()
         threading.Thread(target=_queue_loop, daemon=True).start()
