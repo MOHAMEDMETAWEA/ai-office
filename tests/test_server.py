@@ -40,7 +40,12 @@ class Api(unittest.TestCase):
     def test_02_goal_flow(self):
         s, r = self.call("POST", "/api/goals", {"text": "Launch a coffee brand"}); self.assertEqual(s, 202)
         g = self.wait(lambda: (lambda x: x if x["status"] == "done" else None)(self.call("GET", "/api/goals/" + r["goal_id"])[1]))
-        self.assertEqual(len(g["tasks"]), 4); self.assertIn("CEO report", g["report"]); self.assertGreater(g["usage"]["n"], 3)
+        self.assertEqual(len(g["tasks"]), 4)
+        # A finished goal reads the sentence derived from its rows, never the last writer's prose: the derived one
+        # cannot claim work that no row supports. The reviewer's report is still readable where it was written.
+        self.assertIn("4 of 4 tasks finished", g["report"])
+        self.assertIn("CEO report", g.get("review") or "", "the reviewer's own text is still readable, beside the sentence")
+        self.assertGreater(g["usage"]["n"], 3)
 
     def test_02b_task_detail_export_and_rich_mock_output(self):
         s, r = self.call("POST", "/api/goals", {"text": "Launch a tea brand"}); gid = r["goal_id"]

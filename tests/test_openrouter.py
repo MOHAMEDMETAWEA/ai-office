@@ -155,7 +155,8 @@ class OR(unittest.TestCase):
             if g["status"] in ("done", "needs_attention"): break
             time.sleep(0.1)
         self.assertEqual(g["status"], "done"); self.assertEqual(sorted(t["title"] for t in g["tasks"]), ["Slogan", "Storyboard"])
-        self.assertIn("delivered both", g["report"]); self.assertTrue(all(t["output"].startswith("Deliverable: Overall goal:") for t in g["tasks"]))
+        # The goal's report is derived from the rows; the reviewer's prose lives beside it.
+        self.assertIn("2 of 2 tasks finished", g["report"]); self.assertIn("delivered both", g.get("review") or ""); self.assertTrue(all(t["output"].startswith("Deliverable: Overall goal:") for t in g["tasks"]))
         posts = [q["body"] for q in f.requests if q["method"] == "POST"]
         two_tools = [b for b in posts if sum(m["role"] == "tool" for m in b["messages"]) == 2]; self.assertTrue(two_tools)     # parallel tool results returned together
         self.assertTrue(all(b["messages"][0]["role"] == "system" for b in posts))
