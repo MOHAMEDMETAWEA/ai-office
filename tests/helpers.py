@@ -8,6 +8,10 @@ def fresh():
     config.GOALS_PER_HOUR_ANON, config.GOALS_ANON_DAILY, config.GOALS_PER_HOUR_USER = 10000, 10000, 10000
     d = tempfile.mkdtemp()
     config.DB_PATH, config.DATA_DIR, config.SKILLS_DIR = f"{d}/o.db", f"{d}/data", f"{d}/skills"
+    # One SQLite file per company lives under TENANTS_DIR, which defaulted to a relative "tenants" in the working
+    # directory: every run of a tenant test read the companies an earlier run had left behind, so a test asserting
+    # "this company has one goal" found six. A fresh directory per test is what fresh() already promises the rest.
+    config.TENANTS_DIR = f"{d}/tenants"
     config.LLM_PROVIDER, config.TOKEN = "mock", ""
     events.clear(); seed.seed(); return d
 

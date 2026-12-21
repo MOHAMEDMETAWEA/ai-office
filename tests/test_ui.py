@@ -1,7 +1,17 @@
 import os, tempfile, threading, time, unittest
-from playwright.sync_api import sync_playwright
 from office import config, db, server
 from tests.helpers import fresh
+
+# Quarantined, not deleted: this module drives a real Chromium through playwright, and a machine without that
+# browser (or without the time to launch it) cannot run it at all. The dependency is named in the skip reason and
+# the module is counted as skipped, so "the suite is green" never quietly means "the UI tests did not run".
+# Run them with OFFICE_UI_TESTS=1 on a machine that has `playwright install chromium` (CI does).
+_UI_ENABLED = os.environ.get("OFFICE_UI_TESTS") == "1"
+try:
+    if _UI_ENABLED:
+        from playwright.sync_api import sync_playwright
+except Exception:                                     # the package is there but not the browser
+    _UI_ENABLED = False
 
 _ACCT_SAVED = {}
 
@@ -17,6 +27,7 @@ def _restore_accounts_flags():
 SHOTS = os.path.join(tempfile.gettempdir(), "office_shots")
 os.makedirs(SHOTS, exist_ok=True)
 
+@unittest.skipUnless(_UI_ENABLED, "quarantined: needs a Chromium browser (playwright); run with OFFICE_UI_TESTS=1")
 class UI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -294,6 +305,7 @@ class UIPolish(UI):
 if __name__ == "__main__": unittest.main()
 
 
+@unittest.skipUnless(_UI_ENABLED, "quarantined: needs a Chromium browser (playwright); run with OFFICE_UI_TESTS=1")
 class FirstRunUI(unittest.TestCase):
     """A brand-new account meets one screen that carries it to a working office.
 
