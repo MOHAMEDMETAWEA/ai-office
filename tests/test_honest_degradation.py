@@ -36,11 +36,23 @@ class AClosedOffice(unittest.TestCase):
         llm.exhaust("openrouter", "provider daily limit", "tokens per day (TPD)")
         self.assertEqual(llm.open_legs(tools=True), ["gemini"])
 
-    def test_google_quota_wording_closes_the_leg_for_the_day(self):
-        """It is a quota, not a queue: the office must not keep asking a key that will refuse until it resets."""
-        self.assertTrue(llm.day_window('HTTP 429: {"error": {"code": 429, "message": "You exceeded your current '
-                                       'quota, please check your plan and billing details."}}'))
+    def test_a_named_per_day_quota_closes_the_leg_and_a_per_minute_one_does_not(self):
+        """The named limit decides, not the sentence: Google writes the same words for a minute and for a day."""
+        per_day = ('HTTP 429: {"error": {"code": 429, "message": "You exceeded your current quota, please check your '
+                   'plan and billing details.", "status": "RESOURCE_EXHAUSTED", "details": [{"@type": "type.googleapis.com/'
+                   'google.rpc.QuotaFailure", "violations": [{"quotaId": '
+                   '"GenerateRequestsPerDayPerProjectPerModel-FreeTier", "quotaMetric": '
+                   '"generativelanguage.googleapis.com/generate_content_free_tier_requests"}]}]}}')
+        per_minute = per_day.replace("GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                                     "GenerateRequestsPerMinutePerProjectPerModel-FreeTier")
+        self.assertTrue(llm.day_window(per_day))
+        self.assertFalse(llm.day_window(per_minute))
+        # No named limit at all: the sentence proves nothing, so it is a short backoff, never a day.
+        self.assertFalse(llm.day_window('HTTP 429: {"error": {"code": 429, "message": "You exceeded your current '
+                                        'quota, please check your plan and billing details."}}'))
         self.assertFalse(llm.day_window("please try again in 21.5s"))
+        # A provider that names the day in words still closes it.
+        self.assertTrue(llm.day_window("tokens per day (TPD) limit reached"))
 
     def test_the_sentence_is_in_the_persons_language_and_says_tomorrow(self):
         ar = server._closed_text("اكتب 3 نصائح لمقهى")
