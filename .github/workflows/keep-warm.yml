@@ -1,0 +1,49 @@
+name: keep-warm
+
+# A 503 during a cold start is not a dead service. This pings the office and keeps
+# trying for 90 seconds before it calls anything down, so the wake-up is not thrown
+# away by the first refused request. Runs on GitHub's schedule, not on Render, so it
+# keeps working while Render's build minutes are spent.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Health URL to warm"
+        required: false
+        default: "https://ai-office-zi0k.onrender.com/api/health"
+
+concurrency:
+  group: keep-warm
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping, retrying through a cold start for up to 90s
+        env:
+          URL: ${{ inputs.url || 'https://ai-office-zi0k.onrender.com/api/health' }}
+        run: |
+          set -u
+          deadline=$(( $(date +%s) + 90 ))
+          attempt=0
+          while :; do
+            attempt=$(( attempt + 1 ))
+            code=$(curl -sS -o /tmp/body -w '%{http_code}' --max-time 25 "$URL" 2>/tmp/err || echo 000)
+            echo "attempt ${attempt}: HTTP ${code}"
+            if [ "$code" = "200" ]; then
+              cat /tmp/body; echo
+              echo "warm after ${attempt} attempt(s)"
+              exit 0
+            fi
+            [ -s /tmp/body ] && cat /tmp/body && echo
+            [ -s /tmp/err ] && cat /tmp/err
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "still not answering 200 after ${attempt} attempts in 90s: this is down, not cold"
+              exit 1
+            fi
+            sleep 10
+          done
