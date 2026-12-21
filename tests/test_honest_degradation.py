@@ -14,6 +14,7 @@ from tests.helpers import fresh
 class AClosedOffice(unittest.TestCase):
     def setUp(self):
         fresh()
+        self._real_chain = llm._chain          # restored by identity in tearDown, not by reloading the module
         llm._EXHAUSTED.clear()
         llm._HEALTH.clear()
         llm._SPENT.clear()
@@ -22,8 +23,10 @@ class AClosedOffice(unittest.TestCase):
         llm._chain = lambda: [(l, object()) for l in labels]     # the router's list, without building clients
 
     def tearDown(self):
-        import importlib
-        importlib.reload(llm)                                    # put the real _chain back for later modules
+        # Put the real _chain back by identity. Reloading office.llm here built a second LLMError class, while every
+        # module that had imported the first one still caught that: the full suite then failed in modules that pass
+        # on their own (test_openrouter, test_server), and the reload was the only thing that made it order-dependent.
+        llm._chain = self._real_chain
 
     def test_no_open_leg_when_every_provider_is_closed_for_its_day(self):
         self._chain(["openrouter", "groq", "gemini"])

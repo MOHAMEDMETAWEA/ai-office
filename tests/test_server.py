@@ -101,13 +101,21 @@ class Api(unittest.TestCase):
     def test_08_sse_stream_and_replay(self):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10); c.request("GET", "/api/events"); r = c.getresponse()
         self.assertEqual(r.getheader("Content-Type"), "text/event-stream")
-        got = []
+        got, replay_done = [], threading.Event()
         def reader():
             for line in r:
-                if line.startswith(b"data: "): got.append(json.loads(line[6:]))
+                if line.startswith(b"data: "):
+                    ev = json.loads(line[6:]); got.append(ev)
+                    if ev.get("type") == "replay_done": replay_done.set()
         threading.Thread(target=reader, daemon=True).start()
-        time.sleep(0.3); self.call("POST", "/api/goals", {"text": "sse check goal"})
-        self.wait(lambda: any(e["type"] == "report" for e in got)); c.close()
+        # The stream opens with up to fifty buffered events and closes the replay with replay_done. Waiting for a
+        # "report" instead of for replay_done returned in the middle of a replay that already held an older report,
+        # and the assertion below then ran before the replay's own goal_created had been read: the test failed under
+        # load and passed alone.
+        self.assertTrue(replay_done.wait(5), "the stream never finished its replay")
+        mark = len(got)
+        self.call("POST", "/api/goals", {"text": "sse check goal"})
+        self.wait(lambda: any(e["type"] == "report" for e in got[mark:])); c.close()
         self.assertTrue({"goal_created", "task_created", "agent_state"} <= {e["type"] for e in got})
 
     def test_09_metrics(self):
