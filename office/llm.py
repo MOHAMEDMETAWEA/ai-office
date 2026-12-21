@@ -62,6 +62,9 @@ def tool_resp(calls, i=100, o=40):
 
 class AnthropicLLM:
     RETRY = (429, 500, 502, 503, 529)
+    READ_TIMEOUT = 45        # the same short read timeout the compatible provider uses: one bad provider minute must
+                             # not become the task's whole slice. It was read from this class but only defined on the
+                             # other one, so every Anthropic call died on an AttributeError before it reached the wire.
     label = ""          # set when this provider stands in a router chain, which changes how retries are spent
 
     def complete(self, system, messages, tools, model, max_tokens=None):
