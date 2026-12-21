@@ -18,4 +18,5 @@ jobs:
       - name: Run tests (mock provider, no network, no API key)
         env:
           LLM_PROVIDER: mock
+          OFFICE_UI_TESTS: "1"        # this runner installs chromium, so the quarantined UI module runs here
         run: python -m unittest discover -s tests -t . -v
